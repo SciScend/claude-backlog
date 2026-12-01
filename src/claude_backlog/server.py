@@ -44,7 +44,7 @@ from claude_backlog import (
 )
 from claude_backlog.presence import Watcher
 from claude_backlog.prompt import decisions_count
-from claude_backlog.runner import Runner
+from claude_backlog.runner import Runner, write_limits
 from claude_backlog.usage import RunsCache, UsageCache, read_wait
 
 __all__ = ["create_app", "serve", "Service"]
@@ -70,7 +70,7 @@ class Service:
         self.phone_port = port + 1
         self.runner = runner_ or Runner(db_path)
         self.watcher = watcher
-        self.usage = usage or UsageCache()
+        self.usage = usage or UsageCache(extra_args=self._share_args)
         self.runs = runs or RunsCache()
         self._local = threading.local()
         self._conns = []
@@ -78,6 +78,10 @@ class Service:
         self._drafts: list[threading.Thread] = []
         self._closing = threading.Event()
         self._retries = None
+
+    def _share_args(self) -> list[str]:
+        conf = settings.get_all(self.conn())
+        return ["-t", f"{conf['threshold']:g}", "--reserve", f"{conf['reserve']:g}"]
 
     def conn(self):
         """A connection for the calling thread (API calls run in a thread pool)."""
@@ -298,7 +302,11 @@ def _runner_status(svc: Service) -> dict:
         for task in status["tasks"]:
             run = runs.get(task["run_key"] or "") or {}
             task["spent"] = run.get("spent")
-            task["cap"] = run.get("cap")
+            # What the task spent this week over all its runs, and its budget.
+            own = [r for r in runs.values() if r.get("key") == task["task_id"]]
+            task["week_spent"] = (round(sum(r.get("week_spent") or 0 for r in own), 2)
+                                  if own else None)
+            task["budget"] = run.get("budget")
     return status
 
 
@@ -395,7 +403,7 @@ def get_state(request, _):
 def create_task(request, data):
     svc = _svc(request)
     allowed = {"prompt", "project_dir", "title", "priority", "status", "model", "effort",
-               "max_windows", "spend", "threshold", "next_threshold", "max_attempts",
+               "max_windows", "budget", "use_leftover", "max_attempts",
                "base_branch",
                "after_task", "description"}
     task = tasks.create(svc.conn(), **{k: v for k, v in data.items() if k in allowed})
@@ -408,9 +416,21 @@ def get_task(request, _):
     return _detail(_svc(request), request.path_params["task_id"])
 
 
+def _rewrite_limits(conn) -> None:
+    """Write the limits files of the running tasks again, so nightshift picks
+    up a changed budget or setting (design section 4, "Budgets")."""
+    conf = settings.get_all(conn)
+    for row in conn.execute("SELECT * FROM tasks WHERE status = 'running'"):
+        write_limits(conf, tasks.to_dict(row))
+
+
 def patch_task(request, data):
     task_id = request.path_params["task_id"]
-    return {"task": tasks.update(_svc(request).conn(), task_id, data)}
+    conn = _svc(request).conn()
+    task = tasks.update(conn, task_id, data)
+    if task["status"] == "running":
+        _rewrite_limits(conn)
+    return {"task": task}
 
 
 def move_task(request, data):
@@ -529,10 +549,14 @@ def stop_run(request, data):
 
 
 def put_settings(request, data):
+    conn = _svc(request).conn()
     try:
-        return {"settings": settings.update(_svc(request).conn(), data)}
+        result = settings.update(conn, data)
     except ValueError as exc:
         raise tasks.TaskError(str(exc)) from None
+    if {"threshold", "reserve", "budget"} & set(data):
+        _rewrite_limits(conn)
+    return {"settings": result}
 
 
 def refresh_usage(request, _):

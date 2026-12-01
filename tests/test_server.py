@@ -1,4 +1,5 @@
 import hashlib
+import json
 import time
 
 import pytest
@@ -64,7 +65,7 @@ def post(client, path, body=None, **headers):
 def test_state(client):
     data = client.get("/api/state").json()
     assert data["tasks"] == []
-    assert data["settings"]["threshold"] == 50.0
+    assert data["settings"]["threshold"] == 95.0
     assert data["settings"]["prompt_template"].startswith("## Goal\n<")
     assert data["default_prompt_template"] == settings.PROMPT_TEMPLATE
     assert data["usage"]["usage"]["weekly_pct"] == 20.0
@@ -559,7 +560,8 @@ def test_running_tasks_show_what_they_spent(backlog_home):
         version = 0
 
         def get(self):
-            return {"a-1": {"spent": 1.5, "cap": 4.0}}
+            return {"a-1": {"spent": 1.5, "key": "a", "week_spent": 1.5, "budget": 15.0},
+                    "a-0": {"spent": 3.0, "key": "a", "week_spent": 2.0, "budget": 15.0}}
 
     idle = IdleRunner()
     idle.tasks = [{"task_id": "a", "started_at": 1.0, "run_key": "a-1"},
@@ -567,17 +569,32 @@ def test_running_tasks_show_what_they_spent(backlog_home):
     service = Service(runner_=idle, usage=NoUsage(), port=8765, runs=Runs())
     with TestClient(create_app(service), base_url=LOCAL) as c:
         running = c.get("/api/state").json()["runner"]["tasks"]
-    assert running[0]["spent"] == 1.5 and running[0]["cap"] == 4.0
-    assert running[1]["spent"] is None
+    assert running[0]["spent"] == 1.5
+    assert running[0]["week_spent"] == 3.5 and running[0]["budget"] == 15.0
+    assert running[1]["spent"] is None and running[1]["week_spent"] is None
     service.close()
 
 
-def test_settings_take_parallel_tasks_and_a_budget(client):
-    r = client.put("/api/settings", json={"parallel": 3, "spend": "6"})
+def test_settings_take_parallel_tasks_and_budgets(client):
+    r = client.put("/api/settings", json={"parallel": 3, "reserve": 40, "budget": 20})
     assert r.json()["settings"]["parallel"] == 3
-    assert r.json()["settings"]["spend"] == "6"
+    assert (r.json()["settings"]["reserve"], r.json()["settings"]["budget"]) == (40, 20)
     assert client.put("/api/settings", json={"parallel": 0}).status_code == 400
-    assert client.put("/api/settings", json={"spend": "lots"}).status_code == 400
+    assert client.put("/api/settings", json={"budget": "lots"}).status_code == 400
+
+
+def test_a_changed_budget_reaches_a_running_task(client, plain_dir):
+    from claude_backlog import paths
+    conn = client.service.conn()
+    t = tasks.create(conn, "x", plain_dir)
+    tasks.set_status(conn, t["id"], "running")
+    r = client.patch(f"/api/tasks/{t['id']}", json={"budget": 40, "use_leftover": True})
+    assert r.status_code == 200
+    limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
+    assert limits["task_budget"] == 40 and limits["use_leftover"] is True
+    client.put("/api/settings", json={"threshold": 90})
+    limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
+    assert limits["threshold"] == 90
 
 
 def test_a_running_task_says_until_when_nightshift_waits(client, plain_dir, backlog_home):

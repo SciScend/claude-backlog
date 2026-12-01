@@ -1,5 +1,6 @@
 import json
 import time
+from pathlib import Path
 
 import pytest
 
@@ -77,7 +78,7 @@ def test_a_task_runs_on_its_own_branch(conn, repo, plan, calls, make_runner):
     call = calls()[0]
     assert call["cwd"] == str(paths.worktree_dir(task["id"]))
     args = call["args"]
-    assert args[args.index("-t") + 1] == "50"
+    assert args[args.index("-t") + 1] == "95"
     assert args[args.index("-w") + 1] == "2"
     assert args[args.index("--status-file") + 1].endswith("nightshift-status.md")
     prompt = (paths.task_dir(task["id"]) / "prompt.md").read_text()
@@ -452,79 +453,60 @@ def test_the_weekly_limit_starts_no_new_task(conn, tmp_path, task_plans, calls,
     assert r.last_stop["reason"] == "weekly limit reached"
 
 
-@pytest.mark.parametrize("parallel, default, own, expected", [
-    (1, "auto", None, []),
-    (2, "auto", None, ["--spend", "auto", "--spend-share", "2"]),
-    (2, "auto", "5", ["--spend", "5"]),
-    (1, "", None, []),
-    (3, "7.5", None, ["--spend", "7.5"]),
+@pytest.mark.parametrize("own, leftover, expected_budget", [
+    (None, False, "15"),
+    (30, True, "30"),
 ])
-def test_the_budget_is_passed_to_nightshift(conn, plain_dir, calls, make_runner,
-                                            parallel, default, own, expected):
-    settings.update(conn, {"parallel": parallel, "spend": default})
-    t = tasks.create(conn, "x", plain_dir, spend=own)
+def test_the_budget_is_passed_to_nightshift(conn, plain_dir, calls, make_runner, own,
+                                            leftover, expected_budget):
+    t = tasks.create(conn, "x", plain_dir, budget=own, use_leftover=leftover)
     run_queue(make_runner())
     args = calls()[0]["args"]
     assert args[args.index("--run-id") + 1].startswith(t["id"] + "-")
-    got = args[args.index("--spend"):][:4] if "--spend" in args else []
-    assert got[:len(expected)] == expected
-    if expected and expected[1] != "auto":
-        assert "--spend-share" not in args
+    assert args[args.index("--task-key") + 1] == t["id"]
+    assert args[args.index("--task-budget") + 1] == expected_budget
+    assert args[args.index("--reserve") + 1] == "50"
+    assert ("--use-leftover" in args) == leftover
+    assert "--spend" not in args and "--week-of" not in args
+    limits = json.loads(Path(args[args.index("--limits-file") + 1]).read_text())
+    assert limits == {"threshold": 95.0, "reserve": 50.0,
+                      "task_budget": float(expected_budget), "use_leftover": leftover}
 
 
-@pytest.mark.parametrize("stay", [True, False])
-def test_attempts_stay_in_the_week_the_queue_started(conn, plain_dir, calls,
-                                                     make_runner, stay):
-    settings.update(conn, {"stay_in_week": stay})
-    tasks.create(conn, "x", plain_dir)
+def test_a_spent_budget_rests_the_task_and_the_queue_goes_on(conn, tmp_path, task_plans,
+                                                             calls, make_runner):
+    made = []
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
+        made.append(tasks.create(conn, name, tmp_path / name))
+    task_plans({made[0]["id"]: [{"exit": 7}]})
+    r = make_runner()
+    before = time.time()
+    run_queue(r, until=time.time() + 60)
+    assert len(calls()) == 2
+    first = tasks.get(conn, made[0]["id"])
+    assert (first["status"], first["attempts"]) == ("queued", 0)
+    assert first["rest_until"] >= before + runner.REST_FALLBACK_SECONDS
+    assert tasks.get(conn, made[1]["id"])["status"] == "done"
+    assert "rest" in r.last_stop["reason"]
+
+
+def test_the_run_waits_for_a_resting_task(conn, plain_dir, plan, calls, make_runner):
+    task = tasks.create(conn, "x", plain_dir)
+    tasks.set_status(conn, task["id"], "queued", rest_until=time.time() + 0.5)
+    plan({"exit": 0, "summary": True})
     r = make_runner()
     run_queue(r)
-    args = calls()[0]["args"]
-    if stay:
-        assert float(args[args.index("--week-of") + 1]) == pytest.approx(r.started_at,
-                                                                          abs=1)
-    else:
-        assert "--week-of" not in args
-    assert "--next-threshold" not in args
+    assert len(calls()) == 1
+    assert tasks.get(conn, task["id"])["status"] == "done"
 
 
-@pytest.mark.parametrize("stay, setting, own, expected", [
-    (True, "", None, None),
-    (True, "50", None, "50"),
-    (True, "50", 30, "30"),
-    (True, "", 30, "30"),
-    # A task of its own goes on into the next week whatever the setting says.
-    (False, "50", 30, "30"),
-])
-def test_a_task_may_have_its_own_next_week_threshold(conn, plain_dir, calls,
-                                                     make_runner, stay, setting,
-                                                     own, expected):
-    settings.update(conn, {"stay_in_week": stay, "next_week_threshold": setting})
-    tasks.create(conn, "x", plain_dir, next_threshold=own)
-    run_queue(make_runner())
-    args = calls()[0]["args"]
-    assert "--week-of" in args
-    if expected:
-        assert args[args.index("--next-threshold") + 1] == expected
-    else:
-        assert "--next-threshold" not in args
-
-
-@pytest.mark.parametrize("stay", [True, False])
-def test_the_queue_may_go_on_into_the_next_week(conn, plain_dir, calls, make_runner,
-                                                stay):
-    settings.update(conn, {"stay_in_week": stay, "next_week_threshold": "50",
-                           "threshold": 100})
-    tasks.create(conn, "x", plain_dir)
-    run_queue(make_runner())
-    args = calls()[0]["args"]
-    assert args[args.index("-t") + 1] == "100"
-    if stay:
-        assert "--week-of" in args
-        assert args[args.index("--next-threshold") + 1] == "50"
-    else:
-        # Without a week to stay in, there is no next week either.
-        assert "--next-threshold" not in args
+def test_a_new_budget_ends_the_rest(conn, plain_dir):
+    task = tasks.create(conn, "x", plain_dir)
+    tasks.set_status(conn, task["id"], "queued", rest_until=time.time() + 3600)
+    assert tasks.runnable(conn) == []
+    tasks.update(conn, task["id"], {"budget": 40})
+    assert [t["id"] for t in tasks.runnable(conn)] == [task["id"]]
 
 
 def test_the_end_of_the_week_stops_the_queue(conn, tmp_path, task_plans, calls,

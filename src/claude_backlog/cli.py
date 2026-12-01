@@ -63,9 +63,11 @@ def build_parser() -> argparse.ArgumentParser:
                    choices=["low", "medium", "high", "xhigh", "max"])
     p.add_argument("-w", "--max-windows", default=None,
                    help="5-hour windows one attempt may use: a number or 'auto'")
-    p.add_argument("-s", "--spend", default=None, metavar="PCT|auto",
-                   help="how much of the weekly pool one attempt may spend, in "
-                        "percent, or 'auto' (an even share of what is left)")
+    p.add_argument("-b", "--budget", default=None, metavar="PCT",
+                   help="how much of the week the task may spend, over all its "
+                        "attempts (default: the setting, 15)")
+    p.add_argument("--use-leftover", action="store_true",
+                   help="the task may go past its budget with what you leave unused")
 
     p = sub.add_parser("list", help="show the queue and what needs attention")
     p.add_argument("-a", "--all", action="store_true", help="include done and archived")
@@ -133,7 +135,8 @@ def cmd_add(args, conn) -> int:
             kwargs["project_dir"] = args.project
     else:
         kwargs = {"prompt": source, "project_dir": default_project or str(Path.cwd())}
-    for key in ("title", "priority", "model", "effort", "max_windows", "spend"):
+    for key in ("title", "priority", "model", "effort", "max_windows", "budget",
+                "use_leftover"):
         value = getattr(args, key)
         if value:
             kwargs[key] = value

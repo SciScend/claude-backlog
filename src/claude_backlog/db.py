@@ -16,7 +16,7 @@ from claude_backlog import paths
 
 __all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 MIGRATIONS = {
     1: """
@@ -106,6 +106,14 @@ MIGRATIONS = {
     # A task's own threshold for the next week (nightshift's --next-threshold).
     8: """
     ALTER TABLE tasks ADD COLUMN next_threshold REAL;
+    """,
+    # Budgets (design section 4): a weekly budget per task, whether it may
+    # use what I leave unused, and when a task whose budget is spent may try
+    # again. spend, threshold and next_threshold are no longer used.
+    9: """
+    ALTER TABLE tasks ADD COLUMN budget REAL;
+    ALTER TABLE tasks ADD COLUMN use_leftover INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE tasks ADD COLUMN rest_until REAL;
     """,
 }
 

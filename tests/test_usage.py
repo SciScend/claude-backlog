@@ -57,6 +57,16 @@ def test_waiting_for_the_network(tmp_path):
     assert wait["until"] == epoch("2026-11-27 16:07:28")
 
 
+def test_waiting_for_the_part_kept_for_me(tmp_path):
+    path = log(tmp_path, "2026-12-02 10:00:00,000 - WARNING - Not starting another "
+               "session yet: 7-day usage 53.0% would reach the 42.9% kept for you (never "
+               "above 95%, you spent 3.0% of your 50%). Looking again at "
+               "2026-12-02 11:00:00.")
+    wait = read_wait(path)
+    assert wait["reason"] == "reserve"
+    assert wait["until"] == epoch("2026-12-02 11:00:00")
+
+
 def test_not_waiting(tmp_path):
     path = log(tmp_path,
                "2026-11-25 02:51:10,343 - WARNING - 5-hour limit reached. Resuming at "

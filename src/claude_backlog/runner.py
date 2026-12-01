@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import json
 import logging
 import os
 import queue
@@ -20,16 +21,20 @@ from claude_backlog.prompt import build_prompt
 from claude_backlog.system import Inhibitor, notify
 from claude_backlog.usage import nightshift_command, read_runs
 
-__all__ = ["Runner", "Attempt", "recover", "map_exit", "spend_args"]
+__all__ = ["Runner", "Attempt", "recover", "map_exit", "limits_of", "write_limits"]
 
 logger = logging.getLogger(__name__)
 
 # nightshift exit codes
 COMPLETED, FAILED, BAD_ARGS, WEEKLY_LIMIT, RUN_BUDGET, USAGE_UNKNOWN = 0, 1, 2, 3, 4, 5
 WEEK_ENDED = 6
+TASK_BUDGET = 7
 INTERRUPTED = 130
 KNOWN_EXITS = {COMPLETED, FAILED, BAD_ARGS, WEEKLY_LIMIT, RUN_BUDGET, USAGE_UNKNOWN,
-               WEEK_ENDED, INTERRUPTED}
+               WEEK_ENDED, TASK_BUDGET, INTERRUPTED}
+# How long a task whose weekly budget is spent rests when nightshift gave no
+# time to try again.
+REST_FALLBACK_SECONDS = 2 * 3600
 
 # How long nightshift gets to wind down after SIGINT before it is killed.
 STOP_GRACE_SECONDS = 30
@@ -47,7 +52,7 @@ class Attempt:
     task_id: str
     title: str
     exit_code: int | None
-    result: str  # done, deferred, attention, interrupted, limit, usage-unknown
+    result: str  # done, deferred, attention, interrupted, limit, usage-unknown, budget
     status: str  # the task's status afterwards
     counted: bool  # whether it used up one of the task's attempts
     stop_queue: bool
@@ -99,6 +104,8 @@ def map_exit(code, summary_exists, attempts_after, max_attempts) -> Mapping:
     if code == WEEK_ENDED:
         return Mapping("week-ended", "queued", False, True,
                        "the weekly limit reset, the new week is left alone")
+    if code == TASK_BUDGET:
+        return Mapping("budget", "queued", False, False, "weekly budget spent")
     if code == INTERRUPTED:
         return Mapping("interrupted", "queued", False, True, "stopped")
     return Mapping("attention", "attention", True, False,
@@ -186,6 +193,7 @@ class Runner:
         # Set while no new task starts because the weekly usage could not be
         # read: when to try again.
         self.paused_until = None
+        self.pause_reason = None  # "usage" or "budget"
         self.version = 0
 
     # --- control ----------------------------------------------------------
@@ -276,6 +284,7 @@ class Runner:
                 "stop_mode": self.stop_mode,
                 "last_stop": self.last_stop,
                 "paused_until": self.paused_until,
+                "pause_reason": self.pause_reason,
                 "inhibit": self.inhibitor.available,
             }
 
@@ -301,6 +310,10 @@ class Runner:
             self.inhibitor.start("working through the claude-backlog queue")
             while True:
                 halt = halt or self._halt_reason()
+                if (self.paused_until and self.pause_reason == "budget"
+                        and tasks.runnable(conn)):
+                    # A task was added, or a budget changed: no need to wait.
+                    self.paused_until = time.time()
                 if self.paused_until and (halt or time.time() >= self.paused_until):
                     with self._lock:
                         self.paused_until = None
@@ -311,8 +324,9 @@ class Runner:
                 if halt is None and not self.paused_until:
                     self._fill(conn, tried)
                     if not self.slots:
-                        halt = ("the queue is empty" if not tasks.queue(conn) else
-                                "the tasks left in the queue wait for other tasks")
+                        halt = self._rest_or_halt(conn)
+                        if halt is None:
+                            continue
                 if halt and not self.slots:
                     break
                 try:
@@ -335,6 +349,7 @@ class Runner:
                                        USAGE_RETRIES)
                         with self._lock:
                             self.paused_until = time.time() + USAGE_RETRY_SECONDS
+                            self.pause_reason = "usage"
                             self._changed()
                         continue
                     halt = attempt.note
@@ -385,6 +400,22 @@ class Runner:
             self.last_stop = {"reason": reason, "at": ended, "trigger": trigger,
                               "tasks": len(attempts)}
             self._changed()
+
+    def _rest_or_halt(self, conn):
+        """Nothing can start: wait for the first task that rests until its
+        budget allows it again, or say why the run ends."""
+        if not tasks.queue(conn):
+            return "the queue is empty"
+        ends = tasks.rest_ends(conn)
+        if ends is None:
+            return "the tasks left in the queue wait for other tasks"
+        if self.until and ends > self.until:
+            return "the tasks left in the queue rest until their budgets allow them again"
+        with self._lock:
+            self.paused_until = ends
+            self.pause_reason = "budget"
+            self._changed()
+        return None
 
     def _fill(self, conn, tried) -> None:
         """Start tasks until every parallel slot is taken or none can start."""
@@ -493,7 +524,7 @@ class Runner:
 
         run_key = f"{task_id}-{run_id}"
         cmd = [*nightshift_command(), "-f", str(prompt_file),
-               "-t", f"{task['threshold'] or conf['threshold']:g}",
+               "-t", f"{conf['threshold']:g}",
                "--status-file", str(tdir / "nightshift-status.md"),
                "--log-file", str(log_path), "--run-id", run_key]
         windows = task["max_windows"] or conf["max_windows"]
@@ -505,8 +536,7 @@ class Runner:
         effort = task["effort"] or conf["effort"]
         if effort:
             cmd += ["-e", effort]
-        cmd += spend_args(task["spend"] or conf["spend"], conf["parallel"])
-        cmd += week_args(conf, task["next_threshold"], self.started_at)
+        cmd += budget_args(conf, task, write_limits(conf, task))
 
         env = dict(os.environ)
         if task["worktree"]:
@@ -549,7 +579,13 @@ class Runner:
             fields["attempts"] = task["attempts"] + 1
         if mapping.status in ("done", "attention"):
             fields["finished_at"] = ended
-        spent = (read_runs().get(run_key) or {}).get("spent")
+        ledger_run = read_runs().get(run_key) or {}
+        spent = ledger_run.get("spent")
+        if mapping.result == "budget":
+            fields["rest_until"] = (ledger_run.get("retry_at")
+                                    or ended + REST_FALLBACK_SECONDS)
+        elif mapping.status == "queued":
+            fields["rest_until"] = None
         with db.transaction(conn):
             conn.execute(
                 "UPDATE runs SET ended_at = ?, exit_code = ?, result = ?, spent = ? "
@@ -644,35 +680,38 @@ class Runner:
             os.killpg(proc.pid, signal.SIGKILL)
 
 
-def week_args(conf, own_next, started_at) -> list:
-    """nightshift's week arguments for an attempt.
+def limits_of(conf, task) -> dict:
+    """The limits nightshift reads from a task's limits file (design
+    section 4, "Budgets")."""
+    budget = task.get("budget")
+    return {
+        "threshold": float(conf["threshold"]),
+        "reserve": float(conf["reserve"]),
+        "task_budget": float(budget if budget is not None else conf["budget"]),
+        "use_leftover": bool(task.get("use_leftover")),
+    }
 
-    With "stay in the week" every attempt of a queue run belongs to the week
-    the queue started in; the next week's threshold (the task's own, else the
-    setting) lets it go on into the week after, up to that threshold. A task
-    with a next-week threshold of its own goes on into the next week even
-    when the setting does not stay in the week.
-    """
-    if not started_at or not (conf["stay_in_week"] or own_next):
-        return []
-    args = ["--week-of", f"{started_at:.0f}"]
-    nxt = own_next or (conf["next_week_threshold"] if conf["stay_in_week"] else "")
-    if nxt:
-        args += ["--next-threshold", f"{float(nxt):g}"]
+
+def write_limits(conf, task) -> Path:
+    """Write the task's limits file; nightshift reads it again before every
+    session and during one, so a change reaches a running task."""
+    path = paths.task_dir(task["id"]) / "limits.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(limits_of(conf, task)))
+    tmp.replace(path)
+    return path
+
+
+def budget_args(conf, task, limits_file) -> list[str]:
+    """nightshift's options for the task's share of the week."""
+    limits = limits_of(conf, task)
+    args = ["--reserve", f"{limits['reserve']:g}", "--task-key", task["id"],
+            "--task-budget", f"{limits['task_budget']:g}",
+            "--limits-file", str(limits_file)]
+    if limits["use_leftover"]:
+        args.append("--use-leftover")
     return args
-
-
-def spend_args(spend, parallel) -> list[str]:
-    """nightshift's budget options for an attempt.
-
-    ``auto`` with one slot sets no budget: with nothing to split, the
-    threshold and the windows per attempt bound the attempt, as before.
-    """
-    if spend == "auto":
-        if parallel <= 1:
-            return []
-        return ["--spend", "auto", "--spend-share", str(parallel)]
-    return ["--spend", spend] if spend else []
 
 
 def nightshift_available() -> bool:

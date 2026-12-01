@@ -109,13 +109,13 @@ def test_cannot_move_or_edit_a_running_task(conn, plain_dir):
 def test_update(conn, repo, plain_dir):
     t = tasks.create(conn, "a", plain_dir)
     t = tasks.update(conn, t["id"], {"title": "New", "priority": "low", "model": "",
-                                     "max_windows": "auto", "threshold": "40",
+                                     "max_windows": "auto", "budget": "40",
                                      "project_dir": str(repo)})
     assert t["title"] == "New"
     assert t["priority"] == 3
     assert t["model"] is None
     assert t["max_windows"] == "auto"
-    assert t["threshold"] == 40.0
+    assert t["budget"] == 40.0
     assert t["repo_root"] == str(repo)
     assert t["base_branch"] == "main"
     with pytest.raises(TaskError, match="cannot change"):
@@ -138,8 +138,9 @@ project: {repo}
 priority: high
 effort: high
 max-windows: 3
+budget: 25
+use-leftover: yes
 threshold: 100
-next-threshold: 40
 ---
 Migrate every call.
 
@@ -155,18 +156,18 @@ Then run the tests.
     again = tasks.parse_task_file(tasks.format_task_file(task))
     assert again["title"] == "Migrate the client"
     assert again["prompt"] == task["prompt"]
-    assert task["next_threshold"] == 40.0
-    assert again["next_threshold"] == 40.0
+    assert task["budget"] == 25.0 and task["use_leftover"] == 1
+    assert again["budget"] == "25" and again["use_leftover"] == 1
+    assert task["threshold"] is None  # from before budgets: read and ignored
 
 
-def test_a_task_can_have_its_own_next_week_threshold(conn, plain_dir):
+def test_a_running_task_may_change_only_its_budget(conn, plain_dir):
     t = tasks.create(conn, "x", plain_dir)
-    assert t["next_threshold"] is None
-    assert tasks.update(conn, t["id"], {"next_threshold": "30"})["next_threshold"] == 30.0
-    assert tasks.update(conn, t["id"], {"next_threshold": ""})["next_threshold"] is None
-    for bad in ("0", "101", "lots"):
-        with pytest.raises(tasks.TaskError):
-            tasks.update(conn, t["id"], {"next_threshold": bad})
+    tasks.set_status(conn, t["id"], "running")
+    t = tasks.update(conn, t["id"], {"budget": "30", "use_leftover": True})
+    assert (t["budget"], t["use_leftover"]) == (30.0, 1)
+    with pytest.raises(TaskError, match="running"):
+        tasks.update(conn, t["id"], {"title": "y"})
 
 
 def test_task_file_without_front_matter_uses_the_default_project(plain_dir):
@@ -183,35 +184,34 @@ def test_task_file_errors():
 
 def test_settings_defaults_and_validation(conn):
     conf = settings.get_all(conn)
-    assert conf["threshold"] == 50.0
+    assert (conf["threshold"], conf["reserve"], conf["budget"]) == (95.0, 50.0, 15.0)
     assert conf["away_minutes"] == 15
     assert conf["on_return"] == "stop"
     conf = settings.update(conn, {"threshold": 60, "away_enabled": False})
     assert conf["threshold"] == 60.0
     assert conf["away_enabled"] is False
-    assert conf["next_week_threshold"] == ""
-    assert settings.update(conn, {"next_week_threshold": " 50 "})["next_week_threshold"] == "50"
+    assert settings.update(conn, {"reserve": 0})["reserve"] == 0.0
     for bad in ({"threshold": 0}, {"threshold": "x"}, {"on_return": "maybe"},
                 {"nope": 1}, {"max_windows": "many"}, {"away_enabled": "yes"},
-                {"next_week_threshold": "0"}, {"next_week_threshold": "101"},
-                {"next_week_threshold": "half"}, {"next_week_threshold": 50}):
+                {"reserve": 101}, {"budget": 0}, {"budget": "lots"}, {"spend": "auto"},
+                {"next_week_threshold": "50"}):
         with pytest.raises(ValueError):
             settings.update(conn, bad)
 
 
-def test_a_task_budget_is_a_percentage_or_auto(conn, plain_dir):
-    t = tasks.create(conn, "x", plain_dir, spend="5%")
-    assert t["spend"] == "5"
-    assert tasks.update(conn, t["id"], {"spend": "auto"})["spend"] == "auto"
-    assert tasks.update(conn, t["id"], {"spend": "2.50"})["spend"] == "2.5"
-    assert tasks.update(conn, t["id"], {"spend": ""})["spend"] is None
-    for bad in ("0", "101", "lots"):
+def test_a_task_budget_is_a_percentage(conn, plain_dir):
+    t = tasks.create(conn, "x", plain_dir, budget="5%")
+    assert t["budget"] == 5.0
+    assert tasks.update(conn, t["id"], {"budget": "2.50"})["budget"] == 2.5
+    assert tasks.update(conn, t["id"], {"budget": ""})["budget"] is None
+    for bad in ("0", "101", "lots", "auto"):
         with pytest.raises(tasks.TaskError):
-            tasks.update(conn, t["id"], {"spend": bad})
+            tasks.update(conn, t["id"], {"budget": bad})
 
 
 def test_task_files_carry_the_budget(conn, plain_dir):
-    kwargs = tasks.parse_task_file(f"---\nproject: {plain_dir}\nspend: 4\n---\nDo it\n")
+    kwargs = tasks.parse_task_file(f"---\nproject: {plain_dir}\nbudget: 4\n---\nDo it\n")
     t = tasks.create(conn, **kwargs)
-    assert t["spend"] == "4"
-    assert "spend: 4\n" in tasks.format_task_file(t)
+    assert t["budget"] == 4.0
+    assert "budget: 4\n" in tasks.format_task_file(t)
+    assert "use-leftover" not in tasks.format_task_file(t)

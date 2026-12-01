@@ -17,7 +17,7 @@
     <div class="meter" id="meter" title="Weekly usage">
       <div class="meter-track"><div class="meter-fill" id="meter-fill"></div>
         <button class="meter-mark" id="meter-mark" type="button" role="slider"
-                aria-label="Where the queue stops, weekly %"
+                aria-label="Never above, weekly %"
                 aria-valuemin="1" aria-valuemax="100"></button></div>
       <div class="meter-text" id="meter-text">Reading usage...</div>
     </div>
@@ -166,6 +166,11 @@
           <select name="base_branch" id="base-branch"></select>
         </div>
       </div>
+      <div class="row">
+        <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="0.1"
+          placeholder="Default" title="How much of the week the task may spend, over all its attempts"></label>
+        <label class="inline"><input name="use_leftover" type="checkbox"> Use what I leave unused</label>
+      </div>
       <details>
         <summary>Model, effort and limits</summary>
         <div class="row">
@@ -175,8 +180,6 @@
               <option>medium</option><option>high</option><option>xhigh</option>
               <option>max</option></select></label>
           <label>5-hour windows per attempt <input name="max_windows" placeholder="Default"></label>
-          <label>Budget per attempt, weekly % <input name="spend" placeholder="Default"
-            title="A percentage of the weekly pool, or auto"></label>
           <label>Attempts <input name="max_attempts" type="number" min="1" placeholder="Default"></label>
         </div>
       </details>
@@ -216,20 +219,20 @@
     <header class="sheet-head"><h2>Settings</h2></header>
     <div class="sheet-body">
     <fieldset>
-      <legend>Weekly limit</legend>
-      <label>Stop when weekly usage reaches (%)
-        <input name="threshold" type="number" min="1" max="100" step="1" required></label>
-      <label>At the weekly reset
-        <select name="week_reset"><option value="stop">Stop the queue</option>
-          <option value="next">Go on into the next week, with a limit of its own</option>
-          <option value="same">Go on with the new week, same threshold</option></select></label>
-      <label id="next-week-field">Next week, stop when weekly usage reaches (%)
-        <input name="next_week_threshold" type="number" min="1" max="100" step="1"></label>
-      <small class="hint">The threshold counts from the start of the week, so after the
-        weekly reset it would allow the same share of the new week again. With "next
-        week", a task that reaches the threshold before the reset waits for the reset
-        and goes on until the next week's limit; a queue started in a later week stops
-        at once.</small>
+      <legend>The week</legend>
+      <div class="row">
+        <label>Keep for me, %
+          <input name="reserve" type="number" min="0" max="100" step="1" required></label>
+        <label>Never above, %
+          <input name="threshold" type="number" min="1" max="100" step="1" required></label>
+        <label>Weekly budget of a new task, %
+          <input name="budget" type="number" min="0.1" max="100" step="0.1" required></label>
+      </div>
+      <small class="hint">Each task may spend its weekly budget, over all its attempts;
+        it starts again at the weekly reset. Your share is kept only as far as you may
+        still need it: it shrinks as the week goes by, and what you did not use is
+        released for tasks that may use what you leave unused. A full 5-hour window
+        costs about 7-8% of the week. "Never above" is the hard ceiling.</small>
     </fieldset>
     <fieldset>
       <legend>When I am away</legend>
@@ -250,7 +253,6 @@
             <option>medium</option><option>high</option><option>xhigh</option>
             <option>max</option></select></label>
         <label>5-hour windows per attempt <input name="max_windows"></label>
-        <label>Budget per attempt, weekly % <input name="spend" placeholder="none"></label>
         <label>Attempts <input name="max_attempts" type="number" min="1"></label>
       </div>
       <div class="row">
@@ -258,8 +260,7 @@
       </div>
       <small class="hint">Parallel tasks share the same 5-hour window and weekly pool;
         they do not get more usage, but a long task no longer holds up the others.
-        A budget of "auto" splits what is left below the threshold evenly between
-        the parallel tasks; a number caps each attempt at that share of the week.</small>
+        Each keeps to its own weekly budget.</small>
       <div class="row">
         <label>Model for writing prompts
           <select name="draft_model"><option value="sonnet">Sonnet</option>

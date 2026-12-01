@@ -49,6 +49,7 @@ _WAIT_AT = [
     (re.compile(r"waiting for the weekly reset at " + _STAMP), "weekly"),
     (re.compile(r"5-hour limit reached\. Resuming at " + _STAMP), "5-hour"),
     (re.compile(r"Waiting for it to reset at " + _STAMP), "5-hour"),
+    (re.compile(r"kept for you .*Looking again at " + _STAMP), "reserve"),
 ]
 _WAIT_FOR = [
     (re.compile(r"\((?:HTTP 429|network)\)\. Asking again in ~(\d+) minutes"),
@@ -66,7 +67,7 @@ def _epoch(stamp) -> float:
 def read_wait(log_path) -> dict | None:
     """Is nightshift waiting out a limit? From the last line of an attempt's log,
     which is the wait line while it sleeps: ``{until, reason, line}`` or None.
-    ``reason`` is ``weekly``, ``5-hour`` or ``usage-endpoint``."""
+    ``reason`` is ``weekly``, ``5-hour``, ``reserve`` or ``usage-endpoint``."""
     try:
         with open(log_path, "rb") as f:
             f.seek(0, os.SEEK_END)
@@ -117,8 +118,11 @@ class RunsCache:
 class UsageCache:
     """Reads usage at most every ``max_age`` seconds."""
 
-    def __init__(self, max_age=300):
+    def __init__(self, max_age=300, extra_args=None):
         self.max_age = max_age
+        # Returns more nightshift arguments (-t, --reserve), so --usage-json
+        # also says how the week is shared.
+        self.extra_args = extra_args or (lambda: [])
         self.value = None
         self.error = None
         self.read_at = 0.0
@@ -134,7 +138,7 @@ class UsageCache:
         self.read_at = time.time()
         try:
             result = subprocess.run(
-                [*nightshift_command(), "--usage-json"],
+                [*nightshift_command(), "--usage-json", *self.extra_args()],
                 capture_output=True, text=True, timeout=60,
             )
             data = json.loads(result.stdout or "{}")

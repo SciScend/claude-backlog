@@ -142,49 +142,42 @@ before any task gets a second one.
   current task instead.) A run you started with Run now is not stopped when
   you come back.
 
-The queue stops when the weekly limit is reached or resets, when it is
-empty, or when you press **Stop after this task** or **Stop now**.
+The queue stops when the week's usage reaches "never above", when it is
+empty, or when you press **Stop after this task** or **Stop now**. When
+the tasks left have spent their weekly budgets, it waits for the first one
+that may go on.
 
 Leave the laptop lid open: closing it suspends the computer even while the
 queue runs. The board warns you when the computer would go to sleep before
 the away delay is reached.
 
-### The weekly limit
+### How much of the week the tasks may spend
 
-"Stop when weekly usage reaches" (Settings, or click the marker on the usage
-bar) is passed to claude-nightshift for every task. No new Claude session
-starts once your weekly usage is at or above it. A task can have its own
-limit.
+The weekly limit is one pool for claude.ai, Claude Code and the queue, and
+it resets at a fixed time each week. A full 5-hour window costs about 7-8%
+of the week, whatever the model, so the account can spend only about 1.5%
+of the week per hour. Three numbers decide what the queue may take:
 
-The limit counts from the start of the week, so a queue that is still
-running when the weekly limit resets would go on with the new week. "At the
-weekly reset" in Settings says what happens then:
+- **Weekly budget** of each task (default 15%, about two windows): what
+  the task may spend of the week, over all its attempts. It starts again
+  at the weekly reset, so an unfinished task goes on in the new week.
+  When it is spent the task rests ("Weekly budget spent; tries again
+  ...") and the queue goes on with the next task.
+- **Keep for me** (Settings, default 50%): your own share. Only the part
+  you may still need is kept: it shrinks as the week goes by. What you did
+  not use is *released*, a little every day, and a task with **Use what I
+  leave unused** checked may go past its budget with it. In a week when
+  you use your share, nothing is released.
+- **Never above** (Settings, or drag the marker on the usage bar; default
+  95%): the hard ceiling on the week's usage.
 
-- **Stop the queue** (the default): every attempt belongs to the week in
-  which the queue started. After the reset no new session starts and the
-  queue stops. A session that is running at the reset is not cut short. The
-  next Run now, or the next time you are away, uses the new week.
-- **Go on into the next week, with a limit of its own**: for a week that is
-  nearly over. With the limit at 100% and the next week at 50%, a task may
-  use all that is left of this week; if it reaches the limit before the
-  reset, it waits for the reset and goes on until 50% of the next week.
-  The queue stops at the reset after that.
-- **Go on with the new week, same threshold**: the queue keeps going, and
-  the same limit applies to the new week.
-
-A task can have its own next-week limit too ("Next week, stop at %" in
-its panel, `next-threshold` in a task file). Such a task goes on into the
-next week up to that limit whatever the setting says.
-
-The next week's limit holds for the queue that is running. A queue you
-start later in the next week gets the usual limit again, so set it back
-(for example from 100% to 50%) once the week has turned.
-
-The board header shows usage the way the Claude Code statusline does, with
-the time left until each window resets, and what happens at the weekly
-reset: `5h 12% (2h05m) | 7d 38% (3d19h) | STOP at 100% | next week STOP at
-50%` (or `stop at the reset`, or `new week: same`). Click the last part to
-set the next week's limit.
+The budget and "Use what I leave unused" of a running task can be changed
+in its panel, and the settings at any time; nightshift picks the change up
+before its next session. The header shows how the week is shared:
+`5h 12% (2h05m) | 7d 38% (3d19h) | never above 95% | kept for me 21% |
+released 6% | max ~28% by the reset`. Click "kept for me" to change your
+share. The figures are estimates: usage comes in whole percent, and your
+own use of Claude while a task is in a session counts partly towards it.
 
 Each attempt at a task may use two 5-hour windows by default. A task that is
 not finished goes back to its place in the queue and is tried again, up to
@@ -198,16 +191,9 @@ more usage between them, but a long task no longer holds up the short ones.
 Tasks of the same repository can run together, each in its own worktree;
 two tasks in the same folder outside git never do.
 
-Each attempt has a budget, a share of the weekly pool: "auto" (the default)
-splits what is left below the stop threshold evenly between the parallel
-tasks, a number such as `5` caps the attempt at 5% of the week, and empty
-means no budget of its own. Set the default in Settings and change it per
-task (`add -s 5`, `spend: 5` in a task file, or the task panel).
-claude-nightshift measures what each attempt spends (`--run-id`, `--spend`)
-and stops an attempt that has spent its budget; it goes back to the queue
-like one that used up its windows. The running card and the run report show
-what each attempt spent. It is an estimate: usage comes in whole percent,
-and your own use of Claude while tasks run counts towards them.
+Each task keeps to its own weekly budget, so parallel tasks do not take
+each other's share. The running card shows what the task spent this week
+against its budget.
 
 ### Results
 
@@ -327,8 +313,8 @@ max-windows: 3
 Migrate every call in src/api/ from the v1 client to the v2 client. ...
 ```
 
-Optional fields: `status: hold`, `threshold`, `max-attempts`,
-`base-branch`, `after` (the id of a task to start after). Without
+Optional fields: `status: hold`, `budget` (weekly %), `use-leftover: yes`,
+`max-attempts`, `base-branch`, `after` (the id of a task to start after). Without
 `project`, `add` uses the git root of the file's folder.
 
 ## Where things are
