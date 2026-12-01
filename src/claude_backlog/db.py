@@ -16,7 +16,7 @@ from claude_backlog import paths
 
 __all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 MIGRATIONS = {
     1: """
@@ -114,6 +114,10 @@ MIGRATIONS = {
     ALTER TABLE tasks ADD COLUMN budget REAL;
     ALTER TABLE tasks ADD COLUMN use_leftover INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE tasks ADD COLUMN rest_until REAL;
+    """,
+    # The 5-hour window limit (design section 4, "Budgets").
+    10: """
+    ALTER TABLE tasks ADD COLUMN window_limit REAL;
     """,
 }
 

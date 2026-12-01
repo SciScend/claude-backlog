@@ -40,6 +40,17 @@ def test_waiting_for_the_five_hour_reset(tmp_path):
                                "line": path.read_text().strip()}
 
 
+def test_waiting_at_the_window_limit(tmp_path):
+    path = log(tmp_path, "2026-11-25 02:51:10,343 - WARNING - 5-hour window limit "
+               "reached. Resuming at 2026-11-25 07:00:00 (~249.3 minutes).")
+    assert read_wait(path)["reason"] == "window-limit"
+    path = log(tmp_path, "2026-11-25 02:51:10,343 - WARNING - 5-hour window is 52% spent, "
+               "the window limit is 50% (0% left, need 5%). Waiting for it to reset at "
+               "2026-11-25 07:00:00 (~249.3 minutes) rather than spending a window on it.")
+    wait = read_wait(path)
+    assert (wait["reason"], wait["until"]) == ("window-limit", epoch("2026-11-25 07:00:00"))
+
+
 def test_waiting_minutes_after_the_line(tmp_path):
     path = log(tmp_path, "2026-11-25 10:00:00,000 - WARNING - Weekly usage could not be "
                "read: the usage endpoint is rate limited (HTTP 429). Asking again in ~5 "
@@ -88,7 +99,8 @@ def fake_help(tmp_path, text, code=0):
 def test_an_older_nightshift_is_missing_options(tmp_path):
     old = "usage: claude-nightshift [-t T] [--reserve PCT] [--run-id ID] [--status-file F]"
     assert missing_options(fake_help(tmp_path, old)) == (
-        "--task-key", "--task-budget", "--use-leftover", "--limits-file")
+        "--task-key", "--task-budget", "--use-leftover", "--window-threshold",
+        "--limits-file")
 
 
 def test_a_current_nightshift_misses_nothing(tmp_path):

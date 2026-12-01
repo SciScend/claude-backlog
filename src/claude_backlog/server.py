@@ -407,7 +407,7 @@ def get_state(request, _):
 def create_task(request, data):
     svc = _svc(request)
     allowed = {"prompt", "project_dir", "title", "priority", "status", "model", "effort",
-               "max_windows", "budget", "use_leftover", "max_attempts",
+               "max_windows", "budget", "use_leftover", "window_limit", "max_attempts",
                "base_branch",
                "after_task", "description"}
     task = tasks.create(svc.conn(), **{k: v for k, v in data.items() if k in allowed})
@@ -558,7 +558,7 @@ def put_settings(request, data):
         result = settings.update(conn, data)
     except ValueError as exc:
         raise tasks.TaskError(str(exc)) from None
-    if {"threshold", "reserve", "budget"} & set(data):
+    if {"threshold", "reserve", "budget", "window_limit"} & set(data):
         _rewrite_limits(conn)
     return {"settings": result}
 

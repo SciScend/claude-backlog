@@ -46,10 +46,11 @@ PRIORITY_NAMES = {v: k for k, v in PRIORITIES.items()}
 
 # Fields that can be changed while a task is not running.
 EDITABLE = {"title", "prompt", "priority", "model", "effort", "max_windows", "budget",
-            "use_leftover", "max_attempts", "project_dir", "base_branch", "after_task"}
+            "use_leftover", "window_limit", "max_attempts", "project_dir", "base_branch",
+            "after_task"}
 # Fields that can be changed while it runs too: nightshift reads them again
 # from the task's limits file (design section 4, "Budgets").
-RUNNING_EDITABLE = {"budget", "use_leftover"}
+RUNNING_EDITABLE = {"budget", "use_leftover", "window_limit"}
 # Fields fixed once the task has started, because its branch depends on them.
 FIXED_AFTER_START = {"project_dir", "base_branch", "after_task"}
 # A task that starts after another one may start once that one is in here.
@@ -107,6 +108,20 @@ def _clean_budget(value):
         pct = 0
     if not 0 < pct <= 100:
         raise TaskError("the weekly budget must be a percentage above 0 and at most 100")
+    return pct
+
+
+def _clean_window_limit(value):
+    """A 5-hour window limit in percent, or None for the default."""
+    if value in (None, ""):
+        return None
+    try:
+        pct = float(str(value).strip().rstrip("%").strip())
+    except ValueError:
+        pct = 0
+    if not 0 < pct <= 100:
+        raise TaskError("the 5-hour window limit must be a percentage above 0 and "
+                        "at most 100")
     return pct
 
 
@@ -242,8 +257,8 @@ def _title_from_prompt(prompt: str, skip=frozenset()) -> str:
 
 def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
            status="queued", model=None, effort=None, max_windows=None, budget=None,
-           use_leftover=False, max_attempts=None, base_branch=None, after_task=None,
-           description=None, merge_ref=None) -> dict:
+           use_leftover=False, window_limit=None, max_attempts=None, base_branch=None,
+           after_task=None, description=None, merge_ref=None) -> dict:
     """A new task. Without a prompt but with a description, the task is
     "drafting" until Claude has written its prompt (see start_draft), and
     ``status`` is where it goes then. ``merge_ref`` is set for a task that
@@ -274,15 +289,16 @@ def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
         conn.execute(
             """INSERT INTO tasks (id, title, prompt, project_dir, repo_root, subdir,
                    base_branch, after_task, status, priority, position, model, effort,
-                   max_windows, budget, use_leftover, max_attempts,
+                   max_windows, budget, use_leftover, window_limit, max_attempts,
                    description, draft_target, merge_ref, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (task_id, title, prompt, str(project),
              info.root if info else None, info.subdir if info else None,
              base_branch if info else None, after_task, status, prio,
              _end_position(conn, status, prio), model or None, effort or None,
              _clean_max_windows(max_windows), _clean_budget(budget), _flag(use_leftover),
-             max_attempts, description,
+             _clean_window_limit(window_limit), max_attempts, description,
              draft_target, merge_ref if info else None, now, now),
         )
     return get(conn, task_id)
@@ -295,7 +311,8 @@ def update(conn, task_id, changes: dict) -> dict:
         raise TaskError(f"cannot change {', '.join(sorted(unknown))}")
     if task["status"] == "running" and set(changes) - RUNNING_EDITABLE:
         raise TaskError("the task is running; stop it before editing (only its "
-                        "weekly budget can change while it runs)")
+                        "weekly budget and 5-hour window limit can change while "
+                        "it runs)")
     if task["status"] == "drafting" and {"title", "prompt"} & set(changes):
         raise TaskError("Claude is still writing the prompt; edit it once the draft "
                         "is done")
@@ -315,6 +332,8 @@ def update(conn, task_id, changes: dict) -> dict:
             value = _clean_budget(value)
         elif key == "use_leftover":
             value = _flag(value)
+        elif key == "window_limit":
+            value = _clean_window_limit(value)
         elif key in ("title", "prompt"):
             value = (value or "").strip()
             if not value:
@@ -346,7 +365,7 @@ def update(conn, task_id, changes: dict) -> dict:
     if task["draft_error"] and clean.get("prompt"):
         clean["draft_error"] = None  # written by hand instead
         clean["draft_retry_at"] = None
-    if RUNNING_EDITABLE & set(clean) and task["rest_until"]:
+    if {"budget", "use_leftover"} & set(clean) and task["rest_until"]:
         clean["rest_until"] = None  # a new budget: try again at once
     if not clean:
         return task
@@ -550,8 +569,8 @@ def delete(conn, task_id) -> None:
 # --- task files ---------------------------------------------------------------
 
 FILE_FIELDS = ("title", "project", "priority", "status", "model", "effort",
-               "max-windows", "budget", "use-leftover", "max-attempts", "base-branch",
-               "after")
+               "max-windows", "budget", "use-leftover", "window-limit", "max-attempts",
+               "base-branch", "after")
 # Fields of task files written before budgets (2026-12-01): read and ignored.
 OLD_FILE_FIELDS = ("spend", "threshold", "next-threshold")
 
@@ -593,6 +612,7 @@ def parse_task_file(text: str, default_project=None) -> dict:
         kwargs["status"] = "hold"
     for src, dst in (("model", "model"), ("effort", "effort"),
                      ("max-windows", "max_windows"), ("budget", "budget"),
+                     ("window-limit", "window_limit"),
                      ("base-branch", "base_branch"), ("after", "after_task")):
         if meta.get(src):
             kwargs[dst] = meta[src]
@@ -614,6 +634,7 @@ def format_task_file(task: dict) -> str:
         lines.append("status: hold")
     for key, field in (("model", "model"), ("effort", "effort"),
                        ("max-windows", "max_windows"), ("budget", "budget"),
+                       ("window-limit", "window_limit"),
                        ("max-attempts", "max_attempts"), ("base-branch", "base_branch"),
                        ("after", "after_task")):
         if task.get(field) not in (None, ""):

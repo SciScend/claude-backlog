@@ -690,11 +690,13 @@ def limits_of(conf, task) -> dict:
     """The limits nightshift reads from a task's limits file (design
     section 4, "Budgets")."""
     budget = task.get("budget")
+    window = task.get("window_limit")
     return {
         "threshold": float(conf["threshold"]),
         "reserve": float(conf["reserve"]),
         "task_budget": float(budget if budget is not None else conf["budget"]),
         "use_leftover": bool(task.get("use_leftover")),
+        "window_threshold": float(window if window is not None else conf["window_limit"]),
     }
 
 
@@ -714,6 +716,7 @@ def budget_args(conf, task, limits_file) -> list[str]:
     limits = limits_of(conf, task)
     args = ["--reserve", f"{limits['reserve']:g}", "--task-key", task["id"],
             "--task-budget", f"{limits['task_budget']:g}",
+            "--window-threshold", f"{limits['window_threshold']:g}",
             "--limits-file", str(limits_file)]
     if limits["use_leftover"]:
         args.append("--use-leftover")

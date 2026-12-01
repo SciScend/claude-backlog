@@ -37,6 +37,9 @@ DEFAULTS = {
     "threshold": 95.0,
     "reserve": 50.0,
     "budget": 15.0,
+    # A new task works in a 5-hour window only while the window's usage is
+    # below this (nightshift --window-threshold); 100 is no limit.
+    "window_limit": 100.0,
     # Start the queue when the screensaver has been on this long.
     "away_enabled": True,
     "away_minutes": 15,
@@ -88,6 +91,8 @@ def _validate(key, value):
             raise ValueError("reserve must be between 0 and 100")
         if key == "budget" and not 0 < value <= 100:
             raise ValueError("budget must be more than 0 and at most 100")
+        if key == "window_limit" and not 0 < value <= 100:
+            raise ValueError("window_limit must be more than 0 and at most 100")
         if key in ("away_minutes", "max_attempts", "parallel") and value < 1:
             raise ValueError(f"{key} must be at least 1")
         value = type(default)(value)

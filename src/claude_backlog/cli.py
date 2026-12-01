@@ -68,6 +68,9 @@ def build_parser() -> argparse.ArgumentParser:
                         "attempts (default: the setting, 15)")
     p.add_argument("--use-leftover", action="store_true",
                    help="the task may go past its budget with what you leave unused")
+    p.add_argument("--window-limit", default=None, metavar="PCT",
+                   help="work in a 5-hour window only while its usage is below PCT, "
+                        "leaving the rest for you (default: the setting, 100)")
 
     p = sub.add_parser("list", help="show the queue and what needs attention")
     p.add_argument("-a", "--all", action="store_true", help="include done and archived")
@@ -136,7 +139,7 @@ def cmd_add(args, conn) -> int:
     else:
         kwargs = {"prompt": source, "project_dir": default_project or str(Path.cwd())}
     for key in ("title", "priority", "model", "effort", "max_windows", "budget",
-                "use_leftover"):
+                "use_leftover", "window_limit"):
         value = getattr(args, key)
         if value:
             kwargs[key] = value

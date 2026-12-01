@@ -179,7 +179,8 @@ drop zones ("Drag a task here") show only while a card is being dragged.
   setting): time so far, which 5-hour window, how much of the week the
   task has spent against its weekly budget, and the last lines of its
   log, updated live. While nightshift waits out a limit (a 5-hour reset,
-  the part of the week kept for me, a busy usage endpoint), the
+  the task's 5-hour window limit, the part of the week kept for me, a
+  busy usage endpoint), the
   card and the detail panel say "Waiting until <time>" and what for, read
   from the last line nightshift wrote to the attempt's log; the work light
   stops moving.
@@ -247,9 +248,10 @@ what the task is, then the task's settings:
 | Put in | Queue | Queue or On hold: where the task goes once its prompt is written |
 | Start from | the project's current branch | a branch (the task's branch starts from its latest commit), or "after" another task of the same repository (section 6, "Tasks on the same project") |
 | Model, effort | from Settings | folded away; the model is chosen from a list: Opus, Sonnet, Haiku, Fable (the aliases `claude --model` takes, each the latest version; Fable notes that some plans need usage credits for it), or Other for a full model name |
-| Windows per attempt | from Settings (2) | folded away; how many 5-hour windows one attempt may use (nightshift `-w`) |
+| Windows per attempt | from Settings (2) | folded away; how many 5-hour windows one attempt may use before the task gives other tasks a turn and its attempt is counted (nightshift `-w`); a turn length, not a spending limit |
 | Weekly budget | from Settings (15) | how much of the week the task may spend, over all its attempts (section 4, "Budgets"); shown also in windows |
 | Use what I leave unused | off | the task may go past its budget with the part of my own share I did not use |
+| 5-hour window limit | from Settings (100) | the task works in a 5-hour window only while the window's usage is below this, so the rest is left for me (section 4, "Budgets") |
 | Attempts | 3 | folded away; how many times a deferred task is retried before it needs attention |
 
 Then either **Add** or **Write it myself**. Add creates the task at once,
@@ -434,8 +436,8 @@ the `/backlog` skill follows it (`claude-backlog template` prints it).
 ### Settings
 
 - Keep for me, weekly % (default 50), never above, weekly % (default 95),
-  and the budget of a new task, weekly % (default 15): section 4,
-  "Budgets".
+  the budget of a new task, weekly % (default 15), and the 5-hour window
+  limit of a new task, % (default 100, no limit): section 4, "Budgets".
 - Start when away: on/off (default on), and after how many minutes of
   screensaver (default 15).
 - When I come back to a run that started by itself: stop now (default) or
@@ -647,15 +649,33 @@ released, about 7% a day, and the task goes on with it until the reset.
 In a week when I use my share, nothing is released and the task stops
 at 30%.
 
-The budget and the "use what I leave unused" switch of a running task,
-and the settings, can be changed while it runs: backlog writes them to
+**The 5-hour window limit** (per task, setting `window_limit`, default
+100, that is no limit) is about the 5-hour window instead of the week: a
+task with a limit of 50% works in a window only while the window's usage
+is below 50%. It is a ceiling on the window's whole usage, mine
+included, not the task's own share: if I spent 30% of the window, the
+task gets 20%, and half of the window is always left for me. It needs no
+estimate (the 5-hour usage is read as it is), and parallel tasks keep to
+it together, as they all read the same figure. nightshift checks it
+before a session (it waits for the window's reset instead of starting)
+and during one (it stops Claude, waits for the reset and resumes the
+same session; this is not an exit, so backlog only shows the wait). A
+window stopped at the limit counts as one of the attempt's windows. The
+limit applies all the time, also while I am away, so a window is not
+spent when I come back. With a limit of 50% a window costs about half of
+the usual 7-8% of the week, so a weekly budget lasts about twice as many
+windows.
+
+The budget, the "use what I leave unused" switch and the 5-hour window
+limit of a running task, and the settings, can be changed while it runs: backlog writes them to
 `tasks/<id>/limits.json`, which nightshift reads again before every
 session and while a session runs (`--limits-file`). The marker on the
 usage bar sets "never above" the same way.
 
 All of it is nightshift's to measure and enforce (section 2): backlog
 passes `-t <never above> --reserve <keep for me> --task-key <id>
---task-budget <budget> [--use-leftover] --limits-file ...` and acts on
+--task-budget <budget> [--use-leftover] --window-threshold <5-hour
+window limit> --limits-file ...` and acts on
 the exit code. nightshift's ledger splits the rise in weekly usage
 between the runs by the tokens each used, per week; the rest is mine.
 It is an estimate: usage is reported in whole percent, and my own use of
@@ -728,7 +748,7 @@ be changed by dragging without rewriting files.
 | `questions` | Claude's questions from the draft (JSON: question, assumption, blocking, answer) |
 | `priority` | 1 high, 2 normal, 3 low |
 | `position` | order within the priority group (a float, so a drop between two cards only changes the dropped one) |
-| `model`, `effort`, `max_windows`, `budget`, `max_attempts` | settings; empty means "use the default" |
+| `model`, `effort`, `max_windows`, `budget`, `window_limit`, `max_attempts` | settings; empty means "use the default" |
 | `use_leftover` | 1 when the task may use what I leave unused (section 4, "Budgets") |
 | `rest_until` | when a task whose budget is spent may try again, or empty |
 | `spend`, `threshold`, `next_threshold` | from before budgets (2026-12-01); no longer used |
@@ -764,6 +784,7 @@ effort: high
 max-windows: 2
 budget: 20
 use-leftover: yes
+window-limit: 50
 after: api-client-tests-16
 ---
 Migrate every call in src/api/ from the v1 client to the v2 client. ...
@@ -796,6 +817,7 @@ one. The database is the only source of truth; files are not watched.
      -t <never above> -w <max-windows> [-m <model>] [-e <effort>] \
      --run-id <id>-<run> --task-key <id> --task-budget <budget> \
      --reserve <keep for me> [--use-leftover] \
+     --window-threshold <5-hour window limit> \
      --limits-file ~/.local/share/claude-backlog/tasks/<id>/limits.json \
      --status-file ~/.local/share/claude-backlog/tasks/<id>/nightshift-status.md \
      --log-file ~/.local/share/claude-backlog/tasks/<id>/logs/<run>.log
@@ -1209,3 +1231,12 @@ Decided in review (2026-10-18):
     while most of the week went unused; the next-week threshold and the
     per-attempt budget were easy to confuse; a changed threshold did not
     reach the running task.
+12. **The 5-hour window limit** (2026-12-01): a limit per task on the
+    5-hour window's usage (default 100, none), so a task leaves part of
+    each window for me and goes on in the next one (section 4,
+    "Budgets"; nightshift `--window-threshold`). It is a ceiling on the
+    window's whole usage rather than the task's own share: that keeps
+    what is left for me whatever I spent, needs no estimate, and holds
+    for parallel tasks together. Windows per attempt stays, as the
+    length of a task's turn and what counts its attempts, not as a
+    spending limit.

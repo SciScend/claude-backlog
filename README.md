@@ -63,6 +63,26 @@ desktop menu. claude-nightshift is installed with it.
 The service keeps running when you log out only if lingering is on
 (`loginctl enable-linger`); `install` tells you if it is off.
 
+### Update and restart
+
+```bash
+uv tool install --force --reinstall git+https://github.com/SciScend/claude-backlog
+claude-backlog install
+```
+
+The first line fetches the latest claude-backlog and claude-nightshift. The
+second rewrites the service file and restarts the service, so the board runs
+the new code; the database is migrated on start. To restart the service
+without updating:
+
+```bash
+systemctl --user restart claude-backlog
+systemctl --user status claude-backlog     # is it running?
+```
+
+A restart stops a running task cleanly: it goes back to the queue without
+counting an attempt, and Run now (or the next away start) resumes it.
+
 ## Using it
 
 ### Add tasks
@@ -171,7 +191,17 @@ of the week per hour. Three numbers decide what the queue may take:
 - **Never above** (Settings, or drag the marker on the usage bar; default
   95%): the hard ceiling on the week's usage.
 
-The budget and "Use what I leave unused" of a running task can be changed
+The **5-hour window limit** of a task (Settings for new tasks, default 100,
+that is no limit) does the same for the 5-hour window: with 50, the task
+works in a window only while the window's usage is below 50%, then waits
+for the window's reset and goes on in the next one. Your own use counts
+too, so half of every window is left for you, however much of it you have
+used. The card says "Waiting until ..., for the 5-hour reset (the task's
+window limit)" meanwhile. With 50 a window costs about half of the usual
+7-8% of the week, so a weekly budget lasts about twice as many windows.
+
+The budget, "Use what I leave unused" and the 5-hour window limit of a
+running task can be changed
 in its panel, and the settings at any time; nightshift picks the change up
 before its next session. The header shows how the week is shared:
 `5h 12% (2h05m) | 7d 38% (3d19h) | never above 95% | kept for me 21% |
@@ -179,9 +209,11 @@ released 6% | max ~28% by the reset`. Click "kept for me" to change your
 share. The figures are estimates: usage comes in whole percent, and your
 own use of Claude while a task is in a session counts partly towards it.
 
-Each attempt at a task may use two 5-hour windows by default. A task that is
-not finished goes back to its place in the queue and is tried again, up to
-three attempts, after which it needs your attention.
+Each attempt at a task may use two 5-hour windows by default (a window
+stopped at the 5-hour window limit counts as one). This is the length of a
+task's turn, not a spending limit: a task that is not finished goes back to
+its place in the queue, the other tasks get their turn, and it is tried
+again, up to three attempts, after which it needs your attention.
 
 ### Several tasks at once
 
@@ -286,7 +318,9 @@ mind when you write tasks.
 claude-backlog install [--phone]     install the service, the /backlog skill and a launcher
 claude-backlog uninstall             remove them (your tasks stay)
 claude-backlog open                  open the board in the browser
-claude-backlog add [-C DIR] [-p high|normal|low] [-t TITLE] [-s PCT|auto] [--hold] [--after ID] PROMPT | FILE | -
+claude-backlog add [-C DIR] [-p high|normal|low] [-t TITLE] [--hold] [--after ID]
+                   [-m MODEL] [-e EFFORT] [-w N|auto] [-b PCT] [--use-leftover]
+                   [--window-limit PCT] PROMPT | FILE | -
 claude-backlog list [-a] [-C DIR]    the queue, what runs, what needs attention;
                                      -C: the tasks of DIR's repository not merged yet
 claude-backlog go [--until HH:MM]    start the queue now
@@ -314,15 +348,17 @@ Migrate every call in src/api/ from the v1 client to the v2 client. ...
 ```
 
 Optional fields: `status: hold`, `budget` (weekly %), `use-leftover: yes`,
-`max-attempts`, `base-branch`, `after` (the id of a task to start after). Without
-`project`, `add` uses the git root of the file's folder.
+`window-limit` (5-hour %), `max-attempts`, `base-branch`, `after` (the id of
+a task to start after). Without `project`, `add` uses the git root of the
+file's folder.
 
 ## Where things are
 
 - Data: `~/.local/share/claude-backlog/` (or `$CLAUDE_BACKLOG_HOME`): the
   database, each task's folder (`tasks/<id>/` with the prompt, `STATE.md`,
   `SUMMARY.md` and logs), the worktrees and the reports.
-- Service: `~/.config/systemd/user/claude-backlog.service`; logs with
+- Service: `~/.config/systemd/user/claude-backlog.service`; restart it with
+  `systemctl --user restart claude-backlog`, logs with
   `journalctl --user -u claude-backlog`.
 - `$CLAUDE_BACKLOG_NIGHTSHIFT` overrides how claude-nightshift is run.
 
@@ -346,6 +382,25 @@ uv run pytest
 uv run ruff check src tests
 uv run claude-backlog serve --port 18765    # try it without installing
 ```
+
+To run the service from your checkout, install it editable, with
+claude-nightshift from its own checkout next to it:
+
+```bash
+uv tool install --force -e .
+uv pip install --python ~/.local/share/uv/tools/claude-backlog/bin/python \
+    -e ../claude-nightshift
+claude-backlog install
+```
+
+After that, a code change needs only a restart:
+
+```bash
+systemctl --user restart claude-backlog
+```
+
+The update command in "Update and restart" installs from GitHub and replaces
+the editable copies; run the lines above again after it.
 
 The tests need neither Claude nor a desktop: a fake nightshift script plays
 each exit code. See [CONTRIBUTING.md](CONTRIBUTING.md).

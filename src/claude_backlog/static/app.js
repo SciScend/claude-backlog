@@ -309,7 +309,7 @@ function restText(task) {
   return `Weekly budget spent; tries again ${when(task.rest_until)}`;
 }
 
-const WAIT_REASONS = { weekly: "for the weekly reset", "5-hour": "for the 5-hour reset", "usage-endpoint": "while the usage endpoint is busy", reserve: "while the week is kept for you" };
+const WAIT_REASONS = { weekly: "for the weekly reset", "5-hour": "for the 5-hour reset", "window-limit": "for the 5-hour reset (the task's window limit)", "usage-endpoint": "while the usage endpoint is busy", reserve: "while the week is kept for you" };
 
 // nightshift sleeping out a limit: "Waiting until Tue 1 Dec 08:00, for the weekly reset".
 function waitText(wait) {
@@ -737,7 +737,7 @@ function editHtml() {
   const prompt = t.prompt || (t.description ? templateWith(t.description) : "");
   const opt = (value, label, current) => `<option value="${value}"${String(current ?? "") === value ? " selected" : ""}>${label}</option>`;
   return `<form id="edit-form" data-id="${esc(t.id)}" class="edit">
-    ${locked ? '<p class="note-box">The task is running. Only its weekly budget can change now; stop it to edit the rest.</p>' : ""}
+    ${locked ? '<p class="note-box">The task is running. Only its weekly budget and 5-hour window limit can change now; stop it to edit the rest.</p>' : ""}
     ${drafting ? '<p class="note-box">Claude is writing the prompt. It can be edited once the draft is done.</p>' : ""}
     <label>Title <input name="title" value="${esc(t.title)}" ${locked || drafting ? "disabled" : ""}></label>
     <label>Prompt <textarea name="prompt" rows="16" ${locked || drafting ? "disabled" : ""}>${esc(prompt)}</textarea></label>
@@ -751,12 +751,13 @@ function editHtml() {
       <label>Priority <select name="priority" ${locked ? "disabled" : ""}>${opt("1", "High", t.priority)}${opt("2", "Normal", t.priority)}${opt("3", "Low", t.priority)}</select></label>
       <label>Model <input name="model" value="${esc(t.model || "")}" placeholder="Default" ${locked ? "disabled" : ""}></label>
       <label>Effort <select name="effort" ${locked ? "disabled" : ""}>${opt("", "Default", t.effort)}${["low", "medium", "high", "xhigh", "max"].map((e) => opt(e, e, t.effort)).join("")}</select></label>
-      <label>5-hour windows per attempt <input name="max_windows" value="${esc(t.max_windows || "")}" placeholder="Default" ${locked ? "disabled" : ""}></label>
+      <label>5-hour windows per attempt <input name="max_windows" value="${esc(t.max_windows || "")}" placeholder="Default" title="How many 5-hour windows a task works in a row before the other tasks get a turn and its attempt is counted" ${locked ? "disabled" : ""}></label>
       <label>Attempts <input name="max_attempts" type="number" min="1" value="${esc(t.max_attempts || "")}" placeholder="Default" ${locked ? "disabled" : ""}></label>
     </div>
     <div class="row">
       <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="0.1" value="${esc(t.budget ?? "")}" placeholder="Default (${esc(state.settings.budget)})" title="How much of the week the task may spend, over all its attempts; ${esc(windowsText(t.budget ?? state.settings.budget))}"></label>
       <label class="inline"><input name="use_leftover" type="checkbox" ${t.use_leftover ? "checked" : ""}> Use what I leave unused</label>
+      <label>5-hour window limit, % <input name="window_limit" type="number" min="1" max="100" step="1" value="${esc(t.window_limit ?? "")}" placeholder="Default (${esc(state.settings.window_limit)})" title="The task works in a 5-hour window only while the window's usage is below this; the rest is left for you"></label>
     </div>
     <p class="form-error" id="edit-error" hidden></p>
     <div class="actions"><button class="btn primary" type="submit">Save changes</button></div>
@@ -915,8 +916,10 @@ function setupPanel() {
       await api("PATCH", `/api/tasks/${encodeURIComponent(openTaskId)}`, changes);
       toast("Saved.");
       $("#panel-body").innerHTML = "";
-      await refresh();
+      // The saved task first: refresh() draws the panel again, and from the
+      // old detail it would put the old values back into the form.
       await loadDetail();
+      await refresh();
     } catch (err) {
       const box = $("#edit-error");
       box.textContent = err.message;
@@ -1456,6 +1459,7 @@ async function openSettings() {
   form.threshold.value = s.threshold;
   form.reserve.value = s.reserve;
   form.budget.value = s.budget;
+  form.window_limit.value = s.window_limit;
   form.away_enabled.checked = s.away_enabled;
   form.away_minutes.value = s.away_minutes;
   form.on_return.value = s.on_return;
@@ -1501,6 +1505,7 @@ function setupSettings() {
       threshold: Number(form.threshold.value),
       reserve: Number(form.reserve.value),
       budget: Number(form.budget.value),
+      window_limit: Number(form.window_limit.value),
       away_enabled: form.away_enabled.checked,
       away_minutes: Number(form.away_minutes.value),
       on_return: form.on_return.value,

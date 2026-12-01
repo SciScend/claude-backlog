@@ -465,13 +465,15 @@ def test_the_weekly_limit_starts_no_new_task(conn, tmp_path, task_plans, calls,
     assert r.last_stop["reason"] == "weekly limit reached"
 
 
-@pytest.mark.parametrize("own, leftover, expected_budget", [
-    (None, False, "15"),
-    (30, True, "30"),
+@pytest.mark.parametrize("own, leftover, expected_budget, window, expected_window", [
+    (None, False, "15", None, "100"),
+    (30, True, "30", 50, "50"),
 ])
 def test_the_budget_is_passed_to_nightshift(conn, plain_dir, calls, make_runner, own,
-                                            leftover, expected_budget):
-    t = tasks.create(conn, "x", plain_dir, budget=own, use_leftover=leftover)
+                                            leftover, expected_budget, window,
+                                            expected_window):
+    t = tasks.create(conn, "x", plain_dir, budget=own, use_leftover=leftover,
+                     window_limit=window)
     run_queue(make_runner())
     args = calls()[0]["args"]
     assert args[args.index("--run-id") + 1].startswith(t["id"] + "-")
@@ -479,10 +481,12 @@ def test_the_budget_is_passed_to_nightshift(conn, plain_dir, calls, make_runner,
     assert args[args.index("--task-budget") + 1] == expected_budget
     assert args[args.index("--reserve") + 1] == "50"
     assert ("--use-leftover" in args) == leftover
+    assert args[args.index("--window-threshold") + 1] == expected_window
     assert "--spend" not in args and "--week-of" not in args
     limits = json.loads(Path(args[args.index("--limits-file") + 1]).read_text())
     assert limits == {"threshold": 95.0, "reserve": 50.0,
-                      "task_budget": float(expected_budget), "use_leftover": leftover}
+                      "task_budget": float(expected_budget), "use_leftover": leftover,
+                      "window_threshold": float(expected_window)}
 
 
 def test_a_spent_budget_rests_the_task_and_the_queue_goes_on(conn, tmp_path, task_plans,

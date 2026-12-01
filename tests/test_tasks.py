@@ -164,8 +164,9 @@ Then run the tests.
 def test_a_running_task_may_change_only_its_budget(conn, plain_dir):
     t = tasks.create(conn, "x", plain_dir)
     tasks.set_status(conn, t["id"], "running")
-    t = tasks.update(conn, t["id"], {"budget": "30", "use_leftover": True})
-    assert (t["budget"], t["use_leftover"]) == (30.0, 1)
+    t = tasks.update(conn, t["id"], {"budget": "30", "use_leftover": True,
+                                     "window_limit": "50"})
+    assert (t["budget"], t["use_leftover"], t["window_limit"]) == (30.0, 1, 50.0)
     with pytest.raises(TaskError, match="running"):
         tasks.update(conn, t["id"], {"title": "y"})
 
@@ -191,10 +192,13 @@ def test_settings_defaults_and_validation(conn):
     assert conf["threshold"] == 60.0
     assert conf["away_enabled"] is False
     assert settings.update(conn, {"reserve": 0})["reserve"] == 0.0
+    assert conf["window_limit"] == 100.0
+    assert settings.update(conn, {"window_limit": 50})["window_limit"] == 50.0
     for bad in ({"threshold": 0}, {"threshold": "x"}, {"on_return": "maybe"},
                 {"nope": 1}, {"max_windows": "many"}, {"away_enabled": "yes"},
                 {"reserve": 101}, {"budget": 0}, {"budget": "lots"}, {"spend": "auto"},
-                {"next_week_threshold": "50"}):
+                {"next_week_threshold": "50"}, {"window_limit": 0},
+                {"window_limit": 150}):
         with pytest.raises(ValueError):
             settings.update(conn, bad)
 
@@ -207,6 +211,29 @@ def test_a_task_budget_is_a_percentage(conn, plain_dir):
     for bad in ("0", "101", "lots", "auto"):
         with pytest.raises(tasks.TaskError):
             tasks.update(conn, t["id"], {"budget": bad})
+
+
+def test_a_window_limit_is_a_percentage(conn, plain_dir):
+    t = tasks.create(conn, "x", plain_dir, window_limit="50%")
+    assert t["window_limit"] == 50.0
+    assert tasks.update(conn, t["id"], {"window_limit": ""})["window_limit"] is None
+    for bad in ("0", "101", "half"):
+        with pytest.raises(tasks.TaskError):
+            tasks.update(conn, t["id"], {"window_limit": bad})
+
+
+def test_a_new_window_limit_does_not_end_a_rest(conn, plain_dir):
+    t = tasks.create(conn, "x", plain_dir)
+    conn.execute("UPDATE tasks SET rest_until = 2000000000 WHERE id = ?", (t["id"],))
+    assert tasks.update(conn, t["id"], {"window_limit": 40})["rest_until"] == 2000000000
+
+
+def test_task_files_carry_the_window_limit(conn, plain_dir):
+    kwargs = tasks.parse_task_file(
+        f"---\nproject: {plain_dir}\nwindow-limit: 50\n---\nDo it\n")
+    t = tasks.create(conn, **kwargs)
+    assert t["window_limit"] == 50.0
+    assert "window-limit: 50\n" in tasks.format_task_file(t)
 
 
 def test_task_files_carry_the_budget(conn, plain_dir):

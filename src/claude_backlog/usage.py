@@ -32,7 +32,7 @@ def nightshift_command() -> list[str]:
 
 # The nightshift options the runner passes that older nightshift versions lack.
 NEEDED_OPTIONS = ("--task-key", "--task-budget", "--use-leftover", "--reserve",
-                  "--limits-file", "--status-file", "--run-id")
+                  "--window-threshold", "--limits-file", "--status-file", "--run-id")
 
 
 @functools.cache
@@ -71,6 +71,9 @@ _STAMP = r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)"
 _WAIT_AT = [
     (re.compile(r"waiting for the weekly reset at " + _STAMP), "weekly"),
     (re.compile(r"5-hour limit reached\. Resuming at " + _STAMP), "5-hour"),
+    (re.compile(r"5-hour window limit reached\. Resuming at " + _STAMP), "window-limit"),
+    (re.compile(r"window limit is .*Waiting for it to reset at " + _STAMP),
+     "window-limit"),
     (re.compile(r"Waiting for it to reset at " + _STAMP), "5-hour"),
     (re.compile(r"kept for you .*Looking again at " + _STAMP), "reserve"),
 ]
@@ -90,7 +93,8 @@ def _epoch(stamp) -> float:
 def read_wait(log_path) -> dict | None:
     """Is nightshift waiting out a limit? From the last line of an attempt's log,
     which is the wait line while it sleeps: ``{until, reason, line}`` or None.
-    ``reason`` is ``weekly``, ``5-hour``, ``reserve`` or ``usage-endpoint``."""
+    ``reason`` is ``weekly``, ``5-hour``, ``window-limit``, ``reserve`` or
+    ``usage-endpoint``."""
     try:
         with open(log_path, "rb") as f:
             f.seek(0, os.SEEK_END)

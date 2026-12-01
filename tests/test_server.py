@@ -595,6 +595,13 @@ def test_a_changed_budget_reaches_a_running_task(client, plain_dir):
     client.put("/api/settings", json={"threshold": 90})
     limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
     assert limits["threshold"] == 90
+    client.patch(f"/api/tasks/{t['id']}", json={"window_limit": 50})
+    limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
+    assert limits["window_threshold"] == 50
+    client.patch(f"/api/tasks/{t['id']}", json={"window_limit": None})
+    client.put("/api/settings", json={"window_limit": 60})
+    limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
+    assert limits["window_threshold"] == 60
 
 
 def test_a_running_task_says_until_when_nightshift_waits(client, plain_dir, backlog_home):

@@ -170,6 +170,8 @@
         <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="0.1"
           placeholder="Default" title="How much of the week the task may spend, over all its attempts"></label>
         <label class="inline"><input name="use_leftover" type="checkbox"> Use what I leave unused</label>
+        <label>5-hour window limit, % <input name="window_limit" type="number" min="1" max="100" step="1"
+          placeholder="Default" title="The task works in a 5-hour window only while the window's usage is below this; the rest is left for you"></label>
       </div>
       <details>
         <summary>Model, effort and limits</summary>
@@ -179,7 +181,7 @@
             <select name="effort"><option value="">Default</option><option>low</option>
               <option>medium</option><option>high</option><option>xhigh</option>
               <option>max</option></select></label>
-          <label>5-hour windows per attempt <input name="max_windows" placeholder="Default"></label>
+          <label>5-hour windows per attempt <input name="max_windows" placeholder="Default" title="How many 5-hour windows a task works in a row before the other tasks get a turn and its attempt is counted"></label>
           <label>Attempts <input name="max_attempts" type="number" min="1" placeholder="Default"></label>
         </div>
       </details>
@@ -227,12 +229,16 @@
           <input name="threshold" type="number" min="1" max="100" step="1" required></label>
         <label>Weekly budget of a new task, %
           <input name="budget" type="number" min="0.1" max="100" step="0.1" required></label>
+        <label>5-hour window limit of a new task, %
+          <input name="window_limit" type="number" min="1" max="100" step="1" required></label>
       </div>
       <small class="hint">Each task may spend its weekly budget, over all its attempts;
         it starts again at the weekly reset. Your share is kept only as far as you may
         still need it: it shrinks as the week goes by, and what you did not use is
         released for tasks that may use what you leave unused. A full 5-hour window
-        costs about 7-8% of the week. "Never above" is the hard ceiling.</small>
+        costs about 7-8% of the week. "Never above" is the hard ceiling. A task works
+        in a 5-hour window only while the window's usage (yours included) is below its
+        5-hour window limit, then goes on after the window's reset; 100 is no limit.</small>
     </fieldset>
     <fieldset>
       <legend>When I am away</legend>
@@ -252,7 +258,7 @@
           <select name="effort"><option value="">Claude's default</option><option>low</option>
             <option>medium</option><option>high</option><option>xhigh</option>
             <option>max</option></select></label>
-        <label>5-hour windows per attempt <input name="max_windows"></label>
+        <label>5-hour windows per attempt <input name="max_windows" title="How many 5-hour windows a task works in a row before the other tasks get a turn and its attempt is counted"></label>
         <label>Attempts <input name="max_attempts" type="number" min="1"></label>
       </div>
       <div class="row">

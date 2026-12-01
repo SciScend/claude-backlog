@@ -46,6 +46,12 @@ First version.
   `--spend`). The running cards and the run report show what each attempt
   spent. Tasks of one repository may run together; tasks in the same folder
   outside git may not.
+- A 5-hour window limit per task (default 100, none; a setting for new
+  tasks, `window-limit` in a task file, `--window-limit` for `add`): the
+  task works in a 5-hour window only while the window's usage, yours
+  included, is below it, then waits for the window's reset and goes on
+  (claude-nightshift `--window-threshold`). It can change while the task
+  runs.
 - Tasks on the same project: a task can start after another one (it waits,
   then starts from that task's branch); the board checks finished branches
   for merge conflicts with their base branch and with each other.
