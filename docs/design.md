@@ -167,7 +167,11 @@ drop zones ("Drag a task here") show only while a card is being dragged.
 - **Running**: the tasks being worked on (up to the "Parallel tasks"
   setting): time so far, which 5-hour window, how much of the weekly pool
   the attempt has spent against its budget, and the last lines of its
-  log, updated live.
+  log, updated live. While nightshift waits out a limit (a 5-hour reset,
+  the weekly reset with `--next-threshold`, a busy usage endpoint), the
+  card and the detail panel say "Waiting until <time>" and what for, read
+  from the last line nightshift wrote to the attempt's log; the work light
+  stops moving.
 - **Done**: finished tasks, newest first. Tasks finished since I last
   looked carry a "new" mark. The card shows the number of commits on the
   task's branch and how many decisions Claude left for me (from

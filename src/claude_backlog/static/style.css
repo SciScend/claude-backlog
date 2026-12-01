@@ -536,6 +536,14 @@ body.dragging .col-queue.is-empty .empty { display: none; }
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
 }
+.ticket.running .wait {
+  margin-top: var(--s1);
+  font-weight: 700;
+  color: var(--ink);
+}
+.ticket.running .wait:empty { display: none; }
+/* nightshift is sleeping out a limit: the light stands still. */
+.ticket.running.waiting .light { animation: none; opacity: 0.45; }
 .ticket.running .tail {
   margin-top: var(--s3);
   padding: var(--s2) 10px;

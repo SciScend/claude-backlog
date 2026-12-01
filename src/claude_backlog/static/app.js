@@ -15,6 +15,7 @@ let openTab = "overview";
 let detail = null;
 let logState = { run: null, offset: 0, text: "" };
 const tailCache = {}; // task id -> the last lines of its log
+const waitCache = {}; // task id -> what nightshift is waiting for, or null
 
 // --- helpers ----------------------------------------------------------------
 
@@ -292,14 +293,35 @@ function spentText(run) {
   return run.cap != null ? `spent ${spent} of ${Number(run.cap).toFixed(1)}%` : `spent ${spent} of the week`;
 }
 
+const WAIT_REASONS = { weekly: "for the weekly reset", "5-hour": "for the 5-hour reset", "usage-endpoint": "while the usage endpoint is busy" };
+
+// nightshift sleeping out a limit: "Waiting until Tue 1 Dec 08:00, for the weekly reset".
+function waitText(wait) {
+  if (!wait) return "";
+  const reason = WAIT_REASONS[wait.reason] || "";
+  if (wait.until <= nowSeconds()) return `Waiting ${reason}`.trim();
+  return `Waiting until ${when(wait.until)}${reason ? `, ${reason}` : ""}`;
+}
+
+function showWait(taskId) {
+  const wait = waitCache[taskId] || null;
+  const el = $(`.wait[data-wait="${CSS.escape(taskId)}"]`);
+  if (!el) return;
+  el.textContent = waitText(wait);
+  el.title = wait ? wait.line : "";
+  el.closest(".ticket").classList.toggle("waiting", Boolean(wait));
+}
+
 function runningTicket(task) {
   const run = (state.runner.tasks || []).find((r) => r.task_id === task.id);
   const started = run && run.started_at ? run.started_at : task.updated_at;
   const spent = spentText(run);
-  return `<article class="ticket running" data-id="${esc(task.id)}" tabindex="0">
+  const wait = waitCache[task.id] || null;
+  return `<article class="ticket running${wait ? " waiting" : ""}" data-id="${esc(task.id)}" tabindex="0">
     <div class="light"></div>
     <div class="inner">
       <div class="title">${esc(task.title)}</div>
+      <div class="wait" data-wait="${esc(task.id)}" title="${esc(wait ? wait.line : "")}">${esc(waitText(wait))}</div>
       <div class="clock" data-since="${started}">${clock(nowSeconds() - started)}</div>
       <div class="meta"><span>${esc(task.project_name)}</span><span>attempt ${task.attempts + 1}</span>
         ${spent ? `<span>${esc(spent)}</span>` : ""}
@@ -347,8 +369,10 @@ async function pollTail(taskId) {
     const data = await api("GET", `/api/tasks/${encodeURIComponent(taskId)}/log`);
     const lines = data.text.trimEnd().split("\n").slice(-8).join("\n");
     tailCache[taskId] = lines;
+    waitCache[taskId] = data.waiting || null;
     const el = $(`.tail[data-tail="${CSS.escape(taskId)}"]`);
     if (el) el.textContent = lines;
+    showWait(taskId);
   } catch (err) { /* the next refresh tries again */ }
   tailBusy.delete(taskId);
 }
@@ -550,7 +574,8 @@ function overviewHtml() {
   const after = task.after_title
     ? `<p>${task.waiting ? "Waits for" : "Starts after"} "${esc(task.after_title)}"${task.attempts ? "" : ": its branch starts from that task's branch, unless that one is merged already"}.</p>`
     : "";
-  parts.push(`<section><p>${STATUS_NAMES[task.status]}, ${esc(task.priority_name)} priority. Project <span class="mono">${esc(task.project_dir)}</span>.</p>
+  const status = detail.waiting ? `Running, ${waitText(detail.waiting).replace(/^W/, "w")}` : STATUS_NAMES[task.status];
+  parts.push(`<section><p>${esc(status)}, ${esc(task.priority_name)} priority. Project <span class="mono">${esc(task.project_dir)}</span>.</p>
     ${after}
     ${task.note ? `<p class="note-box">${esc(task.note)}</p>` : ""}
     ${task.status === "drafting" ? '<p class="drafting-mark">Claude is writing the prompt from your description. This usually takes 10 to 20 seconds.</p>' : ""}

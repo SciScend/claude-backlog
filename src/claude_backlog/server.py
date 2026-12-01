@@ -45,7 +45,7 @@ from claude_backlog import (
 from claude_backlog.presence import Watcher
 from claude_backlog.prompt import decisions_count
 from claude_backlog.runner import Runner
-from claude_backlog.usage import RunsCache, UsageCache
+from claude_backlog.usage import RunsCache, UsageCache, read_wait
 
 __all__ = ["create_app", "serve", "Service"]
 
@@ -349,7 +349,10 @@ def _detail(svc: Service, task_id) -> dict:
         "task_dir": str(paths.task_dir(task_id)),
         "merge_command": None,
         "merge": None,
+        "waiting": None,
     }
+    if task["status"] == "running" and runs and runs[0]["ended_at"] is None:
+        detail["waiting"] = read_wait(runs[0]["log_path"])
     if task["branch"] and task["repo_root"]:
         detail["commits"] = gitops.commits(task["repo_root"], task["base_commit"],
                                            task["branch"])
@@ -508,8 +511,9 @@ def task_log(request, _):
         offset += len(data)
     except OSError:
         pass
-    return {"run": row["id"], "text": text, "offset": offset,
-            "running": row["ended_at"] is None}
+    running = row["ended_at"] is None
+    return {"run": row["id"], "text": text, "offset": offset, "running": running,
+            "waiting": read_wait(path) if running else None}
 
 
 def start_run(request, data):

@@ -578,3 +578,20 @@ def test_settings_take_parallel_tasks_and_a_budget(client):
     assert r.json()["settings"]["spend"] == "6"
     assert client.put("/api/settings", json={"parallel": 0}).status_code == 400
     assert client.put("/api/settings", json={"spend": "lots"}).status_code == 400
+
+
+def test_a_running_task_says_until_when_nightshift_waits(client, plain_dir, backlog_home):
+    conn = client.service.conn()
+    t = tasks.create(conn, "x", plain_dir)
+    tasks.set_status(conn, t["id"], "running")
+    path = backlog_home / "1.log"
+    path.write_text("2026-11-25 07:00:30,356 - WARNING - Not starting another session "
+                    "yet: past the threshold 30.0%; waiting for the weekly reset at "
+                    "2026-12-01 08:00:00 (~145.0 hours).\n", encoding="utf-8")
+    conn.execute("INSERT INTO runs (task_id, started_at, log_path) VALUES (?, 1, ?)",
+                 (t["id"], str(path)))
+    data = client.get(f"/api/tasks/{t['id']}/log").json()
+    assert data["running"] and data["waiting"]["reason"] == "weekly"
+    assert client.get(f"/api/tasks/{t['id']}").json()["waiting"]["reason"] == "weekly"
+    conn.execute("UPDATE runs SET ended_at = 2")
+    assert client.get(f"/api/tasks/{t['id']}/log").json()["waiting"] is None

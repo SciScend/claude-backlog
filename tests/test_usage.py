@@ -1,0 +1,59 @@
+import datetime
+
+from claude_backlog.usage import read_wait
+
+
+def epoch(stamp):
+    return datetime.datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S").timestamp()
+
+
+def log(tmp_path, *lines):
+    path = tmp_path / "1.log"
+    path.write_text("\n".join(lines) + "\n\n", encoding="utf-8")
+    return path
+
+
+def test_waiting_for_the_weekly_reset(tmp_path):
+    path = log(tmp_path,
+               "2026-11-25 02:51:10,343 - WARNING - 5-hour limit reached. Resuming at "
+               "2026-11-25 07:00:00 (~249.3 minutes).",
+               "2026-11-25 07:00:30,356 - WARNING - Not starting another session yet: "
+               "another window would reach ~31.0% (23.0% + 8.0%), past the threshold "
+               "30.0%; waiting for the weekly reset at 2026-12-01 08:00:00, then going "
+               "on up to 30% of the new week (--next-threshold) (~145.0 hours).")
+    wait = read_wait(path)
+    assert wait["reason"] == "weekly"
+    assert wait["until"] == epoch("2026-12-01 08:00:00")
+    assert "weekly reset" in wait["line"]
+
+
+def test_waiting_for_the_five_hour_reset(tmp_path):
+    path = log(tmp_path, "-- session ended: success (43 turns, 3032s)",
+               "2026-11-25 02:51:10,343 - WARNING - 5-hour limit reached. Resuming at "
+               "2026-11-25 07:00:00 (~249.3 minutes).")
+    assert read_wait(path)["until"] == epoch("2026-11-25 07:00:00")
+    path = log(tmp_path, "2026-11-25 02:51:10,343 - WARNING - 5-hour window is 92% spent. "
+               "Waiting for it to reset at 2026-11-25 07:00:00 (~249.3 minutes) rather "
+               "than spending a window on it.")
+    assert read_wait(path) == {"until": epoch("2026-11-25 07:00:00"), "reason": "5-hour",
+                               "line": path.read_text().strip()}
+
+
+def test_waiting_minutes_after_the_line(tmp_path):
+    path = log(tmp_path, "2026-11-25 10:00:00,000 - WARNING - Weekly usage could not be "
+               "read: the usage endpoint is rate limited (HTTP 429). Asking again in ~5 "
+               "minutes (wait 1, gives up after 60 minutes).")
+    wait = read_wait(path)
+    assert wait["reason"] == "usage-endpoint"
+    assert wait["until"] == epoch("2026-11-25 10:05:00")
+
+
+def test_not_waiting(tmp_path):
+    path = log(tmp_path,
+               "2026-11-25 02:51:10,343 - WARNING - 5-hour limit reached. Resuming at "
+               "2026-11-25 07:00:00 (~249.3 minutes).",
+               "2026-11-25 07:00:31,000 - INFO - Gate open: 23.0% is below 30.0%")
+    assert read_wait(path) is None
+    assert read_wait(log(tmp_path, "Reading the files")) is None
+    assert read_wait(tmp_path / "missing.log") is None
+    assert read_wait(None) is None

@@ -5,15 +5,18 @@ The board only shows it. Decisions about the weekly limit are nightshift's.
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
 import threading
 import time
 
-__all__ = ["NIGHTSHIFT_ENV", "nightshift_command", "read_runs", "RunsCache", "UsageCache"]
+__all__ = ["NIGHTSHIFT_ENV", "nightshift_command", "read_runs", "read_wait", "RunsCache",
+           "UsageCache"]
 
 NIGHTSHIFT_ENV = "CLAUDE_BACKLOG_NIGHTSHIFT"
 
@@ -37,6 +40,54 @@ def read_runs(timeout=20) -> dict:
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return {}
     return data if result.returncode == 0 and isinstance(data, dict) else {}
+
+
+_STAMP = r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)"
+# The lines nightshift logs just before it sleeps, with the time it wakes up,
+# or how many minutes after the line's own time.
+_WAIT_AT = [
+    (re.compile(r"waiting for the weekly reset at " + _STAMP), "weekly"),
+    (re.compile(r"5-hour limit reached\. Resuming at " + _STAMP), "5-hour"),
+    (re.compile(r"Waiting for it to reset at " + _STAMP), "5-hour"),
+]
+_WAIT_FOR = [
+    (re.compile(r"\(HTTP 429\)\. Asking again in ~(\d+) minutes"), "usage-endpoint"),
+    (re.compile(r"Waiting (\d+) minutes as fallback"), "5-hour"),
+]
+_LINE_STAMP = re.compile("^" + _STAMP)
+_TAIL_BYTES = 8192
+
+
+def _epoch(stamp) -> float:
+    return datetime.datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S").timestamp()
+
+
+def read_wait(log_path) -> dict | None:
+    """Is nightshift waiting out a limit? From the last line of an attempt's log,
+    which is the wait line while it sleeps: ``{until, reason, line}`` or None.
+    ``reason`` is ``weekly``, ``5-hour`` or ``usage-endpoint``."""
+    try:
+        with open(log_path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - _TAIL_BYTES))
+            tail = f.read().decode("utf-8", errors="replace")
+    except (OSError, TypeError):
+        return None
+    lines = [line for line in tail.splitlines() if line.strip()]
+    if not lines:
+        return None
+    line = lines[-1]
+    for pattern, reason in _WAIT_AT:
+        match = pattern.search(line)
+        if match:
+            return {"until": _epoch(match.group(1)), "reason": reason, "line": line}
+    stamp = _LINE_STAMP.match(line)
+    for pattern, reason in _WAIT_FOR:
+        match = pattern.search(line)
+        if match and stamp:
+            until = _epoch(stamp.group(1)) + int(match.group(1)) * 60
+            return {"until": until, "reason": reason, "line": line}
+    return None
 
 
 class RunsCache:
