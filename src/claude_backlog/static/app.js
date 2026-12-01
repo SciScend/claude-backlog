@@ -146,6 +146,136 @@ function sharesText(sh) {
   return parts;
 }
 
+// --- the week: the plan and what was spent (design section 3) ---------------
+
+// What each task spent this week, from nightshift's ledger, by task id.
+function weekSpentByTask() {
+  const runs = (state.usage.usage && state.usage.usage.runs) || {};
+  const by = {};
+  for (const r of Object.values(runs)) {
+    if (!r || !r.key || !r.week_spent) continue;
+    by[r.key] = (by[r.key] || 0) + Number(r.week_spent);
+  }
+  return by;
+}
+
+const isActive = (t) => t.status === "queued" || t.status === "running" || (t.status === "hold" && t.paused);
+
+// How the week is planned: kept for me, the tasks' budgets, free, above
+// "never above". `conf` gives reserve, threshold and the default budget (the
+// saved settings, or the Settings form while it is typed in). `focus` is the
+// task the overview is about: it counts with its budget until it is done,
+// even on hold, so the chart shows what it would take.
+function weekPlan(conf, focus) {
+  const spent = weekSpentByTask();
+  const budgetOf = (t) => Math.max(Number(t.budget ?? conf.budget) || 0, spent[t.id] || 0);
+  const parts = { ...spent };
+  for (const t of state.tasks) if (isActive(t)) parts[t.id] = budgetOf(t);
+  if (focus && !["done", "attention", "archived"].includes(focus.status)) parts[focus.id] = budgetOf(focus);
+  let task = 0;
+  let others = 0;
+  for (const [id, v] of Object.entries(parts)) {
+    if (focus && id === focus.id) task += v; else others += v;
+  }
+  const me = Number(conf.reserve) || 0;
+  const ceiling = Number(conf.threshold) || 0;
+  const planned = me + task + others;
+  return { task, others, me, ceiling, free: Math.max(0, ceiling - planned),
+    above: Math.max(0, 100 - ceiling), over: Math.max(0, planned - ceiling) };
+}
+
+// The week's usage split between this task, the other tasks and me, or null
+// when nightshift does not report the split.
+function weekSpending(focus) {
+  const u = state.usage.usage;
+  const sh = u && u.shares;
+  if (!sh || sh.tasks == null || sh.mine == null) return null;
+  const task = focus ? weekSpentByTask()[focus.id] || 0 : 0;
+  return { task, others: Math.max(0, Number(sh.tasks) - task), me: Number(sh.mine),
+    left: Math.max(0, 100 - Number(u.weekly_pct)), week: Number(u.weekly_pct) };
+}
+
+// Segments of the plan, in the order they are drawn: [class, name, value, note].
+function planSegments(plan, focus) {
+  const segs = [];
+  if (focus) segs.push(["seg-task", "This task", plan.task, windowsText(plan.task)]);
+  segs.push(["seg-others", focus ? "Other tasks" : "Tasks", plan.others, windowsText(plan.others)],
+    ["seg-me", "Kept for me", plan.me, ""],
+    ["seg-free", "Free", plan.free, ""],
+    ["seg-above", `Above never above (${pct1(plan.ceiling)})`, plan.above, "tasks never go here"]);
+  return segs;
+}
+
+function legendHtml(segs) {
+  return `<ul class="week-legend">${segs.map(([cls, name, v, note]) =>
+    `<li><span class="swatch ${cls}"></span><span class="name">${esc(name)}</span>
+      <span class="value">${esc(pct1(v))}</span>${note ? `<span class="note">${esc(note)}</span>` : ""}</li>`).join("")}</ul>`;
+}
+
+function overText(plan) {
+  return plan.over > 0
+    ? `<p class="note-box">The budgets and your share add up to ${esc(pct1(plan.over))} more than "never above" (${esc(pct1(plan.ceiling))}): not every task can spend its whole budget this week.</p>`
+    : "";
+}
+
+// One ring of the donut: segments with a small gap between them.
+function ringHtml(segs, r, width) {
+  const total = Math.max(100, segs.reduce((a, s) => a + s[2], 0));
+  const shown = segs.filter((s) => s[2] > 0);
+  const gap = shown.length > 1 ? 0.8 : 0;
+  let at = 0;
+  return shown.map(([cls, name, v]) => {
+    const len = (v / total) * 100;
+    const seg = `<circle class="${cls}" r="${r}" cx="60" cy="60" pathLength="100" stroke-width="${width}"
+      stroke-dasharray="${Math.max(0.01, len - gap)} ${100 - Math.max(0.01, len - gap)}" stroke-dashoffset="${-at}">
+      <title>${esc(name)}: ${esc(pct1(v))}</title></circle>`;
+    at += len;
+    return seg;
+  }).join("");
+}
+
+// The week in a task's overview: plan outside, spending inside.
+function weekChartHtml(focus) {
+  if (!state.usage.usage) return "";
+  const plan = weekPlan(state.settings, focus);
+  const spend = weekSpending(focus);
+  const planSegs = planSegments(plan, focus);
+  const spendSegs = spend ? [["seg-task", "This task", spend.task, ""], ["seg-others", "Other tasks", spend.others, ""],
+    ["seg-me", "Me", spend.me, ""], ["seg-free", "Left", spend.left, ""]] : [];
+  const ifRuns = focus.status === "hold" && !focus.paused ? " (on hold: if it runs)" : "";
+  return `<section class="week-chart"><h3>The week</h3>
+    <div class="week-chart-body">
+      <svg class="donut" viewBox="0 0 120 120" role="img" aria-label="The week: plan (outer ring) and spent so far (inner ring)">
+        <g transform="rotate(-90 60 60)">${ringHtml(planSegs, 51, 14)}${spend ? ringHtml(spendSegs, 33, 10) : ""}</g>
+        ${spend ? `<text x="60" y="58" class="donut-big">${esc(pct1(spend.week))}</text><text x="60" y="72" class="donut-small">spent</text>` : ""}
+      </svg>
+      <div class="week-legends">
+        <h4>Plan for the week (outer ring)${esc(ifRuns)}</h4>${legendHtml(planSegs)}
+        ${spend ? `<h4>Spent so far (inner ring)</h4>${legendHtml(spendSegs)}` : '<p class="hint">nightshift does not report who spent what of the week.</p>'}
+      </div>
+    </div>${overText(plan)}</section>`;
+}
+
+// The bar of the week in Settings, from the values in the form.
+function renderSettingsWeek() {
+  const box = $("#settings-week");
+  if (!box) return;
+  const form = $("#settings-form");
+  const conf = { reserve: form.reserve.value, threshold: form.threshold.value, budget: form.budget.value };
+  const plan = weekPlan(conf, null);
+  const segs = planSegments(plan, null);
+  const total = Math.max(100, segs.reduce((a, s) => a + s[2], 0));
+  const u = state.usage.usage;
+  const now = u ? Math.min(100, (Number(u.weekly_pct) / total) * 100) : null;
+  box.innerHTML = `<div class="week-bar" role="img" aria-label="The week as planned">
+      ${segs.filter((s) => s[2] > 0).map(([cls, name, v]) =>
+        `<span class="${cls}" style="flex-grow:${v}" title="${esc(name)}: ${esc(pct1(v))}"></span>`).join("")}
+      ${now != null ? `<i class="week-now" style="left:${now}%" title="Used so far this week: ${esc(pct1(u.weekly_pct))}"></i>` : ""}
+    </div>
+    ${u ? `<p class="hint">The line marks the week's usage now: ${esc(pct1(u.weekly_pct))}. "Tasks" are the budgets of the tasks in the queue, running or paused, and what the others spent this week.</p>` : ""}
+    ${legendHtml(segs)}${overText(plan)}`;
+}
+
 function renderHeader() {
   const { usage, settings, runner, presence, warnings } = state;
   const threshold = settings.threshold;
@@ -655,6 +785,7 @@ function overviewHtml() {
     <div class="actions-bar">${actions.map(([a, label]) => `<button class="btn small${a === "delete" ? " danger" : a === "merge" ? " primary" : ""}" data-action="${a}">${esc(label)}</button>`).join("")}</div></section>`);
   if (task.questions && task.questions.length && task.status !== "running") parts.push(questionsHtml(task));
   parts.push(overlapsHtml(task));
+  parts.push(weekChartHtml(task));
   if (task.description && (task.status === "drafting" || task.draft_error)) {
     parts.push(`<section><h3>Your description</h3><pre>${esc(task.description)}</pre></section>`);
   }
@@ -1535,6 +1666,8 @@ async function openSettings() {
   form.tailscale_login.value = s.tailscale_login;
   form.prompt_template.value = s.prompt_template;
   $("#settings-error").hidden = true;
+  showSettingsTab("usage");
+  renderSettingsWeek();
   const p = state.presence;
   $("#presence-info").textContent = !p ? "" : p.detector
     ? `Detected: ${p.detector}. ${p.away_seconds ? `The screensaver has been on for ${duration(p.away_seconds)}.` : "The screensaver is off."}`
@@ -1556,10 +1689,28 @@ async function openSettings() {
   } catch (err) { phone.textContent = err.message; }
 }
 
+function showSettingsTab(name) {
+  for (const b of $$("#settings-tabs [data-stab]")) {
+    b.classList.toggle("active", b.dataset.stab === name);
+    b.setAttribute("aria-selected", b.dataset.stab === name ? "true" : "false");
+  }
+  for (const page of $$("#settings-form [data-stab-page]")) page.hidden = page.dataset.stabPage !== name;
+}
+
 function setupSettings() {
   $("#open-settings").addEventListener("click", openSettings);
+  $("#settings-tabs").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-stab]");
+    if (b) showSettingsTab(b.dataset.stab);
+  });
+  $("#settings-form").addEventListener("input", (e) => {
+    if (["reserve", "threshold", "budget"].includes(e.target.name)) renderSettingsWeek();
+  });
   $("#settings-save").addEventListener("click", async () => {
     const form = $("#settings-form");
+    // A field that is not valid may be on another tab: open that tab first.
+    const bad = form.querySelector(":invalid:not(fieldset)");
+    if (bad) showSettingsTab(bad.closest("[data-stab-page]").dataset.stabPage);
     if (!form.reportValidity()) return;
     const changes = {
       threshold: Number(form.threshold.value),

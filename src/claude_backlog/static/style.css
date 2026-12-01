@@ -29,6 +29,10 @@
   --focus: #2c5cb0;
   --focus-ring: rgba(44, 92, 176, 0.22);
   --field: #ffffff;
+  /* the week chart: this task, the other tasks, me (checked for colour blindness) */
+  --chart-task: #257de0;
+  --chart-others: #00b894;
+  --chart-me: #f47230;
   --field-line: #c3ccd8;
   --field-hover: #98a3b3;
   --hover: rgba(23, 32, 48, 0.05);
@@ -89,6 +93,9 @@
     --focus: #86a9ee;
     --focus-ring: rgba(134, 169, 238, 0.3);
     --field: #111824;
+    --chart-task: #338ced;
+    --chart-others: #00a888;
+    --chart-me: #e76624;
     --field-line: #34415a;
     --field-hover: #4f5f7a;
     --hover: rgba(230, 235, 242, 0.06);
@@ -852,6 +859,8 @@ details .row { margin-top: var(--s3); }
 /* --- sheets: dialogs with a fixed head and foot --------------------------- */
 
 dialog.sheet { width: min(760px, calc(100% - 32px)); overflow: hidden; }
+/* The same height on every tab, so the dialog does not jump. */
+@media (min-width: 861px) { #settings-dialog form { height: min(820px, calc(100dvh - 32px)); } }
 dialog.sheet form {
   display: flex;
   flex-direction: column;
@@ -1083,4 +1092,46 @@ dialog.sheet form {
 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }
+}
+
+/* --- the week: plan and spending (overview ring chart, Settings bar) --- */
+
+.settings-head { padding-bottom: 0; gap: var(--s2); }
+.settings-tabs { margin: 0 -10px; padding: 0; border-bottom: 0; }
+
+.donut { width: 168px; height: 168px; flex: none; }
+.donut circle { fill: none; }
+.donut .seg-task { stroke: var(--chart-task); }
+.donut .seg-others { stroke: var(--chart-others); }
+.donut .seg-me { stroke: var(--chart-me); }
+.donut .seg-free { stroke: var(--sunken); }
+.donut .seg-above { stroke: var(--line-strong); }
+.donut circle:hover { opacity: 0.8; }
+.donut text { text-anchor: middle; fill: var(--ink); }
+.donut .donut-big { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.donut .donut-small { font-size: 9px; fill: var(--muted); }
+
+.week-chart-body { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s5); align-items: center; }
+.week-legends { display: grid; gap: var(--s1); min-width: 220px; flex: 1; }
+.week-legends h4 { margin: var(--s2) 0 0; font-size: var(--t-sm); color: var(--muted); font-weight: 600; }
+.week-legends h4:first-child { margin-top: 0; }
+
+.week-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: var(--t-sm); }
+.week-legend li { display: grid; grid-template-columns: 12px 1fr auto; column-gap: var(--s2); align-items: center; }
+.week-legend .value { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+.week-legend .note { grid-column: 2 / 4; color: var(--muted); font-size: var(--t-xs); }
+.swatch { width: 12px; height: 12px; border-radius: 3px; }
+.swatch.seg-task, .week-bar .seg-task { background: var(--chart-task); }
+.swatch.seg-others, .week-bar .seg-others { background: var(--chart-others); }
+.swatch.seg-me, .week-bar .seg-me { background: var(--chart-me); }
+.swatch.seg-free, .week-bar .seg-free { background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.swatch.seg-above, .week-bar .seg-above { background: var(--line-strong); }
+
+.week-plan { display: grid; gap: var(--s2); }
+.week-plan .hint { margin: 0; }
+.week-bar { position: relative; display: flex; gap: 2px; height: 22px; }
+.week-bar span { flex-basis: 0; min-width: 2px; border-radius: 4px; }
+.week-bar .week-now {
+  position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px;
+  border-radius: 2px; background: var(--ink); box-shadow: 0 0 0 2px var(--ticket);
 }

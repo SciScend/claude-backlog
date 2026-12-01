@@ -218,10 +218,19 @@
 
 <dialog id="settings-dialog" class="sheet">
   <form id="settings-form" method="dialog">
-    <header class="sheet-head"><h2>Settings</h2></header>
+    <header class="sheet-head settings-head"><h2>Settings</h2>
+      <nav class="panel-tabs settings-tabs" id="settings-tabs" role="tablist" aria-label="Settings" tabindex="-1">
+        <button type="button" role="tab" data-stab="usage" class="active">Usage</button>
+        <button type="button" role="tab" data-stab="queue">Queue</button>
+        <button type="button" role="tab" data-stab="away">When away</button>
+        <button type="button" role="tab" data-stab="prompts">Prompts</button>
+        <button type="button" role="tab" data-stab="phone">Phone</button>
+      </nav>
+    </header>
     <div class="sheet-body">
-    <fieldset>
+    <fieldset data-stab-page="usage">
       <legend>The week</legend>
+      <div class="week-plan" id="settings-week"></div>
       <div class="row">
         <label>Keep for me, %
           <input name="reserve" type="number" min="0" max="100" step="1" required></label>
@@ -229,28 +238,33 @@
           <input name="threshold" type="number" min="1" max="100" step="1" required></label>
         <label>Weekly budget of a new task, %
           <input name="budget" type="number" min="0.1" max="100" step="0.1" required></label>
-        <label>5-hour window limit of a new task, %
-          <input name="window_limit" type="number" min="1" max="100" step="1" required></label>
       </div>
       <small class="hint">Each task may spend its weekly budget, over all its attempts;
         it starts again at the weekly reset. Your share is kept only as far as you may
         still need it: it shrinks as the week goes by, and what you did not use is
         released for tasks that may use what you leave unused. A full 5-hour window
-        costs about 7-8% of the week. "Never above" is the hard ceiling. A task works
-        in a 5-hour window only while the window's usage (yours included) is below its
-        5-hour window limit, then goes on after the window's reset; 100 is no limit.</small>
+        costs about 7-8% of the week. "Never above" is the hard ceiling.</small>
     </fieldset>
-    <fieldset>
-      <legend>When I am away</legend>
-      <label class="inline"><input name="away_enabled" type="checkbox"> Start the queue when I am away</label>
-      <label>Away means the screensaver has been on for (minutes)
-        <input name="away_minutes" type="number" min="1" required></label>
-      <label>When I come back to a run that started by itself
-        <select name="on_return"><option value="stop">Stop it now (it resumes next time)</option>
-          <option value="finish">Let the current task finish</option></select></label>
-      <small class="hint" id="presence-info"></small>
+    <fieldset data-stab-page="usage">
+      <legend>The 5-hour window</legend>
+      <div class="row">
+        <label>5-hour window limit of a new task, %
+          <input name="window_limit" type="number" min="1" max="100" step="1" required></label>
+      </div>
+      <small class="hint">A task works in a 5-hour window only while the window's usage
+        (yours and the other tasks' included) is below its 5-hour window limit, then goes
+        on after the window's reset; 100 is no limit.</small>
     </fieldset>
-    <fieldset>
+    <fieldset data-stab-page="queue" hidden>
+      <legend>Running the queue</legend>
+      <div class="row">
+        <label>Parallel tasks <input name="parallel" type="number" min="1" required></label>
+      </div>
+      <small class="hint">How many tasks run at the same time. Parallel tasks share the
+        same 5-hour window and weekly pool; they do not get more usage, but a long task
+        no longer holds up the others. Each keeps to its own weekly budget.</small>
+    </fieldset>
+    <fieldset data-stab-page="queue" hidden>
       <legend>Defaults for new tasks</legend>
       <div class="row">
         <label>Model <input name="model" placeholder="Claude's default"></label>
@@ -261,12 +275,20 @@
         <label>5-hour windows per attempt <input name="max_windows" title="How many 5-hour windows a task works in a row before the other tasks get a turn and its attempt is counted"></label>
         <label>Attempts <input name="max_attempts" type="number" min="1"></label>
       </div>
-      <div class="row">
-        <label>Parallel tasks <input name="parallel" type="number" min="1"></label>
-      </div>
-      <small class="hint">Parallel tasks share the same 5-hour window and weekly pool;
-        they do not get more usage, but a long task no longer holds up the others.
-        Each keeps to its own weekly budget.</small>
+      <small class="hint">The weekly budget and the 5-hour window limit of a new task are in Usage.</small>
+    </fieldset>
+    <fieldset data-stab-page="away" hidden>
+      <legend>When I am away</legend>
+      <label class="inline"><input name="away_enabled" type="checkbox"> Start the queue when I am away</label>
+      <label>Away means the screensaver has been on for (minutes)
+        <input name="away_minutes" type="number" min="1" required></label>
+      <label>When I come back to a run that started by itself
+        <select name="on_return"><option value="stop">Stop it now (it resumes next time)</option>
+          <option value="finish">Let the current task finish</option></select></label>
+      <small class="hint" id="presence-info"></small>
+    </fieldset>
+    <fieldset data-stab-page="prompts" hidden>
+      <legend>Writing prompts with Claude</legend>
       <div class="row">
         <label>Model for writing prompts
           <select name="draft_model"><option value="sonnet">Sonnet</option>
@@ -277,7 +299,10 @@
             <option>low</option><option>medium</option><option>high</option>
             <option>xhigh</option><option>max</option></select></label>
       </div>
-      <small class="hint">Used when Claude writes a task's prompt from your description; the model and effort above are for the runs.</small>
+      <small class="hint">Used when Claude writes a task's prompt from your description; the model and effort in Queue are for the runs.</small>
+    </fieldset>
+    <fieldset data-stab-page="prompts" hidden>
+      <legend>Projects and the template</legend>
       <label>Folders that hold your projects (one per line)
         <textarea name="project_roots" rows="3"></textarea>
         <small class="hint">The folder picker offers the projects up to two levels below these, and next to projects you used before.</small></label>
@@ -286,7 +311,7 @@
         <small class="hint">Lines in &lt;angle brackets&gt; are hints: a task cannot be added while one is left unchanged. Leave it empty for an empty prompt field.</small></label>
       <button class="btn small" id="template-reset" type="button">Restore the default template</button>
     </fieldset>
-    <fieldset>
+    <fieldset data-stab-page="phone" hidden>
       <legend>Phone</legend>
       <label>Your Tailscale login
         <input name="tailscale_login" placeholder="you@example.com" autocomplete="off"></label>

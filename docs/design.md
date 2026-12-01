@@ -225,6 +225,22 @@ Clicking a card opens a side panel:
   "Write it myself";
 - the prompt and all settings, editable while the task is not running
   (its weekly budget and "use what I leave unused" also while it runs);
+- the week, as a ring chart in the overview (section 4, "Budgets"): the
+  outer ring is the plan, the inner ring what was spent so far this week,
+  each with a legend that gives the figures. The plan splits the week
+  into this task's budget, the other tasks' budgets, what is kept for me
+  (the "keep for me" setting), what is free below "never above", and the
+  part above it. The other tasks are the active ones (queued, running,
+  paused) with their whole budget, and the ones that are no longer
+  active with what they spent this week. The task itself counts with its
+  budget until it is done, also on hold, so the chart shows what it
+  would take if it ran. A task that went past its
+  budget with what I left unused counts with what it spent. When the
+  budgets and my share add up to more than "never above", the free part
+  is empty and the overview says by how much they are over. The inner
+  ring splits the week's usage into this task, the other tasks and me
+  (from nightshift's ledger) and what is left; it is left out when
+  nightshift does not report the split;
 - `SUMMARY.md` rendered, when there is one;
 - the branch: name, base commit, list of commits, changed files with a
   diff view, and the merge check (which branches it conflicts with, and in
@@ -438,6 +454,16 @@ the `/backlog` skill follows it (`claude-backlog template` prints it).
   With several tasks running, both apply to all of them.
 
 ### Settings
+
+The Settings dialog has tabs, so each part fits on one screen: **Usage**
+(the week and the 5-hour window), **Queue** (parallel tasks and the
+defaults of a new task), **When away**, **Prompts** (writing prompts
+with Claude, project roots, the prompt template) and **Phone**. Save
+saves all tabs; a field that is not valid opens its tab. The Usage tab
+starts with a bar of the week: what is kept for me, the tasks' budgets
+(as in the overview of a task, above), what is free, and the part above
+"never above", with a mark at the week's usage now. It follows the
+fields as they are typed, before they are saved.
 
 - Keep for me, weekly % (default 50), never above, weekly % (default 95),
   the budget of a new task, weekly % (default 15), and the 5-hour window

@@ -212,7 +212,10 @@ in its panel, and the settings at any time; nightshift picks the change up
 before its next session. The header shows how the week is shared:
 `5h 12% (2h05m) | 7d 38% (3d19h) | never above 95% | kept for me 21% |
 released 6% | max ~28% by the reset`. Click "kept for me" to change your
-share. The figures are estimates: usage comes in whole percent, and your
+share. The Usage tab of Settings shows the week as a bar (your share, the
+tasks' budgets, what is free, the part above "never above"), and a task's
+overview shows it as a ring chart, with what was spent so far inside. The
+figures are estimates: usage comes in whole percent, and your
 own use of Claude while a task is in a session counts partly towards it.
 
 Each attempt at a task may use two 5-hour windows by default (a window
@@ -223,7 +226,7 @@ again, up to three attempts, after which it needs your attention.
 
 ### Several tasks at once
 
-"Parallel tasks" in Settings (default 1) says how many tasks run at the same
+"Parallel tasks" in Settings, tab Queue (default 1), says how many tasks run at the same
 time. They share the same 5-hour window and weekly pool, so they do not get
 more usage between them, but a long task no longer holds up the short ones.
 Tasks of the same repository can run together, each in its own worktree;
@@ -378,7 +381,9 @@ everything around it: the queue, the board, starting and stopping, worktrees
 and reports. It never decides anything from usage figures itself.
 
 The design is in [docs/design.md](docs/design.md).
-A detailed user guide in Bulgarian is in [docs/guide.bg.md](docs/guide.bg.md).
+A detailed user guide in Bulgarian is in [docs/guide.bg.md](docs/guide.bg.md), and a
+tutorial in Bulgarian on sharing the week with the tasks (budgets, your
+share, the limits) in [docs/tutorial.bg.md](docs/tutorial.bg.md).
 
 ## Development
 

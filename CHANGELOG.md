@@ -4,6 +4,13 @@
 
 First version.
 
+- Settings in tabs (Usage, Queue, When away, Prompts, Phone), with a bar of
+  the week in Usage that follows the fields as they are typed. A task's
+  overview shows the week as a ring chart: the plan (this task's budget,
+  the other tasks' budgets, your share, what is free, above "never
+  above") and what this task, the other tasks and you spent so far.
+- A tutorial in Bulgarian on sharing the week with the tasks
+  (docs/tutorial.bg.md).
 - Pause and Resume for one task: Pause on a running card stops only that
   task and puts it On hold, marked "paused by you", while the queue goes
   on; Resume puts it at the top of the queue and starts the queue if it is
