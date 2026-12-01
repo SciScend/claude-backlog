@@ -496,10 +496,12 @@ body.dragging .col-queue.is-empty .empty { display: none; }
   vertical-align: 1px;
 }
 .ticket .moves { display: none; gap: 6px; margin-top: var(--s3); }
+/* Pause on a running card and Resume on a paused one show on the desktop too. */
+.ticket .moves.always { display: flex; }
 
 /* Finished tickets carry a coloured edge: green done, red needs attention. */
-.ticket.attention, .ticket.done { padding-left: 16px; }
-.ticket.attention::before, .ticket.done::before {
+.ticket.attention, .ticket.done, .ticket.paused { padding-left: 16px; }
+.ticket.attention::before, .ticket.done::before, .ticket.paused::before {
   content: "";
   position: absolute;
   top: -1px;
@@ -510,6 +512,8 @@ body.dragging .col-queue.is-empty .empty { display: none; }
   background: var(--done);
 }
 .ticket.attention::before { background: var(--alert); }
+/* A task I paused waits on hold with the work colour on its edge. */
+.ticket.paused::before { background: var(--work); }
 
 /* The running ticket: the work light. */
 .ticket.running {
@@ -537,13 +541,22 @@ body.dragging .col-queue.is-empty .empty { display: none; }
   letter-spacing: -0.02em;
 }
 .ticket.running .wait {
-  margin-top: var(--s1);
-  font-weight: 700;
-  color: var(--ink);
+  margin-bottom: var(--s1);
+  font-weight: 600;
+  color: var(--ink-2);
 }
 .ticket.running .wait:empty { display: none; }
-/* nightshift is sleeping out a limit: the light stands still. */
-.ticket.running.waiting .light { animation: none; opacity: 0.45; }
+.ticket.running .worked:empty { display: none; }
+/* nightshift is sleeping out a limit: the card turns grey, the light stands
+   still, and the big line counts down to when it goes on. */
+.ticket.running.waiting {
+  border-color: var(--line-strong);
+  border-style: dashed;
+  background: var(--sunken);
+}
+.ticket.running.waiting .light { animation: none; opacity: 0.35; }
+.ticket.running.waiting .clock { font-size: 1.5rem; color: var(--ink-2); }
+.ticket.running .moves { margin-top: var(--s3); }
 .ticket.running .tail {
   margin-top: var(--s3);
   padding: var(--s2) 10px;
@@ -824,7 +837,7 @@ details .row { margin-top: var(--s3); }
   .col-done > h2:first-child { display: flex; }
   .ticket { padding: 14px; }
   .ticket.attention, .ticket.done { padding-left: 17px; }
-  .ticket .moves { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+  .ticket .moves, .ticket .moves.always { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
   .ticket .moves .btn { min-height: 40px; padding: 0 6px; }
   .ticket[draggable="true"] { cursor: pointer; }
   body.dragging .list.drop:empty::after { content: "Empty"; }

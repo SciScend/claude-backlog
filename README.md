@@ -167,6 +167,11 @@ empty, or when you press **Stop after this task** or **Stop now**. When
 the tasks left have spent their weekly budgets, it waits for the first one
 that may go on.
 
+To stop one task without stopping the queue, press **Pause** on its card:
+it goes On hold, marked "paused by you", and the other tasks go on. Its
+branch keeps what it has done. **Resume** on the paused card puts it at the
+top of the queue and starts the queue if it is idle.
+
 Leave the laptop lid open: closing it suspends the computer even while the
 queue runs. The board warns you when the computer would go to sleep before
 the away delay is reached.
@@ -196,8 +201,9 @@ that is no limit) does the same for the 5-hour window: with 50, the task
 works in a window only while the window's usage is below 50%, then waits
 for the window's reset and goes on in the next one. Your own use counts
 too, so half of every window is left for you, however much of it you have
-used. The card says "Waiting until ..., for the 5-hour reset (the task's
-window limit)" meanwhile. With 50 a window costs about half of the usual
+used. Meanwhile the card turns grey, counts down to when the task goes on,
+and says "Waiting until ..., for the 5-hour reset (the task's window
+limit)"; the status line at the top says so too. With 50 a window costs about half of the usual
 7-8% of the week, so a weekly budget lasts about twice as many windows.
 
 The budget, "Use what I leave unused" and the 5-hour window limit of a
@@ -325,6 +331,8 @@ claude-backlog list [-a] [-C DIR]    the queue, what runs, what needs attention;
                                      -C: the tasks of DIR's repository not merged yet
 claude-backlog go [--until HH:MM]    start the queue now
 claude-backlog stop [--now]          stop after the running tasks, or now
+claude-backlog pause ID             stop one running task now and put it on hold
+claude-backlog resume ID            back to the top of the queue; starts the queue if idle
 claude-backlog export ID             print a task as a task file
 claude-backlog report                print the latest run report
 claude-backlog template              print the prompt template

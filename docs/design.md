@@ -182,8 +182,11 @@ drop zones ("Drag a task here") show only while a card is being dragged.
   the task's 5-hour window limit, the part of the week kept for me, a
   busy usage endpoint), the
   card and the detail panel say "Waiting until <time>" and what for, read
-  from the last line nightshift wrote to the attempt's log; the work light
-  stops moving.
+  from the last line nightshift wrote to the attempt's log: the card turns
+  grey with a dashed edge, the work light stops moving, its big line counts
+  down ("Goes on in 4h35m") instead of up, and the status line in the
+  header says "waiting until <time>, <left> left" after the task's name.
+  Each running card has **Pause** (section 4, "Pausing one task").
 - **Done**: finished tasks, newest first. Tasks finished since I last
   looked carry a "new" mark. The card shows the number of commits on the
   task's branch and how many decisions Claude left for me (from
@@ -230,7 +233,8 @@ Clicking a card opens a side panel:
   unmerged tasks, with "Start after it";
 - the runs: start, end, result, nightshift exit code, link to the log;
 - the full log of the running attempt, live;
-- buttons: Run next, Hold, Retry, Merge into <base branch>, Archive,
+- buttons: Run next, Hold, Pause (running), Resume (paused), Retry,
+  Merge into <base branch>, Archive,
   Delete, Open worktree folder, Copy merge command (section 6, "After a
   task").
 
@@ -523,6 +527,24 @@ stops when:
   its windows-per-attempt limit bounds it);
 - I press Stop after this task, or Stop now;
 - I come back, if the run started because I was away (below).
+
+### Pausing one task
+
+**Pause** on a running card (or in its panel, or `claude-backlog pause
+<id>`) stops that task only, also while nightshift waits out a limit:
+SIGINT to its nightshift, killed after 30 seconds like Stop now. The
+task goes On hold, marked "paused by you" with the work colour on its
+edge; the attempt is not counted, and its branch and `STATE.md` keep its
+progress, as with Stop now. The run goes on with the other tasks, and
+ends as usual when nothing is left.
+
+**Resume** on the paused card (also on the desktop, or in its panel, or
+`claude-backlog resume <id>`) puts the task at the top of its priority
+group in the queue and, when the queue is idle, starts it as Run now
+does. When the queue runs and every slot is taken, the task starts at
+the next free slot, before the tasks that have not had their turn in
+this run. "Add to the queue" puts a paused task back without starting
+anything.
 
 ### Away and back
 
@@ -839,6 +861,7 @@ one. The database is the only source of truth; files are not watched.
 | `6` | the weekly limit reset since `--week-of` (backlog no longer passes it) | queued (not counted) | **stop** |
 | `7` | the task's weekly budget is spent (and no released usage for it) | queued (not counted), rests until the time nightshift gives | next task |
 | `130` | stopped by me, or because I came back | queued (not counted) | **stop** |
+| `130` after Pause | I paused this task | hold, "paused by you" (not counted) | next task |
 | other | killed or crashed | attention | next task |
 
 A task that reaches `max_attempts` goes to `attention` instead of back to
@@ -1077,13 +1100,16 @@ claude-backlog list [-a] [-C DIR]     the queue in run order, plus running and a
                                      that repository that are not merged yet
 claude-backlog go [--until HH:MM]    same as Run now
 claude-backlog stop [--now]          stop after the running tasks, or now
+claude-backlog pause ID             stop one running task now and put it on hold
+claude-backlog resume ID            back to the top of the queue; starts the queue if idle
 claude-backlog export ID             write the task as a task file
 claude-backlog report                print the latest run report
 claude-backlog template              print the prompt template (the /backlog skill follows it)
 ```
 
 The CLI talks to the service's API when it is running and to the database
-directly when it is not (except `go` and `stop`, which need the service).
+directly when it is not (except `go`, `stop`, `pause` and `resume`, which
+need the service).
 
 ## 10. Stack
 

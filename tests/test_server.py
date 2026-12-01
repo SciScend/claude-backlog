@@ -40,6 +40,14 @@ class IdleRunner:
         self.stopped.append(now)
         return False
 
+    def pause(self, task_id):
+        self.paused = task_id
+        return any(t["task_id"] == task_id for t in self.tasks)
+
+    def resume(self, task_id):
+        self.resumed = task_id
+        return self.start("run-now")
+
 
 class NoUsage:
     read_at = 0
@@ -619,3 +627,25 @@ def test_a_running_task_says_until_when_nightshift_waits(client, plain_dir, back
     assert client.get(f"/api/tasks/{t['id']}").json()["waiting"]["reason"] == "weekly"
     conn.execute("UPDATE runs SET ended_at = 2")
     assert client.get(f"/api/tasks/{t['id']}/log").json()["waiting"] is None
+
+
+def test_pause_and_resume(client, plain_dir):
+    conn = client.service.conn()
+    first = tasks.create(conn, "first", plain_dir)
+    t = tasks.create(conn, "x", plain_dir)
+    tasks.set_status(conn, t["id"], "running")
+    client.service.runner.tasks = [{"task_id": t["id"], "started_at": 1, "run_key": None}]
+    action = f"/api/tasks/{t['id']}/action"
+    assert post(client, action, {"action": "pause"}).status_code == 200
+    assert client.service.runner.paused == t["id"]
+    assert post(client, f"/api/tasks/{first['id']}/action",
+                {"action": "pause"}).status_code == 400
+    # The runner puts it on hold with this note when nightshift has stopped.
+    client.service.runner.tasks = []
+    tasks.set_status(conn, t["id"], "hold", note=tasks.PAUSED_NOTE)
+    card = next(c for c in client.get("/api/state").json()["tasks"] if c["id"] == t["id"])
+    assert card["paused"]
+    data = post(client, action, {"action": "resume"}).json()
+    assert data["started"] and client.service.runner.resumed == t["id"]
+    assert data["task"]["status"] == "queued" and data["task"]["note"] is None
+    assert tasks.next_queued(conn)["id"] == t["id"]  # ahead of "first"

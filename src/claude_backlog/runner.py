@@ -30,6 +30,9 @@ COMPLETED, FAILED, BAD_ARGS, WEEKLY_LIMIT, RUN_BUDGET, USAGE_UNKNOWN = 0, 1, 2, 
 WEEK_ENDED = 6
 TASK_BUDGET = 7
 INTERRUPTED = 130
+# Not a nightshift exit code: nightshift exited 130 because I paused this
+# one task (Runner.pause).
+PAUSED = -130
 KNOWN_EXITS = {COMPLETED, FAILED, BAD_ARGS, WEEKLY_LIMIT, RUN_BUDGET, USAGE_UNKNOWN,
                WEEK_ENDED, TASK_BUDGET, INTERRUPTED}
 # How long a task whose weekly budget is spent rests when nightshift gave no
@@ -108,6 +111,8 @@ def map_exit(code, summary_exists, attempts_after, max_attempts) -> Mapping:
         return Mapping("budget", "queued", False, False, "weekly budget spent")
     if code == INTERRUPTED:
         return Mapping("interrupted", "queued", False, True, "stopped")
+    if code == PAUSED:
+        return Mapping("paused", "hold", False, False, tasks.PAUSED_NOTE)
     return Mapping("attention", "attention", True, False,
                    f"nightshift ended unexpectedly (exit {code}): see the log")
 
@@ -181,7 +186,9 @@ class Runner:
         self._thread = None
         self._finished = queue.Queue()  # attempts handed back by the workers
         self._repo_locks = {}
-        self.slots = {}  # task id -> {"proc", "started_at", "run_key"}
+        # task id -> {"proc", "started_at", "run_key", "paused_at"}
+        self.slots = {}
+        self._resumed = set()  # tasks to start before those that had their turn
         self.state = "idle"  # idle, running, stopping
         self.trigger = None  # run-now, away
         self.until = None
@@ -243,6 +250,27 @@ class Runner:
             self._changed()
             return True
 
+    def pause(self, task_id) -> bool:
+        """Stop one running task now; it goes on hold, the others go on.
+        False when the task is not running."""
+        with self._lock:
+            slot = self.slots.get(task_id)
+            if slot is None:
+                return False
+            if not slot.get("paused_at"):
+                slot["paused_at"] = time.time()
+                self._interrupt(slot.get("proc"))
+            self._changed()
+            return True
+
+    def resume(self, task_id) -> bool:
+        """A paused task is back in the queue: start the queue when it is
+        idle, or start the task as soon as a slot is free. True when the
+        queue was started."""
+        with self._lock:
+            self._resumed.add(task_id)
+        return self.start("run-now")
+
     @staticmethod
     def _interrupt(proc) -> None:
         if proc and proc.poll() is None:
@@ -265,7 +293,8 @@ class Runner:
         """The tasks running now: task id, start time and nightshift run id."""
         with self._lock:
             return [{"task_id": task_id, "started_at": slot["started_at"],
-                     "run_key": slot.get("run_key")}
+                     "run_key": slot.get("run_key"), "log_path": slot.get("log_path"),
+                     "pausing": bool(slot.get("paused_at"))}
                     for task_id, slot in self.slots.items()]
 
     def status(self) -> dict:
@@ -419,6 +448,9 @@ class Runner:
 
     def _fill(self, conn, tried) -> None:
         """Start tasks until every parallel slot is taken or none can start."""
+        with self._lock:
+            tried -= self._resumed
+            self._resumed.clear()
         parallel = settings.get(conn, "parallel")
         while len(self.slots) < parallel:
             busy = []
@@ -542,7 +574,8 @@ class Runner:
         if task["worktree"]:
             env.update(gitops.identity_env(cwd))
         with self._lock:
-            self.slots[task_id].update(started_at=started, run_key=run_key)
+            self.slots[task_id].update(started_at=started, run_key=run_key,
+                                       log_path=str(log_path))
             self._changed()
         console = tdir / "logs" / f"{run_id}.console.log"
         code = self._run_nightshift(task_id, cmd, cwd, env, console)
@@ -585,6 +618,8 @@ class Runner:
             fields["attempts"] = task["attempts"] + 1
         if mapping.status in ("done", "attention"):
             fields["finished_at"] = ended
+        if mapping.status == "hold":  # paused: at the end of On hold
+            fields["position"] = tasks.end_position(conn, "hold", task["priority"])
         ledger_run = read_runs().get(run_key) or {}
         spent = ledger_run.get("spent")
         if mapping.result == "budget":
@@ -661,9 +696,10 @@ class Runner:
             except OSError as exc:
                 out.write(f"could not start nightshift: {exc}\n".encode())
                 return FAILED
+            slot = self.slots[task_id]
             with self._lock:
-                self.slots[task_id]["proc"] = proc
-                stop_now = self.stop_mode == "now"
+                slot["proc"] = proc
+                stop_now = self.stop_mode == "now" or slot.get("paused_at")
             if stop_now:
                 self._interrupt(proc)
             while True:
@@ -672,11 +708,15 @@ class Runner:
                     break
                 except subprocess.TimeoutExpired:
                     pass
-                if (self.stop_mode == "now" and self.stop_requested_at
-                        and time.time() - self.stop_requested_at > STOP_GRACE_SECONDS):
+                # When I asked it to stop (Stop now, or Pause of this task).
+                now_at = self.stop_mode == "now" and self.stop_requested_at
+                asked = min(filter(None, [now_at, slot.get("paused_at")]), default=None)
+                if asked and time.time() - asked > STOP_GRACE_SECONDS:
                     self._kill(proc)
             with self._lock:
-                self.slots[task_id]["proc"] = None
+                slot["proc"] = None
+            if code != COMPLETED and slot.get("paused_at") and self.stop_mode != "now":
+                return PAUSED
             if self.stop_mode == "now" and code != COMPLETED:
                 return INTERRUPTED
             return code

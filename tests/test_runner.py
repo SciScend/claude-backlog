@@ -52,6 +52,7 @@ def run_queue(r, trigger="run-now", until=None):
     (5, False, 1, ("usage-unknown", "queued", False, True)),
     (6, False, 1, ("week-ended", "queued", False, True)),
     (130, False, 1, ("interrupted", "queued", False, True)),
+    (runner.PAUSED, False, 1, ("paused", "hold", False, False)),
     (-9, False, 1, ("attention", "attention", True, False)),
 ])
 def test_map_exit(code, summary, attempts, expected):
@@ -552,3 +553,59 @@ def test_what_an_attempt_spent_is_recorded(conn, tmp_path, plain_dir, calls,
     assert row["spent"] == 3.5
     report_text = sorted(paths.reports_dir().glob("*.md"))[-1].read_text()
     assert "3.5%" in report_text
+
+
+def wait_for_proc(r, task_id):
+    deadline = time.time() + 10
+    while not (r.slots.get(task_id) or {}).get("proc") and time.time() < deadline:
+        time.sleep(0.05)
+    time.sleep(0.3)
+
+
+def test_pause_puts_one_task_on_hold_and_the_queue_goes_on(conn, tmp_path, task_plans,
+                                                           make_runner):
+    (tmp_path / "one").mkdir()
+    (tmp_path / "two").mkdir()
+    paused = tasks.create(conn, "one", tmp_path / "one")
+    other = tasks.create(conn, "two", tmp_path / "two")
+    task_plans({paused["id"]: [{"sleep": True, "sleep_seconds": 10}],
+                other["id"]: [{"exit": 0, "summary": True}]})
+    r = make_runner()
+    assert r.start("run-now")
+    wait_for_proc(r, paused["id"])
+    assert not r.pause("no-such-task")
+    assert r.pause(paused["id"])
+    assert r.status()["tasks"][0]["pausing"]
+    r.wait(30)
+    assert r.state == "idle"
+    task = tasks.get(conn, paused["id"])
+    assert task["status"] == "hold"
+    assert task["note"] == tasks.PAUSED_NOTE
+    assert task["attempts"] == 0
+    assert tasks.get(conn, other["id"])["status"] == "done"
+    assert r.last_stop["reason"] == "the queue is empty"
+
+
+def test_a_resumed_task_goes_before_those_that_had_no_turn_yet(conn, tmp_path,
+                                                              task_plans, calls,
+                                                              make_runner):
+    made = []
+    for name in ("one", "two", "three"):
+        (tmp_path / name).mkdir()
+        made.append(tasks.create(conn, name, tmp_path / name))
+    a, b, c = made
+    done = {"exit": 0, "summary": True}
+    task_plans({a["id"]: [{"sleep": True, "sleep_seconds": 10}, done],
+                b["id"]: [{"sleep": True, "sleep_seconds": 2, "exit": 0, "summary": True}],
+                c["id"]: [done]})
+    r = make_runner()
+    assert r.start("run-now")
+    wait_for_proc(r, a["id"])
+    r.pause(a["id"])
+    deadline = time.time() + 10
+    while tasks.get(conn, a["id"])["status"] != "hold" and time.time() < deadline:
+        time.sleep(0.05)
+    tasks.move(conn, a["id"], "queued", None, 0)
+    assert not r.resume(a["id"])  # the queue is running already
+    r.wait(30)
+    assert [task_of(call) for call in calls()] == [a["id"], b["id"], a["id"], c["id"]]

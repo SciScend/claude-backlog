@@ -231,6 +231,7 @@ def _card(task) -> dict:
         card["commits"] = _commit_count(task)
     card["new"] = bool(task["finished_at"] and (task["seen_at"] or 0) < task["finished_at"])
     card["blocking"] = len(tasks.open_blocking(task))
+    card["paused"] = task["status"] == "hold" and task["note"] == tasks.PAUSED_NOTE
     return card
 
 
@@ -307,6 +308,9 @@ def _runner_status(svc: Service) -> dict:
             task["week_spent"] = (round(sum(r.get("week_spent") or 0 for r in own), 2)
                                   if own else None)
             task["budget"] = run.get("budget")
+    for task in status["tasks"]:
+        # nightshift sleeping out a limit, from the attempt's log.
+        task["waiting"] = read_wait(task.pop("log_path", None))
     return status
 
 
@@ -453,6 +457,16 @@ def task_action(request, data):
         tasks.move(conn, task_id, "queued", 1, 0)
     elif action == "hold":
         tasks.move(conn, task_id, "hold")
+    elif action == "pause":
+        if task["status"] != "running" or not svc.runner.pause(task_id):
+            raise tasks.TaskError("the task is not running")
+    elif action == "resume":
+        # Back to the top of its priority group; the queue starts if it is idle.
+        tasks.move(conn, task_id, "queued", None, 0)
+        if task["note"] == tasks.PAUSED_NOTE:
+            tasks.set_status(conn, task_id, "queued", note=None)
+        started = svc.runner.resume(task_id)
+        return {"task": tasks.get(conn, task_id), "started": started}
     elif action in ("queue", "retry"):
         tasks.move(conn, task_id, "queued")
     elif action == "seen":

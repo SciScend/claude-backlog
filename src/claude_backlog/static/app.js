@@ -203,7 +203,10 @@ function statusLine() {
   if (runner.state !== "idle") {
     const working = (runner.tasks || []).map((r) => byId[r.task_id]).filter(Boolean);
     const why = runner.trigger === "away" ? "because you are away" : "with Run now";
-    const names = working.map((t) => `<span class="live">${esc(t.title)}</span>`);
+    const names = working.map((t) => {
+      const wait = waitOf(t.id);
+      return `<span class="live">${esc(t.title)}</span>${wait ? ` (${esc(waitShort(wait))})` : ""}`;
+    });
     let line = names.length
       ? `Working on ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]}, started ${why}.`
       : `Starting the queue ${why}.`;
@@ -280,13 +283,15 @@ function ticket(task) {
       <button class="btn small" data-move="write">Write it myself</button></div>`;
   } else if (task.status === "hold" && task.blocking) {
     moves = `<div class="moves"><button class="btn small" data-move="answer">Answer</button></div>`;
+  } else if (task.status === "hold" && task.paused) {
+    moves = `<div class="moves always"><button class="btn small" data-move="resume" title="Back to the top of the queue; starts the queue if it is not running">${icon("queue")}Resume</button></div>`;
   } else if (task.status === "hold") {
     moves = `<div class="moves"><button class="btn small" data-move="queue">${icon("queue")}Queue it</button></div>`;
   } else if (task.status === "attention" || task.status === "done") {
     moves = `<div class="moves"><button class="btn small" data-move="retry">${icon("retry")}Run again</button></div>`;
   }
   const isNew = task.new && (task.status === "done" || task.status === "attention");
-  return `<article class="ticket ${task.status}" data-id="${esc(task.id)}"
+  return `<article class="ticket ${task.status}${task.paused ? " paused" : ""}" data-id="${esc(task.id)}"
       draggable="${movable || task.status === "done" || task.status === "attention"}" tabindex="0">
     <div class="title">${esc(task.title)}${isNew ? '<span class="new">new</span>' : ""}</div>
     <div class="meta">${meta.join("")}</div>
@@ -319,30 +324,62 @@ function waitText(wait) {
   return `Waiting until ${when(wait.until)}${reason ? `, ${reason}` : ""}`;
 }
 
+// For the status line: "waiting until 02:20, 1h32m left".
+function waitShort(wait) {
+  if (wait.until <= nowSeconds()) return "waiting, about to go on";
+  return `waiting until ${when(wait.until)}, ${left(wait.until - nowSeconds())} left`;
+}
+
+// What a running task waits for: from its log (polled every few seconds),
+// or from the state until the log has been read.
+function waitOf(taskId) {
+  if (taskId in waitCache) return waitCache[taskId];
+  const run = ((state && state.runner.tasks) || []).find((r) => r.task_id === taskId);
+  return (run && run.waiting) || null;
+}
+
+// The big line of a running card: how long it has worked, or, while
+// nightshift sleeps out a limit, how long until it goes on.
+function bigLine(taskId, since) {
+  const wait = waitOf(taskId);
+  if (!wait) return clock(nowSeconds() - since);
+  if (wait.until <= nowSeconds()) return "Going on";
+  return `Goes on in ${left(wait.until - nowSeconds())}`;
+}
+
 function showWait(taskId) {
-  const wait = waitCache[taskId] || null;
+  const wait = waitOf(taskId);
   const el = $(`.wait[data-wait="${CSS.escape(taskId)}"]`);
   if (!el) return;
   el.textContent = waitText(wait);
   el.title = wait ? wait.line : "";
-  el.closest(".ticket").classList.toggle("waiting", Boolean(wait));
+  const card = el.closest(".ticket");
+  card.classList.toggle("waiting", Boolean(wait));
+  const big = $(".clock", card);
+  if (big) big.textContent = bigLine(taskId, Number(big.dataset.since));
+  const worked = $(".worked", card);
+  if (worked) worked.textContent = wait ? `running ${duration(nowSeconds() - Number(big.dataset.since))}` : "";
+  $("#status-line").innerHTML = statusLine();
 }
 
 function runningTicket(task) {
   const run = (state.runner.tasks || []).find((r) => r.task_id === task.id);
   const started = run && run.started_at ? run.started_at : task.updated_at;
   const spent = spentText(run);
-  const wait = waitCache[task.id] || null;
+  const wait = waitOf(task.id);
+  const pausing = run && run.pausing;
   return `<article class="ticket running${wait ? " waiting" : ""}" data-id="${esc(task.id)}" tabindex="0">
     <div class="light"></div>
     <div class="inner">
       <div class="title">${esc(task.title)}</div>
+      <div class="clock" data-since="${started}">${esc(bigLine(task.id, started))}</div>
       <div class="wait" data-wait="${esc(task.id)}" title="${esc(wait ? wait.line : "")}">${esc(waitText(wait))}</div>
-      <div class="clock" data-since="${started}">${clock(nowSeconds() - started)}</div>
-      <div class="meta"><span>${esc(task.project_name)}</span><span>attempt ${task.attempts + 1}</span>
+      <div class="meta"><span class="worked">${wait ? `running ${duration(nowSeconds() - started)}` : ""}</span><span>${esc(task.project_name)}</span><span>attempt ${task.attempts + 1}</span>
         ${spent ? `<span>${esc(spent)}</span>` : ""}
         ${task.branch ? `<span>${esc(task.branch)}</span>` : ""}</div>
       <div class="tail" data-tail="${esc(task.id)}">${esc(tailCache[task.id] || "")}</div>
+      <div class="moves always"><button class="btn small" data-move="pause" ${pausing ? "disabled" : ""}
+        title="Stop this task now and put it on hold; its branch keeps its progress. The other tasks go on.">${icon("hold")}${pausing ? "Pausing..." : "Pause"}</button></div>
     </div>
   </article>`;
 }
@@ -385,7 +422,7 @@ async function pollTail(taskId) {
     const data = await api("GET", `/api/tasks/${encodeURIComponent(taskId)}/log`);
     const lines = data.text.trimEnd().split("\n").slice(-8).join("\n");
     tailCache[taskId] = lines;
-    waitCache[taskId] = data.waiting || null;
+    waitCache[taskId] = data.running ? data.waiting || null : null;
     const el = $(`.tail[data-tail="${CSS.escape(taskId)}"]`);
     if (el) el.textContent = lines;
     showWait(taskId);
@@ -395,7 +432,7 @@ async function pollTail(taskId) {
 
 // Clocks on the running ticket tick every second without a refresh.
 setInterval(() => {
-  for (const el of $$(".clock[data-since]")) el.textContent = clock(nowSeconds() - Number(el.dataset.since));
+  for (const el of $$(".wait[data-wait]")) showWait(el.dataset.wait);
 }, 1000);
 
 setInterval(() => {
@@ -404,6 +441,21 @@ setInterval(() => {
 }, 5000);
 
 // --- moving tasks -----------------------------------------------------------
+
+async function pauseTask(id) {
+  return act(api("POST", `/api/tasks/${encodeURIComponent(id)}/action`, { action: "pause" }),
+    "Pausing: the task goes on hold in a few seconds.");
+}
+
+async function resumeTask(id) {
+  const result = await act(api("POST", `/api/tasks/${encodeURIComponent(id)}/action`, { action: "resume" }));
+  if (!result) return null;
+  const busy = state.runner.state !== "idle" && !result.started;
+  toast(result.started ? "Resumed: the queue started with this task."
+    : busy ? "Back at the top of the queue: it starts when a running task makes room."
+    : "Back at the top of the queue.");
+  return result;
+}
 
 function siblings(task) {
   return state.tasks
@@ -415,6 +467,8 @@ async function moveTask(id, how) {
   const task = state.tasks.find((t) => t.id === id);
   if (!task) return;
   if (how === "top") return act(api("POST", `/api/tasks/${id}/action`, { action: "run-next" }), "Moved to the top of the queue.");
+  if (how === "pause") return pauseTask(id);
+  if (how === "resume") return resumeTask(id);
   if (how === "hold") return act(api("POST", `/api/tasks/${id}/action`, { action: "hold" }), "Put on hold.");
   if (how === "queue") return act(api("POST", `/api/tasks/${id}/action`, { action: "queue" }), "Added to the queue.");
   if (how === "retry") return act(api("POST", `/api/tasks/${id}/action`, { action: "retry" }), "Back in the queue.");
@@ -582,7 +636,9 @@ function overviewHtml() {
   if (merge && merge.ok) actions.push(["merge", `Merge into ${merge.base}`]);
   if (task.status === "queued") actions.push(["run-next", "Run next"], ["hold", "Put on hold"]);
   if (task.status === "hold" && task.draft_error) actions.push(["redraft", "Retry the draft"], ["write", "Write it myself"]);
+  else if (task.status === "hold" && task.paused) actions.push(["resume", "Resume"], ["queue", "Add to the queue"]);
   else if (task.status === "hold") actions.push(["queue", "Add to the queue"], ["run-next", "Run next"]);
+  if (task.status === "running") actions.push(["pause", "Pause"]);
   if (task.status === "done" || task.status === "attention") actions.push(["retry", "Run again"]);
   if (!["running", "archived", "drafting"].includes(task.status)) actions.push(["archive", "Archive"]);
   if (task.status !== "running") actions.push(["delete", "Delete"]);
@@ -878,6 +934,10 @@ function setupPanel() {
       return;
     }
     if (name === "merge") return mergeBranch();
+    if (name === "pause" || name === "resume") {
+      if (await (name === "pause" ? pauseTask : resumeTask)(openTaskId)) loadDetail();
+      return;
+    }
     if (name === "delete" && !confirm("Delete this task? Its branch is kept; the task and its history are removed.")) return;
     if (name === "delete-branch" && !confirm("Delete the branch and its worktree? Commits that are not merged are lost.")) return;
     const messages = { redraft: "Claude is writing the prompt again.", "run-next": "Runs next.", hold: "Put on hold.", queue: "Added to the queue.", retry: "Back in the queue.", archive: "Archived.", delete: "Deleted.", "delete-branch": "Branch deleted." };

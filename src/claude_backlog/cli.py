@@ -84,6 +84,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("stop", help="stop after the running tasks")
     p.add_argument("--now", action="store_true",
                    help="stop the running tasks too (they go back to the queue)")
+    p = sub.add_parser("pause", help="stop one running task now and put it on hold")
+    p.add_argument("task_id")
+    p = sub.add_parser("resume", help="put a paused task back at the top of the queue "
+                       "and start the queue if it is idle")
+    p.add_argument("task_id")
 
     p = sub.add_parser("export", help="print a task as a task file")
     p.add_argument("task_id")
@@ -253,6 +258,19 @@ def cmd_stop(args, conn) -> int:
     return 0
 
 
+def cmd_pause(args, conn) -> int:
+    _api(conn, "POST", f"/api/tasks/{args.task_id}/action", {"action": "pause"})
+    print("Pausing: the task goes on hold in a few seconds.")
+    return 0
+
+
+def cmd_resume(args, conn) -> int:
+    result = _api(conn, "POST", f"/api/tasks/{args.task_id}/action", {"action": "resume"})
+    print("Resumed: the queue started." if result.get("started")
+          else "Back at the top of the queue.")
+    return 0
+
+
 def cmd_open(args, conn) -> int:
     url = f"http://127.0.0.1:{_port(conn)}/"
     if not webbrowser.open(url):
@@ -283,7 +301,8 @@ def main(argv=None) -> int:
     conn = db.connect()
     handlers = {"add": cmd_add, "list": cmd_list, "export": cmd_export,
                 "report": cmd_report, "template": cmd_template, "go": cmd_go,
-                "stop": cmd_stop, "open": cmd_open}
+                "stop": cmd_stop, "pause": cmd_pause, "resume": cmd_resume,
+                "open": cmd_open}
     try:
         return handlers[args.command](args, conn)
     except tasks.TaskError as exc:

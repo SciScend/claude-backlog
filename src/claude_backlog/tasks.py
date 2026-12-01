@@ -14,6 +14,8 @@ from claude_backlog import db, gitops, paths, settings
 
 __all__ = [
     "STATUSES",
+    "PAUSED_NOTE",
+    "end_position",
     "PRIORITIES",
     "TaskError",
     "create",
@@ -55,6 +57,8 @@ RUNNING_EDITABLE = {"budget", "use_leftover", "window_limit"}
 FIXED_AFTER_START = {"project_dir", "base_branch", "after_task"}
 # A task that starts after another one may start once that one is in here.
 FINISHED = ("done", "archived")
+# The note of a task I paused while it ran (it is on hold).
+PAUSED_NOTE = "paused by you"
 # Where the user's answers to Claude's questions go in the prompt.
 ANSWERS_HEADING = "## Answers from the user"
 
@@ -226,7 +230,7 @@ def _clean_after(conn, after_id, task_id, repo_root, project_dir):
     return after_id
 
 
-def _end_position(conn, status, priority) -> float:
+def end_position(conn, status, priority) -> float:
     row = conn.execute(
         "SELECT MAX(position) FROM tasks WHERE status = ? AND priority = ?",
         (status, priority),
@@ -296,7 +300,7 @@ def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
             (task_id, title, prompt, str(project),
              info.root if info else None, info.subdir if info else None,
              base_branch if info else None, after_task, status, prio,
-             _end_position(conn, status, prio), model or None, effort or None,
+             end_position(conn, status, prio), model or None, effort or None,
              _clean_max_windows(max_windows), _clean_budget(budget), _flag(use_leftover),
              _clean_window_limit(window_limit), max_attempts, description,
              draft_target, merge_ref if info else None, now, now),
@@ -361,7 +365,7 @@ def update(conn, task_id, changes: dict) -> dict:
             clean.get("repo_root", task["repo_root"]),
             clean.get("project_dir", task["project_dir"]))
     if "priority" in clean and clean["priority"] != task["priority"]:
-        clean["position"] = _end_position(conn, task["status"], clean["priority"])
+        clean["position"] = end_position(conn, task["status"], clean["priority"])
     if task["draft_error"] and clean.get("prompt"):
         clean["draft_error"] = None  # written by hand instead
         clean["draft_retry_at"] = None
@@ -470,7 +474,7 @@ def finish_draft(conn, task_id, result: dict) -> dict | None:
         status = "hold"
     fields = {"prompt": result["prompt"].strip(), "questions": json.dumps(questions),
               "status": status, "draft_error": None,
-              "position": _end_position(conn, status, task["priority"])}
+              "position": end_position(conn, status, task["priority"])}
     if (result.get("title") or "").strip():
         fields["title"] = result["title"].strip()[:80]
     if not _write(conn, task_id, fields, "AND status = 'drafting'"):
@@ -486,7 +490,7 @@ def fail_draft(conn, task_id, error: str, retry_at: float | None = None) -> dict
         return None
     fields = {"status": "hold", "draft_error": error or "the draft failed",
               "draft_retry_at": retry_at,
-              "position": _end_position(conn, "hold", row["priority"])}
+              "position": end_position(conn, "hold", row["priority"])}
     if not _write(conn, task_id, fields, "AND status = 'drafting'"):
         return None
     return get(conn, task_id)

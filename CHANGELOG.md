@@ -4,6 +4,13 @@
 
 First version.
 
+- Pause and Resume for one task: Pause on a running card stops only that
+  task and puts it On hold, marked "paused by you", while the queue goes
+  on; Resume puts it at the top of the queue and starts the queue if it is
+  idle. Also `claude-backlog pause ID` and `claude-backlog resume ID`.
+- A running task that waits out a limit is easier to see: the card turns
+  grey and counts down to when it goes on, and the status line says it
+  waits.
 - Board in the browser: On hold, Queue (High, Normal, Low), Running, Done and
   Needs attention; drag and drop; task panel with summary, attempts, live
   log, branch commits and diff; a two-step new-task form with a project
