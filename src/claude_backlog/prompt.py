@@ -65,7 +65,10 @@ OUTRO = """\
   SUMMARY.md instead of working around it.
 - If something blocks part of the task (a missing credential, a service
   that is down), do the rest, and record what is blocked and why.
-- Remove temporary files and scripts you made for yourself.
+- Keep temporary files and helper scripts you make for yourself (downloads,
+  scratch data, notes for later) in {task_dir}/tmp, not in the project, and
+  tell any agents you start to do the same. Remove them when they are no
+  longer needed.
 - Do not end your turn while any agent you started is still running. Wait
   for all of them to finish.
 - Before you finish, check every completion criterion of the task (its

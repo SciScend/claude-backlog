@@ -57,3 +57,9 @@ def test_decisions_count():
 """
     assert decisions_count(summary) == 4
     assert decisions_count("# Summary\nAll done.") == 0
+
+
+def test_prompt_keeps_scratch_files_in_the_task_folder(tmp_path):
+    from claude_backlog.prompt import build_prompt
+    text = build_prompt({"prompt": "Do it.", "project_dir": "/p"}, tmp_path / "t")
+    assert f"{tmp_path / 't'}/tmp" in text

@@ -48,6 +48,15 @@ def test_waiting_minutes_after_the_line(tmp_path):
     assert wait["until"] == epoch("2026-11-25 10:05:00")
 
 
+def test_waiting_for_the_network(tmp_path):
+    path = log(tmp_path, "2026-11-27 15:57:28,000 - WARNING - Weekly usage could not be "
+               "read: the usage endpoint could not be reached (network). Asking again in "
+               "~10 minutes (wait 2, gives up after 60 minutes).")
+    wait = read_wait(path)
+    assert wait["reason"] == "usage-endpoint"
+    assert wait["until"] == epoch("2026-11-27 16:07:28")
+
+
 def test_not_waiting(tmp_path):
     path = log(tmp_path,
                "2026-11-25 02:51:10,343 - WARNING - 5-hour limit reached. Resuming at "

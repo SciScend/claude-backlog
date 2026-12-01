@@ -127,7 +127,13 @@ here):
    (`tasks/<id>/nightshift-status.md`) instead of the working directory.
 3. A separate exit code, `5`, for "usage unreadable" (today it is part of
    exit `1`). It is an environment problem, not a task failure, so backlog
-   stops the queue on it instead of failing every task in turn.
+   does not fail every task in turn on it. nightshift itself waits out a
+   busy (HTTP 429) or unreachable usage endpoint for up to an hour before
+   it exits `5`; backlog then waits too (sections 4 and 6) and stops the queue
+   only when the usage stays unreadable.
+4. A session that hits the usage limit counts as a limit even when it
+   then ends with a "success" result (background agents reporting back
+   after the limit), so a task is not taken for finished at a limit.
 
 ## 3. The board
 
@@ -651,7 +657,10 @@ Stop after this task, Stop now, and coming back while away apply to all
 running tasks. When one task reports the weekly limit (exit 3), the end
 of the week (exit 6) or unreadable usage (exit 5), no new task starts; the ones still running
 stop by themselves at their next session, as nightshift sees the same
-limit. One report covers the whole run.
+limit. Unreadable usage first pauses the run instead: no new task for 30
+minutes, then the queue goes on, up to 3 times in a row; only then does
+the run stop. The board says "Weekly usage could not be read; trying
+again at <time>". One report covers the whole run.
 
 ## 5. Data
 
@@ -758,7 +767,7 @@ one. The database is the only source of truth; files are not watched.
 | `2` | bad arguments | attention | next task |
 | `3` | weekly threshold reached (with `--next-threshold`: the next week's) | queued (deferred, keeps its place) | **stop** |
 | `4` | windows or budget for this attempt used up, unfinished | queued (attempt +1) | next task |
-| `5` | usage unreadable (new in nightshift) | queued (not counted) | **stop** |
+| `5` | usage unreadable (new in nightshift) | queued (not counted) | **pause** 30 minutes and go on; **stop** after 3 in a row |
 | `6` | the weekly limit reset since the queue started | queued (not counted) | **stop** |
 | `130` | stopped by me, or because I came back | queued (not counted) | **stop** |
 | other | killed or crashed | attention | next task |
@@ -771,8 +780,15 @@ service died; it goes back to the queue and the report says so.
 exits 130.
 
 After the attempt, backlog commits anything Claude left uncommitted in the
-worktree as one commit "backlog: work in progress (attempt N)", so nothing
-is lost and the branch always shows the full state.
+worktree as one commit "backlog: commit what attempt N left uncommitted",
+so nothing is lost and the branch always shows the full state. New files
+that look temporary (a path part named `tmp` or `temp`, or starting with
+`.tmp`, `tmp-` or `tmp_`) and new files over 5 MB are left out of that
+commit: they stay in the worktree for the next attempt, but not in the
+branch's history, where deleting them later would not take them out of a
+merge. The task's note says how many were left out and where. The prompt
+asks Claude (and the agents it starts) to keep such files in
+`{task-dir}/tmp` in the first place.
 
 ### Tasks on the same project
 
@@ -920,7 +936,10 @@ This is an unattended run. Nobody will answer questions or approve anything.
   SUMMARY.md instead of working around it.
 - If something blocks part of the task (a missing credential, a service
   that is down), do the rest, and record what is blocked and why.
-- Remove temporary files and scripts you made for yourself.
+- Keep temporary files and helper scripts you make for yourself (downloads,
+  scratch data, notes for later) in {task-dir}/tmp, not in the project, and
+  tell any agents you start to do the same. Remove them when they are no
+  longer needed.
 - Do not end your turn while any agent you started is still running. Wait
   for all of them to finish.
 - Before you finish, check every completion criterion of the task (its
@@ -1088,7 +1107,9 @@ Decided in review (2026-10-18):
 1. **Exit 0 without `SUMMARY.md`**: the task needs attention, so a person
    looks at it. No automatic retry.
 2. **Unreadable usage**: nightshift gets its own exit code (`5`), and
-   backlog stops the queue on it.
+   backlog stops the queue on it. (Changed 2026-12-01: a short network
+   outage stopped an overnight run, so nightshift waits up to an hour and
+   backlog pauses 30 minutes, 3 times, before the queue stops.)
 3. **Windows per attempt**: default 2, so one big task cannot take the
    whole run while others wait; it can be raised per task.
 4. **GitHub owner**: the SciScend organization, next to claude-nightshift.

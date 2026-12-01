@@ -51,7 +51,8 @@ _WAIT_AT = [
     (re.compile(r"Waiting for it to reset at " + _STAMP), "5-hour"),
 ]
 _WAIT_FOR = [
-    (re.compile(r"\(HTTP 429\)\. Asking again in ~(\d+) minutes"), "usage-endpoint"),
+    (re.compile(r"\((?:HTTP 429|network)\)\. Asking again in ~(\d+) minutes"),
+     "usage-endpoint"),
     (re.compile(r"Waiting (\d+) minutes as fallback"), "5-hour"),
 ]
 _LINE_STAMP = re.compile("^" + _STAMP)

@@ -23,6 +23,7 @@ __all__ = [
     "has_identity",
     "identity_env",
     "commit_all",
+    "is_scratch",
     "commits",
     "diff_stat",
     "diff",
@@ -254,16 +255,49 @@ def identity_env(folder) -> dict:
     }
 
 
-def commit_all(folder, message) -> bool:
-    """Commit everything left in the worktree. Returns True if there was anything."""
+# New files that commit_all() leaves out of the commit: scratch space (a path
+# part named tmp or temp, or starting with .tmp, tmp- or tmp_) and big files.
+# They stay in the worktree, so the next attempt still has them, but they do
+# not end up in the branch's history, where deleting them later does not help.
+SCRATCH_NAMES = {"tmp", "temp"}
+SCRATCH_PREFIXES = (".tmp", "tmp-", "tmp_")
+MAX_LEFTOVER_BYTES = 5_000_000
+
+
+def is_scratch(path) -> bool:
+    """Does this repository path look like temporary files?"""
+    return any(part.lower() in SCRATCH_NAMES or part.lower().startswith(SCRATCH_PREFIXES)
+               for part in Path(path).parts)
+
+
+def commit_all(folder, message) -> tuple[bool, list[str]]:
+    """Commit what was left in the worktree, except new scratch and big files.
+
+    Returns whether a commit was made, and the new files left out of it.
+    """
     if not is_dirty(folder):
-        return False
+        return False, []
     git("add", "-A", cwd=folder)
+    added = [p for p in git("diff", "--cached", "--name-only", "--diff-filter=A", "-z",
+                            cwd=folder).split("\0") if p]
+    left = [p for p in added if is_scratch(p) or _bigger_than(Path(folder) / p,
+                                                               MAX_LEFTOVER_BYTES)]
+    for start in range(0, len(left), 200):
+        git("reset", "-q", "--", *left[start:start + 200], cwd=folder)
+    if not git("diff", "--cached", "--name-only", cwd=folder):
+        return False, left
     args = []
     if not has_identity(folder):
         args = ["-c", f"user.name={FALLBACK_NAME}", "-c", f"user.email={FALLBACK_EMAIL}"]
     git(*args, "commit", "--no-verify", "-q", "-m", message, cwd=folder)
-    return True
+    return True, left
+
+
+def _bigger_than(path, limit) -> bool:
+    try:
+        return path.stat().st_size > limit
+    except OSError:
+        return False
 
 
 def commits(repo_root, base_commit, branch) -> list[dict]:

@@ -200,6 +200,8 @@ function statusLine() {
     let line = names.length
       ? `Working on ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]}, started ${why}.`
       : `Starting the queue ${why}.`;
+    if (runner.paused_until && !names.length) line = `Weekly usage could not be read; trying again at ${when(runner.paused_until)}.`;
+    else if (runner.paused_until) line += ` Weekly usage could not be read; no new task before ${when(runner.paused_until)}.`;
     if (runner.until) line += ` No new task after ${when(runner.until)}.`;
     if (runner.stop_mode === "after") line += working.length > 1 ? " Stops after these tasks." : " Stops after this task.";
     if (runner.stop_mode === "now") line += " Stopping now.";

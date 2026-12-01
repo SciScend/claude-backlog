@@ -99,6 +99,37 @@ def test_leftover_changes_are_committed(conn, repo, plan, make_runner):
     assert t["attempts"] == 1
 
 
+def test_scratch_and_big_files_stay_out_of_the_branch(conn, repo, plan, make_runner,
+                                                     monkeypatch):
+    # 2026-11-30: the leftover commit put 134 files (82 MB) of agents'
+    # .tmp-* folders into a task's branch.
+    monkeypatch.setattr(runner.gitops, "MAX_LEFTOVER_BYTES", 100)
+    task = tasks.create(conn, "x", repo)
+    plan({"exit": 4, "dirty": True, "write": {
+        "ai/case/judge/.tmp-laws/npk.txt": "law\n",
+        "notes/tmp/scratch.md": "scratch\n",
+        "video.bin": "x" * 500,
+    }}, {"exit": 3})
+    run_queue(make_runner())
+    branch = "backlog/" + task["id"]
+    files = git(repo, "ls-tree", "-r", "--name-only", branch).splitlines()
+    assert "left-over.txt" in files
+    assert not [f for f in files if "tmp" in f or f == "video.bin"]
+    t = tasks.get(conn, task["id"])
+    assert (paths.worktree_dir(task["id"]) / "ai/case/judge/.tmp-laws/npk.txt").exists()
+    assert "3 temporary or big new file(s) not committed" in t["note"]
+    assert "ai/case/judge/.tmp-laws" in t["note"]
+
+
+def test_only_scratch_left_makes_no_commit(conn, repo, plan, make_runner):
+    task = tasks.create(conn, "x", repo)
+    plan({"exit": 4, "commit": True, "write": {".tmp-agent/x.txt": "x\n"}}, {"exit": 3})
+    run_queue(make_runner())
+    subjects = git(repo, "log", "--format=%s", "main..backlog/" + task["id"])
+    assert subjects == "fake work"
+    assert "not committed" in tasks.get(conn, task["id"])["note"]
+
+
 def test_a_later_attempt_reuses_the_branch(conn, repo, plan, make_runner):
     task = tasks.create(conn, "x", repo)
     plan({"exit": 4, "commit": True}, {"exit": 0, "summary": True, "commit": True})
@@ -133,14 +164,50 @@ def test_weekly_limit_stops_the_queue(conn, plain_dir, plan, calls, make_runner)
     assert r.last_stop["reason"] == "weekly limit reached"
 
 
-def test_usage_unknown_stops_the_queue(conn, plain_dir, plan, calls, make_runner):
-    tasks.create(conn, "first", plain_dir)
-    tasks.create(conn, "second", plain_dir)
-    plan({"exit": 5})
+@pytest.fixture
+def quick_usage_retry(monkeypatch):
+    monkeypatch.setattr(runner, "USAGE_RETRY_SECONDS", 0.2)
+
+
+def test_usage_unknown_is_tried_again_later(conn, plain_dir, plan, calls, make_runner,
+                                            quick_usage_retry):
+    # 2026-11-27: no DNS for a while stopped the queue until started by hand.
+    task = tasks.create(conn, "first", plain_dir)
+    plan({"exit": 5}, {"exit": 0, "summary": True})
     r = make_runner()
     run_queue(r)
-    assert len(calls()) == 1
+    assert len(calls()) == 2
+    assert tasks.get(conn, task["id"])["status"] == "done"
+    assert r.paused_until is None
+
+
+def test_usage_unknown_stops_the_queue_after_the_retries(conn, plain_dir, plan, calls,
+                                                         make_runner, quick_usage_retry):
+    tasks.create(conn, "first", plain_dir)
+    tasks.create(conn, "second", plain_dir)
+    plan(*[{"exit": 5}] * (runner.USAGE_RETRIES + 1))
+    r = make_runner()
+    run_queue(r)
+    assert len(calls()) == runner.USAGE_RETRIES + 1
     assert r.last_stop["reason"] == "weekly usage could not be read"
+
+
+def test_stop_now_ends_the_wait_for_usage(conn, plain_dir, plan, calls, make_runner,
+                                          monkeypatch):
+    monkeypatch.setattr(runner, "USAGE_RETRY_SECONDS", 3600)
+    tasks.create(conn, "first", plain_dir)
+    plan({"exit": 5})
+    r = make_runner()
+    assert r.start("run-now")
+    deadline = time.time() + 10
+    while not r.paused_until and time.time() < deadline:
+        time.sleep(0.05)
+    assert r.status()["paused_until"]
+    r.stop(now=True)
+    r.wait(10)
+    assert r.state == "idle"
+    assert r.paused_until is None
+    assert len(calls()) == 1
 
 
 def test_each_task_gets_a_turn_before_a_second_one(conn, plain_dir, plan, calls,

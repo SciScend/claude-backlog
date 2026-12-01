@@ -33,6 +33,11 @@ KNOWN_EXITS = {COMPLETED, FAILED, BAD_ARGS, WEEKLY_LIMIT, RUN_BUDGET, USAGE_UNKN
 
 # How long nightshift gets to wind down after SIGINT before it is killed.
 STOP_GRACE_SECONDS = 30
+# When an attempt cannot read the weekly usage (nightshift exit 5, after it
+# waited up to an hour itself), the run waits this long and tries again, this
+# many times in a row, before it stops.
+USAGE_RETRY_SECONDS = 30 * 60
+USAGE_RETRIES = 3
 
 
 @dataclass
@@ -100,6 +105,26 @@ def map_exit(code, summary_exists, attempts_after, max_attempts) -> Mapping:
                    f"nightshift ended unexpectedly (exit {code}): see the log")
 
 
+def left_out_note(paths) -> str:
+    """The task note for new files the leftover commit did not take."""
+    if not paths:
+        return ""
+    places = sorted({_scratch_place(p) for p in paths})
+    shown = ", ".join(places[:3]) + (" ..." if len(places) > 3 else "")
+    return (f"{len(paths)} temporary or big new file(s) not committed, still in "
+            f"the worktree ({shown})")
+
+
+def _scratch_place(path) -> str:
+    """The scratch folder a path is in (up to its first scratch part), or the
+    path itself for a big file."""
+    parts = path.split("/")
+    for i, part in enumerate(parts):
+        if gitops.is_scratch(part):
+            return "/".join(parts[:i + 1])
+    return path
+
+
 def _inside(a, b) -> bool:
     """Is folder ``a`` the folder ``b`` or inside it?"""
     return a == b or a.startswith(b.rstrip(os.sep) + os.sep)
@@ -158,6 +183,9 @@ class Runner:
         self.stop_cause = None  # "you", "back", "service"
         self.stop_requested_at = None
         self.last_stop = None  # {"reason", "at", "trigger"}
+        # Set while no new task starts because the weekly usage could not be
+        # read: when to try again.
+        self.paused_until = None
         self.version = 0
 
     # --- control ----------------------------------------------------------
@@ -185,6 +213,7 @@ class Runner:
             self.stop_mode = None
             self.stop_cause = None
             self.stop_requested_at = None
+            self.paused_until = None
             self._finished = queue.Queue()
             self._thread = threading.Thread(target=self._loop, name="backlog-runner",
                                             daemon=True)
@@ -246,6 +275,7 @@ class Runner:
                 "task_started_at": first.get("started_at"),
                 "stop_mode": self.stop_mode,
                 "last_stop": self.last_stop,
+                "paused_until": self.paused_until,
                 "inhibit": self.inhibitor.available,
             }
 
@@ -264,13 +294,21 @@ class Runner:
         attempts = []
         tried = set()
         halt = None  # why no new task starts any more
+        usage_retries = 0  # waits in a row for a usage that could not be read
         started = time.time()
         trigger = self.trigger
         try:
             self.inhibitor.start("working through the claude-backlog queue")
             while True:
                 halt = halt or self._halt_reason()
-                if halt is None:
+                if self.paused_until and (halt or time.time() >= self.paused_until):
+                    with self._lock:
+                        self.paused_until = None
+                        self._changed()
+                if halt is None and self.paused_until and not self.slots:
+                    time.sleep(0.5)
+                    continue
+                if halt is None and not self.paused_until:
                     self._fill(conn, tried)
                     if not self.slots:
                         halt = ("the queue is empty" if not tasks.queue(conn) else
@@ -285,6 +323,24 @@ class Runner:
                 with self._lock:
                     self.slots.pop(attempt.task_id, None)
                     self._changed()
+                if attempt.result == "usage-unknown" and not halt:
+                    # nightshift already waited out a short outage; wait some
+                    # more here before giving up on the run.
+                    tried.discard(attempt.task_id)
+                    if usage_retries < USAGE_RETRIES:
+                        usage_retries += 1
+                        logger.warning("weekly usage could not be read; trying "
+                                       "again in %d minutes (%d/%d)",
+                                       USAGE_RETRY_SECONDS // 60, usage_retries,
+                                       USAGE_RETRIES)
+                        with self._lock:
+                            self.paused_until = time.time() + USAGE_RETRY_SECONDS
+                            self._changed()
+                        continue
+                    halt = attempt.note
+                    continue
+                if attempt.result not in ("usage-unknown", "interrupted"):
+                    usage_retries = 0
                 if attempt.stop_queue and not halt:
                     if attempt.result == "interrupted":
                         halt = self._halt_reason() or "stopped by you"
@@ -325,6 +381,7 @@ class Runner:
         with self._lock:
             self.state = "idle"
             self.slots = {}
+            self.paused_until = None
             self.last_stop = {"reason": reason, "at": ended, "trigger": trigger,
                               "tasks": len(attempts)}
             self._changed()
@@ -395,6 +452,7 @@ class Runner:
         task_id = task["id"]
         tdir = paths.task_dir(task_id)
         (tdir / "logs").mkdir(parents=True, exist_ok=True)
+        (tdir / "tmp").mkdir(exist_ok=True)
         summary = tdir / "SUMMARY.md"
         if task["attempts"] == 0 and summary.exists():
             # Left from an earlier round; this round must write its own.
@@ -465,13 +523,19 @@ class Runner:
             console.unlink(missing_ok=True)
 
         commit_count = None
+        left_out = []
         if task["worktree"]:
             try:
                 with self._repo_lock(task["repo_root"]):
-                    if gitops.commit_all(task["worktree"], f"backlog: commit what "
-                                         f"attempt {task['attempts'] + 1} left "
-                                         "uncommitted"):
+                    committed, left_out = gitops.commit_all(
+                        task["worktree"], f"backlog: commit what attempt "
+                        f"{task['attempts'] + 1} left uncommitted")
+                    if committed:
                         logger.info("committed leftover changes for %s", task_id)
+                    if left_out:
+                        logger.info("left %d temporary or big new file(s) of %s out "
+                                    "of the commit: %s", len(left_out), task_id,
+                                    ", ".join(left_out[:5]))
                     commit_count = len(gitops.commits(task["repo_root"],
                                                       task["base_commit"], task["branch"]))
             except gitops.GitError as exc:
@@ -479,7 +543,8 @@ class Runner:
 
         max_attempts = task["max_attempts"] or conf["max_attempts"]
         mapping = map_exit(code, summary.exists(), task["attempts"] + 1, max_attempts)
-        fields = {"note": mapping.note or None}
+        fields = {"note": "; ".join(filter(None, [mapping.note,
+                                                   left_out_note(left_out)])) or None}
         if mapping.counted:
             fields["attempts"] = task["attempts"] + 1
         if mapping.status in ("done", "attention"):

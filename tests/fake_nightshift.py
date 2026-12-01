@@ -53,6 +53,9 @@ def main():
                        check=True, capture_output=True)
     if step.get("dirty"):
         Path("left-over.txt").write_text("not committed\n")
+    for name, content in step.get("write", {}).items():
+        Path(name).parent.mkdir(parents=True, exist_ok=True)
+        Path(name).write_text(content)
     if step.get("summary"):
         (task_dir / "SUMMARY.md").write_text(
             "# Summary\n\nDone.\n\n## Decisions for me\n\n- one\n- two\n")
