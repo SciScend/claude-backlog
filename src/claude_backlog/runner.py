@@ -547,10 +547,16 @@ class Runner:
         console = tdir / "logs" / f"{run_id}.console.log"
         code = self._run_nightshift(task_id, cmd, cwd, env, console)
         ended = time.time()
-        if code in KNOWN_EXITS:
+        if code in KNOWN_EXITS and log_path.exists():
             # nightshift logged everything to the log file as well; the console
-            # copy only matters when it crashed.
+            # copy only matters when it crashed or stopped before it opened its
+            # log (a rejected option, exit 2, is only on the console).
             console.unlink(missing_ok=True)
+        elif console.exists() and not log_path.exists():
+            log_path = console
+            with db.transaction(conn):
+                conn.execute("UPDATE runs SET log_path = ? WHERE id = ?",
+                             (str(log_path), run_id))
 
         commit_count = None
         left_out = []

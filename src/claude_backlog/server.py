@@ -45,7 +45,7 @@ from claude_backlog import (
 from claude_backlog.presence import Watcher
 from claude_backlog.prompt import decisions_count
 from claude_backlog.runner import Runner, write_limits
-from claude_backlog.usage import RunsCache, UsageCache, read_wait
+from claude_backlog.usage import RunsCache, UsageCache, missing_options, read_wait
 
 __all__ = ["create_app", "serve", "Service"]
 
@@ -316,6 +316,10 @@ def _state(svc: Service) -> dict:
     warnings = []
     if not runner.nightshift_available():
         warnings.append("claude-nightshift was not found, so tasks cannot run.")
+    elif missing := missing_options():
+        warnings.append("The installed claude-nightshift is older than this board and "
+                        f"lacks {', '.join(missing)}, so tasks cannot run: update it "
+                        "and restart the service.")
     if not svc.runner.inhibitor.available:
         warnings.append("systemd-inhibit was not found: the computer may go to sleep "
                         "during a run.")

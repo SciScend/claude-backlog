@@ -1,6 +1,7 @@
 import datetime
+import sys
 
-from claude_backlog.usage import read_wait
+from claude_backlog.usage import NEEDED_OPTIONS, missing_options, read_wait
 
 
 def epoch(stamp):
@@ -76,3 +77,24 @@ def test_not_waiting(tmp_path):
     assert read_wait(log(tmp_path, "Reading the files")) is None
     assert read_wait(tmp_path / "missing.log") is None
     assert read_wait(None) is None
+
+
+def fake_help(tmp_path, text, code=0):
+    script = tmp_path / "ns.py"
+    script.write_text(f"import sys\nprint({text!r})\nsys.exit({code})\n")
+    return (sys.executable, str(script))
+
+
+def test_an_older_nightshift_is_missing_options(tmp_path):
+    old = "usage: claude-nightshift [-t T] [--reserve PCT] [--run-id ID] [--status-file F]"
+    assert missing_options(fake_help(tmp_path, old)) == (
+        "--task-key", "--task-budget", "--use-leftover", "--limits-file")
+
+
+def test_a_current_nightshift_misses_nothing(tmp_path):
+    text = "usage: claude-nightshift " + " ".join(f"[{o} X]" for o in NEEDED_OPTIONS)
+    assert missing_options(fake_help(tmp_path, text)) == ()
+
+
+def test_an_unreadable_help_blocks_nothing(tmp_path):
+    assert missing_options(fake_help(tmp_path, "boom", code=1)) == ()

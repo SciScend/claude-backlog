@@ -6,6 +6,7 @@ The board only shows it. Decisions about the weekly limit are nightshift's.
 from __future__ import annotations
 
 import datetime
+import functools
 import json
 import os
 import re
@@ -15,8 +16,8 @@ import sys
 import threading
 import time
 
-__all__ = ["NIGHTSHIFT_ENV", "nightshift_command", "read_runs", "read_wait", "RunsCache",
-           "UsageCache"]
+__all__ = ["NIGHTSHIFT_ENV", "nightshift_command", "missing_options", "read_runs",
+           "read_wait", "RunsCache", "UsageCache"]
 
 NIGHTSHIFT_ENV = "CLAUDE_BACKLOG_NIGHTSHIFT"
 
@@ -27,6 +28,28 @@ def nightshift_command() -> list[str]:
     if override:
         return shlex.split(override)
     return [sys.executable, "-m", "claude_nightshift"]
+
+
+# The nightshift options the runner passes that older nightshift versions lack.
+NEEDED_OPTIONS = ("--task-key", "--task-budget", "--use-leftover", "--reserve",
+                  "--limits-file", "--status-file", "--run-id")
+
+
+@functools.cache
+def missing_options(command: tuple[str, ...] | None = None) -> tuple[str, ...]:
+    """The options in ``NEEDED_OPTIONS`` that the nightshift the board runs
+    does not know (it is older than this board), from its ``--help``. Empty
+    when nightshift cannot tell, so an unreadable help never blocks a run.
+    Cached: a new nightshift comes with a restart of the service."""
+    try:
+        result = subprocess.run([*(command or nightshift_command()), "--help"],
+                                capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return ()
+    if result.returncode != 0 or "usage:" not in result.stdout:
+        return ()
+    return tuple(o for o in NEEDED_OPTIONS
+                 if not re.search(re.escape(o) + r"\b", result.stdout))
 
 
 def read_runs(timeout=20) -> dict:

@@ -239,6 +239,18 @@ def test_exit_0_without_summary_needs_attention(conn, plain_dir, plan, make_runn
     assert "SUMMARY.md" in t["note"]
 
 
+def test_rejected_options_keep_the_console_as_the_log(conn, plain_dir, plan,
+                                                      make_runner):
+    t = tasks.create(conn, "x", plain_dir)
+    plan({"rejected": "unrecognized arguments: --task-budget 15"})
+    run_queue(make_runner())
+    assert tasks.get(conn, t["id"])["status"] == "attention"
+    log_path = conn.execute("SELECT log_path FROM runs WHERE task_id = ?",
+                            (t["id"],)).fetchone()["log_path"]
+    assert log_path.endswith(".console.log")
+    assert "unrecognized arguments: --task-budget" in Path(log_path).read_text()
+
+
 def test_non_git_task_runs_in_place(conn, plain_dir, plan, calls, make_runner):
     t = tasks.create(conn, "x", plain_dir)
     plan({"exit": 0, "summary": True})

@@ -39,6 +39,10 @@ def main():
         step = steps.pop(0) if steps else {"exit": 0, "summary": True}
         plan_path.write_text(json.dumps(plan))
 
+    if step.get("rejected"):
+        # argparse's way: the error goes to stderr before any log is opened.
+        print(f"claude-nightshift: error: {step['rejected']}", file=sys.stderr)
+        return 2
     log = Path(args[args.index("--log-file") + 1])
     log.write_text("".join(f"2026-10-18 02:{i:02d}:00 - INFO - step {i} of the fake run\n"
                            for i in range(12)))
