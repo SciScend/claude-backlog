@@ -19,7 +19,7 @@ from pathlib import Path
 from claude_backlog import db, gitops, paths, report, settings, tasks
 from claude_backlog.prompt import build_prompt
 from claude_backlog.system import Inhibitor, notify
-from claude_backlog.usage import nightshift_command, read_runs
+from claude_backlog.usage import nightshift_command, read_runs, read_wait
 
 __all__ = ["Runner", "Attempt", "recover", "map_exit", "limits_of", "write_limits"]
 
@@ -46,6 +46,9 @@ STOP_GRACE_SECONDS = 30
 # many times in a row, before it stops.
 USAGE_RETRY_SECONDS = 30 * 60
 USAGE_RETRIES = 3
+# After I came back to a run that finishes its current tasks: how often the
+# log of a running task is read to see whether it only waits.
+WAIT_CHECK_SECONDS = 10
 
 
 @dataclass
@@ -380,6 +383,9 @@ class Runner:
                             self.paused_until = time.time() + USAGE_RETRY_SECONDS
                             self.pause_reason = "usage"
                             self._changed()
+                        if usage_retries == 1:
+                            # Say so at once, not hours later when the run stops.
+                            self._notify_usage_wait(attempt)
                         continue
                     halt = attempt.note
                     continue
@@ -429,6 +435,15 @@ class Runner:
             self.last_stop = {"reason": reason, "at": ended, "trigger": trigger,
                               "tasks": len(attempts)}
             self._changed()
+
+    def _notify_usage_wait(self, attempt) -> None:
+        again = datetime.datetime.fromtimestamp(self.paused_until).strftime("%H:%M")
+        body = (f"Weekly usage could not be read; trying again at {again} "
+                f"(up to {USAGE_RETRIES} times).")
+        try:
+            self.notifier("claude-backlog is waiting", body)
+        except Exception:
+            logger.exception("could not send the notification")
 
     def _rest_or_halt(self, conn):
         """Nothing can start: wait for the first task that rests until its
@@ -708,18 +723,44 @@ class Runner:
                     break
                 except subprocess.TimeoutExpired:
                     pass
-                # When I asked it to stop (Stop now, or Pause of this task).
+                self._stop_if_waiting(slot, proc)
+                # When I asked it to stop (Stop now, Pause of this task, or I
+                # came back while it only waited).
                 now_at = self.stop_mode == "now" and self.stop_requested_at
-                asked = min(filter(None, [now_at, slot.get("paused_at")]), default=None)
+                asked = min(filter(None, [now_at, slot.get("paused_at"),
+                                          slot.get("stopped_waiting_at")]), default=None)
                 if asked and time.time() - asked > STOP_GRACE_SECONDS:
                     self._kill(proc)
             with self._lock:
                 slot["proc"] = None
             if code != COMPLETED and slot.get("paused_at") and self.stop_mode != "now":
                 return PAUSED
-            if self.stop_mode == "now" and code != COMPLETED:
+            if code != COMPLETED and (self.stop_mode == "now"
+                                      or slot.get("stopped_waiting_at")):
                 return INTERRUPTED
             return code
+
+    def _stop_if_waiting(self, slot, proc) -> None:
+        """I came back to a run that lets its current tasks finish. A task
+        whose nightshift only waits (for a reset, for the usage endpoint) has
+        no session to finish: it would start one later, while I am here. Stop
+        it now; it goes back to the queue like after Stop now."""
+        if (self.stop_mode != "after" or self.stop_cause != "back"
+                or slot.get("stopped_waiting_at")):
+            return
+        now = time.time()
+        if now - slot.get("wait_checked_at", 0) < WAIT_CHECK_SECONDS:
+            return
+        slot["wait_checked_at"] = now
+        wait = read_wait(slot.get("log_path"))
+        if wait is None:
+            return
+        logger.info("you are back and %s only waits (%s); stopping it now",
+                    slot.get("run_key"), wait["reason"])
+        with self._lock:
+            slot["stopped_waiting_at"] = now
+            self._interrupt(proc)
+            self._changed()
 
     def _kill(self, proc) -> None:
         with contextlib.suppress(ProcessLookupError):

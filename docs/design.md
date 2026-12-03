@@ -601,7 +601,11 @@ video players keep it off, so watching something does not count as away.
   goes back to the queue, and its progress is kept in `STATE.md` and in a
   work-in-progress commit on its branch), so Claude does not use the same
   5-hour window as I do. A setting can make it finish the current task
-  instead. A run I started with Run now is not stopped when I come back.
+  instead; a task whose nightshift only waits then (for a reset, or for
+  the usage endpoint, as its log's last line shows) has no session to
+  finish and would start one later while I am here, so it is stopped
+  right away all the same. A run I started with Run now is not stopped
+  when I come back.
 - If I leave again, the next "away" starts the queue again, and the
   stopped task continues from where it was.
 - When "never above" has been reached, each "away" still starts the
@@ -769,7 +773,9 @@ stop by themselves at their next session, as nightshift sees the same
 limit. Unreadable usage first pauses the run instead: no new task for 30
 minutes, then the queue goes on, up to 3 times in a row; only then does
 the run stop. The board says "Weekly usage could not be read; trying
-again at <time>". One report covers the whole run.
+again at <time>", and the first such pause of a run also sends a
+notification, so I learn about it at once rather than hours later when
+the run stops. One report covers the whole run.
 
 ## 5. Data
 

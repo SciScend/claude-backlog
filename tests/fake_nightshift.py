@@ -46,6 +46,10 @@ def main():
     log = Path(args[args.index("--log-file") + 1])
     log.write_text("".join(f"2026-10-18 02:{i:02d}:00 - INFO - step {i} of the fake run\n"
                            for i in range(12)))
+    if step.get("wait_line"):
+        # The line nightshift logs before it sleeps on a limit.
+        with log.open("a") as f:
+            f.write(f"2026-10-18 02:12:00 - WARNING - {step['wait_line']}\n")
     if step.get("commit"):
         name = step.get("file", "work.txt")
         Path(name).write_text(step.get("text", f"work at {time.time()}\n"))

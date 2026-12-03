@@ -194,6 +194,63 @@ def test_usage_unknown_stops_the_queue_after_the_retries(conn, plain_dir, plan, 
     assert r.last_stop["reason"] == "weekly usage could not be read"
 
 
+def test_the_first_wait_for_usage_is_told_at_once(conn, plain_dir, plan, make_runner,
+                                                   quick_usage_retry):
+    tasks.create(conn, "first", plain_dir)
+    plan({"exit": 5}, {"exit": 0, "summary": True})
+    r = make_runner()
+    run_queue(r)
+    waits = [n for n in r.notes if n.startswith("Weekly usage could not be read; trying")]
+    assert len(waits) == 1
+
+
+def _wait_until_running(r, task_id, timeout=10):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        slot = r.slots.get(task_id)
+        if slot and slot.get("proc"):
+            return
+        time.sleep(0.05)
+    raise AssertionError("the task did not start")
+
+
+WAIT_LINE = ("Weekly usage could not be read: the usage endpoint is rate limited "
+             "(HTTP 429). Asking again in ~47 minutes (wait 2, gives up after 60 minutes).")
+
+
+def test_back_stops_a_task_that_only_waits(conn, plain_dir, plan, calls, make_runner,
+                                           monkeypatch):
+    # 2026-12-02: back at 15:34 with "finish the current task", and the task
+    # waiting for the usage endpoint would have started a session at 16:07.
+    monkeypatch.setattr(runner, "WAIT_CHECK_SECONDS", 0)
+    task = tasks.create(conn, "waits", plain_dir)
+    plan({"sleep": True, "sleep_seconds": 20, "exit": 0, "summary": True,
+          "wait_line": WAIT_LINE})
+    r = make_runner()
+    assert r.start("away")
+    _wait_until_running(r, task["id"])
+    started = time.time()
+    r.stop(now=False, cause="back")
+    r.wait(15)
+    assert r.state == "idle"
+    assert time.time() - started < 10
+    assert tasks.get(conn, task["id"])["status"] == "queued"
+    assert tasks.get(conn, task["id"])["attempts"] == 0
+    assert r.last_stop["reason"] == "you came back"
+
+
+def test_back_lets_a_working_task_finish(conn, plain_dir, plan, make_runner, monkeypatch):
+    monkeypatch.setattr(runner, "WAIT_CHECK_SECONDS", 0)
+    task = tasks.create(conn, "works", plain_dir)
+    plan({"sleep": True, "sleep_seconds": 1.5, "exit": 0, "summary": True})
+    r = make_runner()
+    assert r.start("away")
+    _wait_until_running(r, task["id"])
+    r.stop(now=False, cause="back")
+    r.wait(15)
+    assert tasks.get(conn, task["id"])["status"] == "done"
+
+
 def test_stop_now_ends_the_wait_for_usage(conn, plain_dir, plan, calls, make_runner,
                                           monkeypatch):
     monkeypatch.setattr(runner, "USAGE_RETRY_SECONDS", 3600)
