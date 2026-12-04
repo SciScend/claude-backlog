@@ -83,6 +83,9 @@ _WAIT_FOR = [
     (re.compile(r"Waiting (\d+) minutes as fallback"), "5-hour"),
 ]
 _LINE_STAMP = re.compile("^" + _STAMP)
+# Lines nightshift may log while it sleeps, after the wait line: it reads the
+# limits file again when the board changes it. They do not end the wait.
+_ASIDE = re.compile(_STAMP + r",\d+ - \w+ - \[limits\] ")
 _TAIL_BYTES = 8192
 
 
@@ -92,7 +95,8 @@ def _epoch(stamp) -> float:
 
 def read_wait(log_path) -> dict | None:
     """Is nightshift waiting out a limit? From the last line of an attempt's log,
-    which is the wait line while it sleeps: ``{until, reason, line}`` or None.
+    which is the wait line while it sleeps (``[limits]`` lines after it do not
+    count): ``{until, reason, line}`` or None.
     ``reason`` is ``weekly``, ``5-hour``, ``window-limit``, ``reserve`` or
     ``usage-endpoint``."""
     try:
@@ -103,6 +107,8 @@ def read_wait(log_path) -> dict | None:
     except (OSError, TypeError):
         return None
     lines = [line for line in tail.splitlines() if line.strip()]
+    while lines and _ASIDE.match(lines[-1]):
+        lines.pop()
     if not lines:
         return None
     line = lines[-1]

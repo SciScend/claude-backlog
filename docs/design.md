@@ -182,7 +182,9 @@ drop zones ("Drag a task here") show only while a card is being dragged.
   the task's 5-hour window limit, the part of the week kept for me, a
   busy usage endpoint), the
   card and the detail panel say "Waiting until <time>" and what for, read
-  from the last line nightshift wrote to the attempt's log: the card turns
+  from the last line nightshift wrote to the attempt's log (not counting
+  the `[limits]` lines it logs when it reads a changed limits file during
+  the wait): the card turns
   grey with a dashed edge, the work light stops moving, its big line counts
   down ("Goes on in 4h35m") instead of up, and the status line in the
   header says "waiting until <time>, <left> left" after the task's name.
@@ -721,7 +723,8 @@ windows.
 The budget, the "use what I leave unused" switch and the 5-hour window
 limit of a running task, and the settings, can be changed while it runs: backlog writes them to
 `tasks/<id>/limits.json`, which nightshift reads again before every
-session and while a session runs (`--limits-file`). The marker on the
+session, while a session runs and while it waits for the window limit
+(`--limits-file`): a higher window limit ends that wait at once. The marker on the
 usage bar sets "never above" the same way.
 
 All of it is nightshift's to measure and enforce (section 2): backlog

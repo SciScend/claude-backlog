@@ -51,6 +51,19 @@ def test_waiting_at_the_window_limit(tmp_path):
     assert (wait["reason"], wait["until"]) == ("window-limit", epoch("2026-11-25 07:00:00"))
 
 
+def test_waiting_after_the_limits_changed(tmp_path):
+    # The board changed the task's window limit while nightshift slept.
+    path = log(tmp_path, "2026-12-04 16:24:00,273 - WARNING - 5-hour window limit "
+               "reached. Resuming at 2026-12-04 21:00:00 (~276.5 minutes).",
+               "2026-12-04 18:02:12,425 - INFO - [limits] from /tmp/limits.json: "
+               "window_threshold 80.0",
+               "2026-12-04 18:05:00,000 - WARNING - [limits] could not read "
+               "/tmp/limits.json: bad JSON")
+    wait = read_wait(path)
+    assert (wait["reason"], wait["until"]) == ("window-limit", epoch("2026-12-04 21:00:00"))
+    assert "Resuming at" in wait["line"]
+
+
 def test_waiting_minutes_after_the_line(tmp_path):
     path = log(tmp_path, "2026-11-25 10:00:00,000 - WARNING - Weekly usage could not be "
                "read: the usage endpoint is rate limited (HTTP 429). Asking again in ~5 "
@@ -86,6 +99,8 @@ def test_not_waiting(tmp_path):
                "2026-11-25 07:00:31,000 - INFO - Gate open: 23.0% is below 30.0%")
     assert read_wait(path) is None
     assert read_wait(log(tmp_path, "Reading the files")) is None
+    assert read_wait(log(tmp_path, "2026-12-04 18:02:12,425 - INFO - [limits] from "
+                         "/tmp/limits.json: window_threshold 80.0")) is None
     assert read_wait(tmp_path / "missing.log") is None
     assert read_wait(None) is None
 
