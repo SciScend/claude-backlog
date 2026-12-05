@@ -88,6 +88,7 @@ Everything lives in one data folder, by default
     session-id                  the last Claude session of the task (nightshift
                                 --session-file), continued by the next attempt
     logs/<run>.log              nightshift --log-file output, one per attempt
+    logs/<run>.events.jsonl     nightshift --events-file output: waits, sessions
   worktrees/<id>/             the task's git worktree
   reports/YYYY-MM-DD-HHMMSS.md  one report per run of the queue
 ```
@@ -113,15 +114,61 @@ shutdown the service stops the running task itself (it goes back to the
 queue) before anything else is killed. `claude-backlog install` writes and
 enables the unit.
 
-### Why claude-nightshift stays
+### claude-nightshift: one repository, its own process
 
-nightshift already does the hard part of running one task: waiting out
-5-hour limits, resuming, and stopping at a weekly threshold. It is tested
-and useful on its own. Backlog calls it once per task and acts on its exit
-code; it does not decide anything from usage figures itself.
+nightshift does the hard part of running one task: waiting out 5-hour
+limits, resuming, and stopping at a weekly threshold and the task's
+budget. It is tested and useful on its own. Backlog runs it as a separate
+process once per attempt and acts on its exit code; it does not decide
+anything from usage figures itself. The separate process stays: a
+crashed or killed attempt never takes the board down, Stop is a plain
+SIGINT, and nightshift's "one task, one exit code" boundary keeps both
+sides simple.
 
-Backlog needs small changes in nightshift (made there, not worked around
-here):
+**One repository** (since 2026-12-05, section 14, item 13). nightshift
+lives in this repository under `nightshift/`, as a member of a uv
+workspace whose root is claude-backlog. It is still its own package
+(`claude-nightshift`, with its own README, changelog and version) and
+can be installed and used without backlog. Almost every backlog feature
+since the first release needed a change in nightshift too; in one
+repository such a feature is one commit, tested by one CI run, and a
+checkout always has a backlog and a nightshift that belong together.
+Installing backlog installs the nightshift next to it (an editable
+install of the checkout makes both editable).
+
+**The contract** between them, all of it in nightshift's options and
+files, never in its log text:
+
+- Options: what the runner passes (section 6, step 4).
+- Exit codes: section 6, step 5.
+- Files nightshift reads or writes for backlog: the limits file
+  (`--limits-file`, read again during the run), the status file
+  (`--status-file`), the session file (`--session-file`) and the events
+  file (`--events-file`, below).
+- JSON on stdout: `--usage-json` (the usage bar), `--runs-json` (what each
+  run spent, from the ledger) and `--capabilities`.
+- The events file: one JSON object per line, appended as things happen,
+  each with `time` (epoch seconds) and `event`:
+  - `wait`: nightshift sleeps; `reason` is `5-hour`, `window-limit`,
+    `weekly`, `reserve` or `usage-endpoint`, `until` the epoch it wakes
+    at, `message` the line it also logs.
+  - `wait-end`: the sleep is over (time up, or a changed limits file).
+  - `session`: a Claude session starts.
+  - `resume-failed`: the session given with `--resume-session` could not
+    be continued; the task starts afresh.
+
+  The board says "Waiting until ..." when the last event is a `wait`, and
+  records an attempt as fresh after `resume-failed`. The log stays for
+  people to read; nothing is parsed out of it.
+- `--capabilities` prints `{"name", "version", "protocol"}`. `protocol`
+  is an integer that nightshift raises whenever it changes something in
+  the contract that backlog relies on. Backlog knows the protocol it was
+  written for; when the nightshift it runs reports another one (or is
+  too old to know `--capabilities`), the board warns that the two do not
+  belong together and tasks are not started. Within one repository this
+  only happens when the installation is mixed up.
+
+Changes backlog needed from nightshift so far, all made in nightshift:
 
 1. `--usage-json`: print current usage (7-day %, 5-hour %, reset times)
    and exit. The board shows it; nothing is decided from it.
@@ -145,8 +192,9 @@ here):
    "Continuing the session"): nightshift writes the id of each session it
    runs to the file, and a run can start by continuing a given session
    (falling back to a fresh start when that session cannot be resumed).
-   An older nightshift without them still runs tasks; each attempt then
-   starts a fresh session.
+7. `--events-file PATH` and `--capabilities` (above), so the board reads
+   events instead of log lines and checks the protocol instead of
+   searching `--help` for option names.
 
 ## 3. The board
 
@@ -190,9 +238,8 @@ drop zones ("Drag a task here") show only while a card is being dragged.
   the task's 5-hour window limit, the part of the week kept for me, a
   busy usage endpoint), the
   card and the detail panel say "Waiting until <time>" and what for, read
-  from the last line nightshift wrote to the attempt's log (not counting
-  the `[limits]` lines it logs when it reads a changed limits file during
-  the wait): the card turns
+  from the last event nightshift wrote to the attempt's events file
+  (section 2, "The contract"): the card turns
   grey with a dashed edge, the work light stops moving, its big line counts
   down ("Goes on in 4h35m") instead of up, and the status line in the
   header says "waiting until <time>, <left> left" after the task's name.
@@ -620,7 +667,7 @@ video players keep it off, so watching something does not count as away.
   work-in-progress commit on its branch), so Claude does not use the same
   5-hour window as I do. A setting can make it finish the current task
   instead; a task whose nightshift only waits then (for a reset, or for
-  the usage endpoint, as its log's last line shows) has no session to
+  the usage endpoint, as its events file shows) has no session to
   finish and would start one later while I am here, so it is stopped
   right away all the same. A run I started with Run now is not stopped
   when I come back.
@@ -898,12 +945,13 @@ one. The database is the only source of truth; files are not watched.
      --limits-file ~/.local/share/claude-backlog/tasks/<id>/limits.json \
      --status-file ~/.local/share/claude-backlog/tasks/<id>/nightshift-status.md \
      --log-file ~/.local/share/claude-backlog/tasks/<id>/logs/<run>.log \
+     --events-file ~/.local/share/claude-backlog/tasks/<id>/logs/<run>.events.jsonl \
      --session-file ~/.local/share/claude-backlog/tasks/<id>/session-id \
      [--resume-session <id of the previous attempt's last session>]
    ```
 
-   `--session-file` and `--resume-session` only when nightshift knows
-   them (its `--help`); see "Continuing the session" below.
+   See "Continuing the session" below for `--session-file` and
+   `--resume-session`.
 
    (The whole run is already under `systemd-inhibit`, section 4.)
 
@@ -962,7 +1010,6 @@ An attempt continues the previous session only when all of these hold:
 - the task's own "Continue the previous session" (`tasks.resume_session`:
   yes or no) says so, or, when the task has none, the setting of the same
   name (`resume_session`) is on;
-- the installed nightshift knows `--resume-session` and `--session-file`;
 - the previous attempt of the task ended unfinished: weekly limit (`3`),
   windows used up (`4`), usage unreadable (`5`), week ended (`6`), budget
   spent (`7`), stopped (`130`), paused, or the service stopped while it
@@ -983,7 +1030,7 @@ before its first session cannot hand an older session on. Each attempt
 records in `runs.session` and `runs.session_note` whether it continued a
 session (and which) or started fresh (and why); the Attempts table in
 the task's panel shows it. When nightshift could not resume the session
-and started afresh (its log says so), the attempt is recorded as fresh,
+and started afresh (a `resume-failed` event), the attempt is recorded as fresh,
 "the session could not be continued".
 
 Why a per-task choice and no automatic rule: continuing costs little (the
@@ -1230,9 +1277,9 @@ need the service).
 
 ## 10. Stack
 
-- Python 3.10+, uv, same layout and test style as nightshift.
-  claude-nightshift is a normal package dependency, so installing backlog
-  installs it too.
+- Python 3.10+, uv. claude-nightshift is a package of the same uv
+  workspace (`nightshift/`, section 2) and a normal dependency of
+  backlog, so installing backlog installs it too.
 - Starlette + uvicorn for the web server, Jinja2 for the page, sqlite3 from
   the standard library.
 - Front end: one HTML page with plain JavaScript, no build step.
@@ -1240,7 +1287,10 @@ need the service).
   updates through Server-Sent Events.
 - Tests: the runner with a fake nightshift script that exits with each code
   and a throwaway git repository; API tests; the presence watcher with
-  fake D-Bus answers. No test needs Claude, a Claude login, a desktop or
+  fake D-Bus answers. A contract test checks that the real nightshift
+  accepts every option the runner passes and reports the protocol
+  backlog expects, so the fake cannot drift from it. One `pytest` at the
+  root runs the tests of both packages. No test needs Claude, a Claude login, a desktop or
   systemd, so they run in CI.
 
 ## 11. Phases
@@ -1274,8 +1324,8 @@ by others.
 
 - **License**: MIT, like nightshift.
 - **Install**: `uv tool install git+https://github.com/SciScend/claude-backlog`
-  (or `pipx`), then `claude-backlog install`. A PyPI release can follow
-  once nightshift is on PyPI too.
+  (it brings the nightshift of the same commit), then `claude-backlog
+  install`. A PyPI release publishes both packages from this repository.
 - **Requirements**, stated in the README: Linux with systemd, Claude Code
   installed and logged in (the user's own subscription), git, Python 3.10+.
   Tailscale only for phone access.
@@ -1295,7 +1345,8 @@ by others.
 - **Repository files**: README with a screenshot and a short GIF of the
   board, CHANGELOG, CONTRIBUTING (how to run the tests, how to add a
   presence detector), SECURITY (how to report a problem), issue templates.
-- **CI**: GitHub Actions running pytest and ruff on Python 3.10-3.13.
+- **CI**: GitHub Actions running pytest and ruff on Python 3.10-3.13, for
+  both packages; nightshift's tests also on macOS.
 - **Versioning**: semantic versions; the database has a schema version and
   migrations from the first release on, so updates never lose a backlog.
 
@@ -1383,3 +1434,20 @@ Decided in review (2026-10-18):
     for parallel tasks together. Windows per attempt stays, as the
     length of a task's turn and what counts its attempts, not as a
     spending limit.
+13. **One repository with nightshift** (2026-12-05): almost every backlog
+    feature since the first release needed a nightshift change as well,
+    and the two repositories made each one a sequence: change, test and
+    push nightshift first, then backlog, with code in backlog for an
+    older nightshift, a second editable install to keep in step, and a
+    board that broke (exit 2, unknown options) whenever an update
+    fetched a nightshift without the new options. The board also read
+    waits and failed resumes out of nightshift's log text, so rewording a
+    log message broke the board without a failing test. Now nightshift
+    lives under `nightshift/` as a uv workspace member, the board reads a
+    JSONL events file instead of the log, and `--capabilities` gives a
+    protocol number instead of searching `--help` for option names
+    (section 2). The separate process stays. Merging nightshift into
+    backlog as a module was rejected: it is useful on its own, and its
+    boundary keeps both sides simple. Moving the budget logic (reserve,
+    shared ledger, task keys) into backlog was not done either: it is
+    usage logic, and keeping it in one place was the point of the split.
