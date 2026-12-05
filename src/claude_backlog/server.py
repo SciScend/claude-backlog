@@ -366,6 +366,9 @@ def _detail(svc: Service, task_id) -> dict:
         "merge_command": None,
         "merge": None,
         "waiting": None,
+        # A session the next attempt would continue (design section 6,
+        # "Continuing the session"); Start fresh forgets it.
+        "session_kept": (paths.task_dir(task_id) / runner.SESSION_FILE).exists(),
     }
     if task["status"] == "running" and runs and runs[0]["ended_at"] is None:
         detail["waiting"] = read_wait(runs[0]["log_path"])
@@ -467,6 +470,12 @@ def task_action(request, data):
             tasks.set_status(conn, task_id, "queued", note=None)
         started = svc.runner.resume(task_id)
         return {"task": tasks.get(conn, task_id), "started": started}
+    elif action == "fresh":
+        # The next attempt starts a new Claude session instead of continuing
+        # the one the previous attempt left.
+        if task["status"] == "running":
+            raise tasks.TaskError("the task is running; pause it first")
+        (paths.task_dir(task_id) / runner.SESSION_FILE).unlink(missing_ok=True)
     elif action in ("queue", "retry"):
         tasks.move(conn, task_id, "queued")
     elif action == "seen":

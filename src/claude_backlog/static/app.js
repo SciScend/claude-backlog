@@ -770,6 +770,7 @@ function overviewHtml() {
   else if (task.status === "hold") actions.push(["queue", "Add to the queue"], ["run-next", "Run next"]);
   if (task.status === "running") actions.push(["pause", "Pause"]);
   if (task.status === "done" || task.status === "attention") actions.push(["retry", "Run again"]);
+  if (detail.session_kept && task.status !== "running") actions.push(["fresh", "Start fresh"]);
   if (!["running", "archived", "drafting"].includes(task.status)) actions.push(["archive", "Archive"]);
   if (task.status !== "running") actions.push(["delete", "Delete"]);
   const parts = [];
@@ -805,9 +806,10 @@ function overviewHtml() {
     parts.push("<section><p class=\"hint\">This folder is not a git repository, so the task runs in the folder itself, without a branch.</p></section>");
   }
   if (runs.length) {
-    parts.push(`<section><h3>Attempts</h3><table><tr><th>Started</th><th>Took</th><th>Result</th><th>Exit</th><th></th></tr>
+    parts.push(`<section><h3>Attempts</h3><table><tr><th>Started</th><th>Took</th><th>Result</th><th>Exit</th><th>Session</th><th></th></tr>
       ${runs.map((r) => `<tr><td>${when(r.started_at)}</td><td>${r.ended_at ? duration(r.ended_at - r.started_at) : "running"}</td>
         <td>${esc(r.result || "")}</td><td>${r.exit_code ?? ""}</td>
+        <td title="${esc(r.session_note || "")}">${esc(r.session || "")}</td>
         <td><button class="btn small" data-log="${r.id}">Log</button></td></tr>`).join("")}</table></section>`);
   }
   if (detail.state_md) parts.push(`<section><h3>Progress notes (STATE.md)</h3><pre>${esc(detail.state_md)}</pre></section>`);
@@ -1071,7 +1073,7 @@ function setupPanel() {
     }
     if (name === "delete" && !confirm("Delete this task? Its branch is kept; the task and its history are removed.")) return;
     if (name === "delete-branch" && !confirm("Delete the branch and its worktree? Commits that are not merged are lost.")) return;
-    const messages = { redraft: "Claude is writing the prompt again.", "run-next": "Runs next.", hold: "Put on hold.", queue: "Added to the queue.", retry: "Back in the queue.", archive: "Archived.", delete: "Deleted.", "delete-branch": "Branch deleted." };
+    const messages = { redraft: "Claude is writing the prompt again.", "run-next": "Runs next.", hold: "Put on hold.", queue: "Added to the queue.", retry: "Back in the queue.", fresh: "The next attempt starts a new session.", archive: "Archived.", delete: "Deleted.", "delete-branch": "Branch deleted." };
     const result = await act(api("POST", `/api/tasks/${encodeURIComponent(openTaskId)}/action`, { action: name }), messages[name]);
     if (!result) return;
     if (name === "delete" || name === "archive") closePanel();
@@ -1661,6 +1663,7 @@ async function openSettings() {
   form.draft_effort.value = s.draft_effort;
   form.max_windows.value = s.max_windows;
   form.parallel.value = s.parallel;
+  form.resume_session.checked = s.resume_session;
   form.max_attempts.value = s.max_attempts;
   form.project_roots.value = s.project_roots.join("\n");
   form.tailscale_login.value = s.tailscale_login;
@@ -1726,6 +1729,7 @@ function setupSettings() {
       draft_effort: form.draft_effort.value,
       max_windows: form.max_windows.value,
       parallel: Number(form.parallel.value),
+      resume_session: form.resume_session.checked,
       max_attempts: Number(form.max_attempts.value),
       project_roots: form.project_roots.value.split("\n").map((s) => s.trim()).filter(Boolean),
       tailscale_login: form.tailscale_login.value,

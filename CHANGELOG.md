@@ -4,6 +4,13 @@
 
 First version.
 
+- The next attempt of a task that did not finish continues the previous
+  attempt's Claude session (claude-nightshift `--resume-session` and
+  `--session-file`), so agents it started can be continued. A first
+  attempt, an attempt after done or attention, after a prompt edit or after
+  "Start fresh" in the task's panel starts a new session. Setting
+  `resume_session` (Settings, Queue, on by default); the Attempts table
+  shows whether an attempt continued a session or started fresh.
 - Settings in tabs (Usage, Queue, When away, Prompts, Phone), with a bar of
   the week in Usage that follows the fields as they are typed. A task's
   overview shows the week as a ring chart: the plan (this task's budget,

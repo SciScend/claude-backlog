@@ -5,7 +5,7 @@ import time
 import pytest
 from starlette.testclient import TestClient
 
-from claude_backlog import settings, tasks
+from claude_backlog import paths, settings, tasks
 from claude_backlog.server import MAX_CHANGED_FILES, STATIC, Service, create_app
 from conftest import git
 
@@ -649,3 +649,20 @@ def test_pause_and_resume(client, plain_dir):
     assert data["started"] and client.service.runner.resumed == t["id"]
     assert data["task"]["status"] == "queued" and data["task"]["note"] is None
     assert tasks.next_queued(conn)["id"] == t["id"]  # ahead of "first"
+
+
+def test_start_fresh_forgets_the_kept_session(client, plain_dir):
+    conn = client.service.conn()
+    t = tasks.create(conn, "x", plain_dir)
+    session = paths.task_dir(t["id"]) / "session-id"
+    session.parent.mkdir(parents=True, exist_ok=True)
+    session.write_text("abc\n")
+    assert client.get(f"/api/tasks/{t['id']}").json()["session_kept"]
+    action = f"/api/tasks/{t['id']}/action"
+    tasks.set_status(conn, t["id"], "running")
+    assert post(client, action, {"action": "fresh"}).status_code == 400
+    assert session.exists()
+    tasks.set_status(conn, t["id"], "queued")
+    assert post(client, action, {"action": "fresh"}).status_code == 200
+    assert not session.exists()
+    assert not client.get(f"/api/tasks/{t['id']}").json()["session_kept"]

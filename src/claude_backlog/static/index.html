@@ -265,6 +265,14 @@
         no longer holds up the others. Each keeps to its own weekly budget.</small>
     </fieldset>
     <fieldset data-stab-page="queue" hidden>
+      <legend>Attempts</legend>
+      <label class="inline"><input name="resume_session" type="checkbox"> Continue the previous session</label>
+      <small class="hint">An attempt of a task that did not finish (a limit, its windows or
+        budget used up, paused or stopped) continues the Claude session the previous attempt
+        left, so the agents it started can be continued too. A task's "Start fresh" starts
+        its next attempt in a new session; so does a change of its prompt.</small>
+    </fieldset>
+    <fieldset data-stab-page="queue" hidden>
       <legend>Defaults for new tasks</legend>
       <div class="row">
         <label>Model <input name="model" placeholder="Claude's default"></label>

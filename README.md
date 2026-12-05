@@ -224,6 +224,18 @@ task's turn, not a spending limit: a task that is not finished goes back to
 its place in the queue, the other tasks get their turn, and it is tried
 again, up to three attempts, after which it needs your attention.
 
+The next attempt of a task that did not finish (its windows or budget used
+up, the weekly limit, Stop now, Pause) continues the Claude session the
+previous attempt left, so agents that session started can be continued
+instead of starting over. An attempt starts a new session instead when it
+is the task's first, when the previous one ended done or needing attention,
+when you changed the task's prompt since, or after **Start fresh** in the
+task's panel. The Attempts table in the panel shows which it was. Turn it
+off for all tasks with "Continue the previous session" in Settings, Queue
+(setting `resume_session`, on by default). It needs a claude-nightshift
+with `--resume-session` and `--session-file`; with an older one every
+attempt starts a new session, as before.
+
 ### Several tasks at once
 
 "Parallel tasks" in Settings, tab Queue (default 1), says how many tasks run at the same
@@ -367,7 +379,8 @@ file's folder.
 
 - Data: `~/.local/share/claude-backlog/` (or `$CLAUDE_BACKLOG_HOME`): the
   database, each task's folder (`tasks/<id>/` with the prompt, `STATE.md`,
-  `SUMMARY.md` and logs), the worktrees and the reports.
+  `SUMMARY.md`, logs and `session-id`, the session the next attempt
+  continues), the worktrees and the reports.
 - Service: `~/.config/systemd/user/claude-backlog.service`; restart it with
   `systemctl --user restart claude-backlog`, logs with
   `journalctl --user -u claude-backlog`.
