@@ -16,7 +16,7 @@ from claude_backlog import paths
 
 __all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 MIGRATIONS = {
     1: """
@@ -125,6 +125,11 @@ MIGRATIONS = {
     11: """
     ALTER TABLE runs ADD COLUMN session TEXT;
     ALTER TABLE runs ADD COLUMN session_note TEXT;
+    """,
+    # A task's own "Continue the previous session": 1, 0, or NULL for the
+    # setting (design section 6, "Continuing the session").
+    12: """
+    ALTER TABLE tasks ADD COLUMN resume_session INTEGER;
     """,
 }
 

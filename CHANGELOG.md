@@ -10,7 +10,10 @@ First version.
   attempt, an attempt after done or attention, after a prompt edit or after
   "Start fresh" in the task's panel starts a new session. Setting
   `resume_session` (Settings, Queue, on by default); the Attempts table
-  shows whether an attempt continued a session or started fresh.
+  shows whether an attempt continued a session or started fresh. A task can
+  override the setting with its own "Continue the previous session"
+  (Default, Yes or No: in the new task form, its panel, a task file
+  `resume-session: no`, or `add --resume-session no`).
 - Settings in tabs (Usage, Queue, When away, Prompts, Phone), with a bar of
   the week in Usage that follows the fields as they are typed. A task's
   overview shows the week as a ring chart: the plan (this task's budget,

@@ -242,3 +242,22 @@ def test_task_files_carry_the_budget(conn, plain_dir):
     assert t["budget"] == 4.0
     assert "budget: 4\n" in tasks.format_task_file(t)
     assert "use-leftover" not in tasks.format_task_file(t)
+
+
+def test_a_task_keeps_its_own_resume_session_choice(conn, plain_dir):
+    t = tasks.create(conn, "x", plain_dir)
+    assert t["resume_session"] is None
+    assert "resume-session" not in tasks.format_task_file(t)
+    assert tasks.update(conn, t["id"], {"resume_session": "0"})["resume_session"] == 0
+    assert tasks.update(conn, t["id"], {"resume_session": "1"})["resume_session"] == 1
+    assert tasks.update(conn, t["id"], {"resume_session": ""})["resume_session"] is None
+    with pytest.raises(TaskError):
+        tasks.update(conn, t["id"], {"resume_session": "maybe"})
+
+
+def test_task_files_carry_resume_session(conn, plain_dir):
+    kwargs = tasks.parse_task_file(
+        f"---\nproject: {plain_dir}\nresume-session: no\n---\nDo it\n")
+    t = tasks.create(conn, **kwargs)
+    assert t["resume_session"] == 0
+    assert "resume-session: no\n" in tasks.format_task_file(t)

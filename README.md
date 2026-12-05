@@ -232,7 +232,10 @@ is the task's first, when the previous one ended done or needing attention,
 when you changed the task's prompt since, or after **Start fresh** in the
 task's panel. The Attempts table in the panel shows which it was. Turn it
 off for all tasks with "Continue the previous session" in Settings, Queue
-(setting `resume_session`, on by default). It needs a claude-nightshift
+(setting `resume_session`, on by default). A task can override it with its
+own "Continue the previous session" (Default, Yes or No) in the new task
+form or its panel: No suits a task made of small independent steps, where
+`STATE.md` holds all it needs. It needs a claude-nightshift
 with `--resume-session` and `--session-file`; with an older one every
 attempt starts a new session, as before.
 
@@ -341,7 +344,7 @@ claude-backlog uninstall             remove them (your tasks stay)
 claude-backlog open                  open the board in the browser
 claude-backlog add [-C DIR] [-p high|normal|low] [-t TITLE] [--hold] [--after ID]
                    [-m MODEL] [-e EFFORT] [-w N|auto] [-b PCT] [--use-leftover]
-                   [--window-limit PCT] PROMPT | FILE | -
+                   [--window-limit PCT] [--resume-session yes|no] PROMPT | FILE | -
 claude-backlog list [-a] [-C DIR]    the queue, what runs, what needs attention;
                                      -C: the tasks of DIR's repository not merged yet
 claude-backlog go [--until HH:MM]    start the queue now
@@ -371,8 +374,8 @@ Migrate every call in src/api/ from the v1 client to the v2 client. ...
 ```
 
 Optional fields: `status: hold`, `budget` (weekly %), `use-leftover: yes`,
-`window-limit` (5-hour %), `max-attempts`, `base-branch`, `after` (the id of
-a task to start after). Without `project`, `add` uses the git root of the
+`window-limit` (5-hour %), `max-attempts`, `resume-session: yes|no`,
+`base-branch`, `after` (the id of a task to start after). Without `project`, `add` uses the git root of the
 file's folder.
 
 ## Where things are

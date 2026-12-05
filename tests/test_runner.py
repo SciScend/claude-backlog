@@ -761,6 +761,25 @@ def test_the_setting_off_starts_fresh(conn, plain_dir, plan, calls, make_runner)
     assert session_rows(conn, task["id"])[1][0] == "fresh"
 
 
+def test_a_task_set_to_no_starts_fresh(conn, plain_dir, plan, calls, make_runner):
+    task = tasks.create(conn, "x", plain_dir, resume_session="no")
+    plan({"exit": 4}, {"exit": 0, "summary": True})
+    run_queue(make_runner())
+    assert [resumed(c) for c in calls()] == [None, None]
+    assert session_rows(conn, task["id"])[1] == (
+        "fresh", "continuing sessions is off for this task")
+
+
+def test_a_task_set_to_yes_continues_with_the_setting_off(conn, plain_dir, plan,
+                                                         calls, make_runner):
+    settings.update(conn, {"resume_session": False})
+    task = tasks.create(conn, "x", plain_dir, resume_session="yes")
+    plan({"exit": 4, "session_id": "own-1"}, {"exit": 0, "summary": True})
+    run_queue(make_runner())
+    assert [resumed(c) for c in calls()] == [None, "own-1"]
+    assert session_rows(conn, task["id"])[1] == ("continued", "own-1")
+
+
 @pytest.mark.parametrize("lacks", ["--resume-session", "--session-file"])
 def test_an_older_nightshift_starts_fresh(conn, plain_dir, plan, calls, make_runner,
                                           monkeypatch, lacks):

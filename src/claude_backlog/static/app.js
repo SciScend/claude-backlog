@@ -942,6 +942,7 @@ function editHtml() {
       <label>Effort <select name="effort" ${locked ? "disabled" : ""}>${opt("", "Default", t.effort)}${["low", "medium", "high", "xhigh", "max"].map((e) => opt(e, e, t.effort)).join("")}</select></label>
       <label>5-hour windows per attempt <input name="max_windows" value="${esc(t.max_windows || "")}" placeholder="Default" title="How many 5-hour windows a task works in a row before the other tasks get a turn and its attempt is counted" ${locked ? "disabled" : ""}></label>
       <label>Attempts <input name="max_attempts" type="number" min="1" value="${esc(t.max_attempts || "")}" placeholder="Default" ${locked ? "disabled" : ""}></label>
+      <label>Continue the previous session <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is the setting in Settings, Queue" ${locked ? "disabled" : ""}>${opt("", `Default (${state.settings.resume_session ? "yes" : "no"})`, t.resume_session)}${opt("1", "Yes", t.resume_session)}${opt("0", "No", t.resume_session)}</select></label>
     </div>
     <div class="row">
       <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="0.1" value="${esc(t.budget ?? "")}" placeholder="Default (${esc(state.settings.budget)})" title="How much of the week the task may spend, over all its attempts; ${esc(windowsText(t.budget ?? state.settings.budget))}"></label>

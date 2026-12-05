@@ -12,6 +12,11 @@ def test_add_a_prompt(conn, plain_dir, capsys):
     assert task["priority"] == 1
 
 
+def test_add_with_its_own_resume_session(conn, plain_dir):
+    assert cli.main(["add", "-C", str(plain_dir), "--resume-session", "no", "Fix it"]) == 0
+    assert tasks.get(conn, "fix-it-1")["resume_session"] == 0
+
+
 def test_add_a_task_file_from_its_repo(conn, repo, capsys):
     path = repo / "task.md"
     path.write_text("---\ntitle: From a file\npriority: low\n---\nDo the work.\n")

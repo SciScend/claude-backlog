@@ -183,6 +183,9 @@
               <option>max</option></select></label>
           <label>5-hour windows per attempt <input name="max_windows" placeholder="Default" title="How many 5-hour windows a task works in a row before the other tasks get a turn and its attempt is counted"></label>
           <label>Attempts <input name="max_attempts" type="number" min="1" placeholder="Default"></label>
+          <label>Continue the previous session
+            <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is the setting in Settings, Queue"><option value="">Default</option>
+              <option value="yes">Yes</option><option value="no">No</option></select></label>
         </div>
       </details>
     </div>
@@ -270,7 +273,8 @@
       <small class="hint">An attempt of a task that did not finish (a limit, its windows or
         budget used up, paused or stopped) continues the Claude session the previous attempt
         left, so the agents it started can be continued too. A task's "Start fresh" starts
-        its next attempt in a new session; so does a change of its prompt.</small>
+        its next attempt in a new session; so does a change of its prompt. A task can
+        override this in its own settings.</small>
     </fieldset>
     <fieldset data-stab-page="queue" hidden>
       <legend>Defaults for new tasks</legend>

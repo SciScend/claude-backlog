@@ -490,7 +490,8 @@ fields as they are typed, before they are saved.
 - Continue the previous session (setting `resume_session`, default on):
   an attempt of an unfinished task continues the Claude session the
   previous attempt left (section 6, "Continuing the session"). Off: every
-  attempt starts a fresh session.
+  attempt starts a fresh session. A task can override it (its own
+  "Continue the previous session": Default, Yes or No).
 - Writing prompts with Claude: the model (Sonnet, Haiku, Opus, or Claude
   Code's default; setting `draft_model`, default `sonnet`, the alias, not
   a pinned model) and the effort (setting `draft_effort`, default `low`;
@@ -822,6 +823,7 @@ be changed by dragging without rewriting files.
 | `position` | order within the priority group (a float, so a drop between two cards only changes the dropped one) |
 | `model`, `effort`, `max_windows`, `budget`, `window_limit`, `max_attempts` | settings; empty means "use the default" |
 | `use_leftover` | 1 when the task may use what I leave unused (section 4, "Budgets") |
+| `resume_session` | 1 or 0: the task's own "Continue the previous session"; empty means "use the setting" (section 6, "Continuing the session") |
 | `rest_until` | when a task whose budget is spent may try again, or empty |
 | `spend`, `threshold`, `next_threshold` | from before budgets (2026-12-01); no longer used |
 | `attempts` | attempts counted so far |
@@ -859,6 +861,7 @@ max-windows: 2
 budget: 20
 use-leftover: yes
 window-limit: 50
+resume-session: no
 after: api-client-tests-16
 ---
 Migrate every call in src/api/ from the v1 client to the v2 client. ...
@@ -956,7 +959,9 @@ the same:
 
 An attempt continues the previous session only when all of these hold:
 
-- the setting "Continue the previous session" (`resume_session`) is on;
+- the task's own "Continue the previous session" (`tasks.resume_session`:
+  yes or no) says so, or, when the task has none, the setting of the same
+  name (`resume_session`) is on;
 - the installed nightshift knows `--resume-session` and `--session-file`;
 - the previous attempt of the task ended unfinished: weekly limit (`3`),
   windows used up (`4`), usage unreadable (`5`), week ended (`6`), budget
@@ -977,6 +982,19 @@ session (and which) or started fresh (and why); the Attempts table in
 the task's panel shows it. When nightshift could not resume the session
 and started afresh (its log says so), the attempt is recorded as fresh,
 "the session could not be continued".
+
+Why a per-task choice and no automatic rule: continuing costs little (the
+session's conversation is read again once at the start of the attempt)
+and saves the most when the session started agents or built up a lot of
+context. The cases where a fresh session is better are a session that
+went off track, or a task made of small independent steps whose
+`STATE.md` holds everything; neither can be told reliably from the
+prompt or the log. A rule from the log (did the previous attempt start
+agents?) would only switch short, agent-free attempts to fresh, where
+the saving is negligible. So the setting stays on by default, and a task
+where I want a new session every time says No (in the new task form, the
+task's panel, a task file `resume-session: no`, or `add
+--resume-session no`); Start fresh is for a one-off.
 
 ### Tasks on the same project
 

@@ -415,7 +415,7 @@ def create_task(request, data):
     svc = _svc(request)
     allowed = {"prompt", "project_dir", "title", "priority", "status", "model", "effort",
                "max_windows", "budget", "use_leftover", "window_limit", "max_attempts",
-               "base_branch",
+               "resume_session", "base_branch",
                "after_task", "description"}
     task = tasks.create(svc.conn(), **{k: v for k, v in data.items() if k in allowed})
     if task["status"] == "drafting":

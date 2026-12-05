@@ -142,7 +142,10 @@ def session_plan(conn, task, prompt, conf) -> tuple[str | None, str]:
     continue the previous attempt's Claude session? Returns the session id
     to continue (None: start fresh) and the id or why it starts fresh."""
     tdir = paths.task_dir(task["id"])
-    if not conf["resume_session"]:
+    own = task.get("resume_session")
+    if own is not None and not own:
+        return None, "continuing sessions is off for this task"
+    if own is None and not conf["resume_session"]:
         return None, "continuing sessions is off in Settings"
     if not knows_options(SESSION_OPTIONS):
         return None, "this claude-nightshift cannot continue sessions"

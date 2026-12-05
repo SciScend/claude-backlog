@@ -48,8 +48,8 @@ PRIORITY_NAMES = {v: k for k, v in PRIORITIES.items()}
 
 # Fields that can be changed while a task is not running.
 EDITABLE = {"title", "prompt", "priority", "model", "effort", "max_windows", "budget",
-            "use_leftover", "window_limit", "max_attempts", "project_dir", "base_branch",
-            "after_task"}
+            "use_leftover", "window_limit", "max_attempts", "resume_session",
+            "project_dir", "base_branch", "after_task"}
 # Fields that can be changed while it runs too: nightshift reads them again
 # from the task's limits file (design section 4, "Budgets").
 RUNNING_EDITABLE = {"budget", "use_leftover", "window_limit"}
@@ -132,6 +132,23 @@ def _clean_window_limit(value):
 def _flag(value) -> int:
     if isinstance(value, str):
         return int(value.strip().lower() in ("1", "true", "yes", "on"))
+    return int(bool(value))
+
+
+def _choice(value) -> int | None:
+    """A yes/no that may be left to the setting: None (empty, "default"),
+    1 or 0."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        word = value.strip().lower()
+        if word in ("", "default"):
+            return None
+        if word in ("1", "true", "yes", "on"):
+            return 1
+        if word in ("0", "false", "no", "off"):
+            return 0
+        raise TaskError(f"{value!r} is not yes, no or default")
     return int(bool(value))
 
 
@@ -262,7 +279,8 @@ def _title_from_prompt(prompt: str, skip=frozenset()) -> str:
 def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
            status="queued", model=None, effort=None, max_windows=None, budget=None,
            use_leftover=False, window_limit=None, max_attempts=None, base_branch=None,
-           after_task=None, description=None, merge_ref=None) -> dict:
+           after_task=None, description=None, merge_ref=None,
+           resume_session=None) -> dict:
     """A new task. Without a prompt but with a description, the task is
     "drafting" until Claude has written its prompt (see start_draft), and
     ``status`` is where it goes then. ``merge_ref`` is set for a task that
@@ -294,15 +312,17 @@ def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
             """INSERT INTO tasks (id, title, prompt, project_dir, repo_root, subdir,
                    base_branch, after_task, status, priority, position, model, effort,
                    max_windows, budget, use_leftover, window_limit, max_attempts,
-                   description, draft_target, merge_ref, created_at, updated_at)
+                   resume_session, description, draft_target, merge_ref, created_at,
+                   updated_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (task_id, title, prompt, str(project),
              info.root if info else None, info.subdir if info else None,
              base_branch if info else None, after_task, status, prio,
              end_position(conn, status, prio), model or None, effort or None,
              _clean_max_windows(max_windows), _clean_budget(budget), _flag(use_leftover),
-             _clean_window_limit(window_limit), max_attempts, description,
+             _clean_window_limit(window_limit), max_attempts, _choice(resume_session),
+             description,
              draft_target, merge_ref if info else None, now, now),
         )
     return get(conn, task_id)
@@ -336,6 +356,8 @@ def update(conn, task_id, changes: dict) -> dict:
             value = _clean_budget(value)
         elif key == "use_leftover":
             value = _flag(value)
+        elif key == "resume_session":
+            value = _choice(value)
         elif key == "window_limit":
             value = _clean_window_limit(value)
         elif key in ("title", "prompt"):
@@ -574,7 +596,7 @@ def delete(conn, task_id) -> None:
 
 FILE_FIELDS = ("title", "project", "priority", "status", "model", "effort",
                "max-windows", "budget", "use-leftover", "window-limit", "max-attempts",
-               "base-branch", "after")
+               "resume-session", "base-branch", "after")
 # Fields of task files written before budgets (2026-12-01): read and ignored.
 OLD_FILE_FIELDS = ("spend", "threshold", "next-threshold")
 
@@ -624,6 +646,8 @@ def parse_task_file(text: str, default_project=None) -> dict:
         kwargs["use_leftover"] = _flag(meta["use-leftover"])
     if meta.get("max-attempts"):
         kwargs["max_attempts"] = int(meta["max-attempts"])
+    if meta.get("resume-session"):
+        kwargs["resume_session"] = _choice(meta["resume-session"])
     return kwargs
 
 
@@ -647,6 +671,8 @@ def format_task_file(task: dict) -> str:
                          f"{key}: {value}")
     if task.get("use_leftover"):
         lines.append("use-leftover: yes")
+    if task.get("resume_session") is not None:
+        lines.append(f"resume-session: {'yes' if task['resume_session'] else 'no'}")
     lines += ["---", task["prompt"], ""]
     return "\n".join(lines)
 
