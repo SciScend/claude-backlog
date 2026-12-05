@@ -43,12 +43,13 @@ dev = [
     "ruff>=0.6",
 ]
 
+# nightshift lives in the claude-backlog repository, under nightshift/.
 [project.urls]
-Homepage = "https://github.com/SciScend/claude-nightshift"
-Documentation = "https://github.com/SciScend/claude-nightshift/blob/main/docs/nightshift-guide.md"
-Source = "https://github.com/SciScend/claude-nightshift"
-Issues = "https://github.com/SciScend/claude-nightshift/issues"
-Changelog = "https://github.com/SciScend/claude-nightshift/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/SciScend/claude-backlog/tree/main/nightshift"
+Documentation = "https://github.com/SciScend/claude-backlog/blob/main/nightshift/docs/nightshift-guide.md"
+Source = "https://github.com/SciScend/claude-backlog/tree/main/nightshift"
+Issues = "https://github.com/SciScend/claude-backlog/issues"
+Changelog = "https://github.com/SciScend/claude-backlog/blob/main/nightshift/CHANGELOG.md"
 
 [project.scripts]
 claude-nightshift = "claude_nightshift.cli:run_cli"

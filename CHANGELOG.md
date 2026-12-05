@@ -4,6 +4,21 @@
 
 First version.
 
+- claude-nightshift moved into this repository (`nightshift/`, a uv
+  workspace member, with its history). Installing claude-backlog installs
+  the nightshift of the same commit; an editable install of a checkout
+  makes both editable, so the second `uv pip install` of nightshift is no
+  longer needed. One `uv run pytest` runs the tests of both, and a contract
+  test checks that the real nightshift accepts every option the runner
+  passes.
+- The board reads nightshift's events file (`logs/<run>.events.jsonl`)
+  to tell that a task waits and that a session could not be continued,
+  instead of reading log lines.
+- The board checks nightshift's protocol (`--capabilities`) instead of
+  searching its `--help` for option names. With a nightshift that does not
+  belong to it, the board says so and the queue does not start (before,
+  its tasks failed with exit 2). Without the session options, an older
+  nightshift no longer runs tasks that start fresh each time.
 - The next attempt of a task that did not finish continues the previous
   attempt's Claude session (claude-nightshift `--resume-session` and
   `--session-file`), so agents it started can be continued. A first

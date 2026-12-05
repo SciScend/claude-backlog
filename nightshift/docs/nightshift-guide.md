@@ -345,6 +345,29 @@ why the run stopped, so a script can decide what to do next:
 | `7` | The task's weekly budget (`--task-budget`) is spent, and nothing of the `--reserve` is released for it. | Let the task rest until the `retry_at` the ledger gives (`--runs-json`), and run other tasks meanwhile. |
 | `130` | Interrupted (Ctrl-C). | Stop. |
 
+### For a program that runs nightshift
+
+The log is for people; its wording may change. A wrapper (such as
+claude-backlog) reads these instead:
+
+- **`--events-file PATH`**: one JSON object per line, appended as things
+  happen, each with `time` (epoch seconds) and `event`:
+
+  | `event` | Fields | Meaning |
+  |---|---|---|
+  | `wait` | `reason`, `until`, `message` | The run sleeps until `until` (epoch). `reason` is `5-hour`, `window-limit`, `weekly`, `reserve` or `usage-endpoint`; `message` is the line it also logs. |
+  | `wait-end` | | The sleep is over (time up, or a changed `--limits-file`). |
+  | `session` | | A Claude session starts. |
+  | `resume-failed` | `session` | The `--resume-session` session could not be continued; the task starts afresh. |
+
+  The run is waiting when its last event is a `wait`.
+- **`--capabilities`**: prints `{"name": "claude-nightshift", "version": ...,
+  "protocol": N}` and exits. `protocol` is raised whenever an option, an exit
+  code, a file or a JSON output changes in a way a wrapper relies on, so a
+  wrapper checks it instead of the version.
+- The exit codes above, `--status-file`, `--session-file`, `--limits-file`,
+  `--usage-json` and `--runs-json`.
+
 ---
 
 ## Everything else
@@ -386,7 +409,8 @@ from 0 in every run.
 
 If the resume fails at once - claude exits with an error before any answer, as
 it does for a session that no longer exists - the run logs `Could not resume
-session ID ...; starting the task afresh instead` and starts the task with its
+session ID ...; starting the task afresh instead` (and writes a
+`resume-failed` event to `--events-file`) and starts the task with its
 prompt. Without a task it exits 1. A usage limit or a network error on the
 resume is handled as on any resume: wait or retry, then resume the same session.
 

@@ -9,7 +9,7 @@ import signal
 import sys
 import threading
 
-from claude_nightshift import __version__, control
+from claude_nightshift import __version__, control, events
 from claude_nightshift.budget import (
     DEFAULT_MIN_WINDOW_LEFT,
     Budget,
@@ -37,6 +37,7 @@ from claude_nightshift.usage import fetch_usage
 __all__ = [
     "build_claude_command",
     "build_parser",
+    "capabilities",
     "load_task_file",
     "main",
     "usage_as_json",
@@ -230,6 +231,14 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Where Claude writes its progress summary between "
                              "sessions (default: .nightshift-status.md in the "
                              "working directory)")
+    parser.add_argument("--events-file", type=str, default=None, metavar="FILE",
+                        help="Append what the run does (waits, sessions, a failed "
+                             "--resume-session) to FILE as JSON lines, for a program "
+                             "that watches the run")
+    parser.add_argument("--capabilities", action="store_true",
+                        help="Print the version and the protocol number of the "
+                             "options, exit codes and files a wrapper relies on as "
+                             "JSON, and exit")
     parser.add_argument("--usage-json", action="store_true",
                         help="Print the current 5-hour and 7-day usage as JSON and "
                              "exit (exit 5 if it cannot be read). Costs no tokens")
@@ -280,6 +289,12 @@ def load_task_file(path):
     if not text:
         raise ValueError(f"task file {path!r} is empty")
     return text
+
+
+def capabilities() -> dict:
+    """What ``--capabilities`` prints: a wrapper checks ``protocol``."""
+    return {"name": "claude-nightshift", "version": __version__,
+            "protocol": events.PROTOCOL}
 
 
 def usage_as_json(usage, runs=None, shares=None, window_cost=None):
@@ -404,6 +419,8 @@ def log_banner(args, budget, claude_cmd) -> None:
         logger.info(f"  Session file  : {args.session_file}")
     if args.status_file:
         logger.info(f"  Status file   : {args.status_file}")
+    if args.events_file:
+        logger.info(f"  Events file   : {args.events_file}")
     logger.info(f"  Max retries   : {args.max_retries}")
     logger.info(f"  Compress after: {args.compress_after} resumes")
     if args.effort:
@@ -431,6 +448,9 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     args.claude_raw = claude_raw
 
+    if args.capabilities:
+        print(json.dumps(capabilities()))
+        return 0
     if args.usage_json:
         return print_usage_json(args)
     if args.runs_json:
@@ -456,6 +476,7 @@ def main(argv=None) -> int:
 
     set_status_file(args.status_file)
     set_session_file(args.session_file)
+    events.set_events_file(args.events_file)
 
     if args.task_file is not None:
         if args.task is not None:

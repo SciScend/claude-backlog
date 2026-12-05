@@ -2,7 +2,7 @@
 
 **Run a Claude Code task autonomously for hours — across every 5-hour limit — without blowing your weekly budget.**
 
-[![CI](https://github.com/SciScend/claude-nightshift/actions/workflows/ci.yml/badge.svg)](https://github.com/SciScend/claude-nightshift/actions/workflows/ci.yml)
+[![CI](https://github.com/SciScend/claude-backlog/actions/workflows/ci.yml/badge.svg)](https://github.com/SciScend/claude-backlog/actions/workflows/ci.yml)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -27,8 +27,8 @@ output stream, or from the same OAuth endpoint `/usage` uses.
 ## Install
 
 ```bash
-uv tool install git+https://github.com/SciScend/claude-nightshift   # recommended
-pipx install git+https://github.com/SciScend/claude-nightshift
+uv tool install "git+https://github.com/SciScend/claude-backlog#subdirectory=nightshift"   # recommended
+pipx install "git+https://github.com/SciScend/claude-backlog#subdirectory=nightshift"
 ```
 
 Requires Python 3.10+ and the [Claude Code](https://claude.com/claude-code) CLI on
@@ -37,8 +37,8 @@ your `PATH`, already authenticated on a Pro or Max plan.
 From a checkout:
 
 ```bash
-git clone https://github.com/SciScend/claude-nightshift
-cd claude-nightshift
+git clone https://github.com/SciScend/claude-backlog
+cd claude-backlog/nightshift
 uv tool install .
 ```
 
@@ -278,15 +278,19 @@ wait. Everything else is read out of the stream.
 ## Documentation
 
 - **[Usage guide](docs/nightshift-guide.md)** — every flag, the budget maths,
-  worked examples, and how to read the startup banner.
+  worked examples, how to read the startup banner, and what a program that
+  runs nightshift can rely on (exit codes, `--events-file`, `--capabilities`).
 - **[Contributing](CONTRIBUTING.md)** — dev setup, tests, and the release flow.
 
 ---
 
 ## Contributing
 
-Issues and pull requests are welcome. `uv sync --extra dev && uv run pytest`
-gets you a working checkout; see [CONTRIBUTING.md](CONTRIBUTING.md).
+claude-nightshift lives in the
+[claude-backlog](https://github.com/SciScend/claude-backlog) repository, in
+`nightshift/`, next to the backlog board that runs it; it is still a package
+of its own and needs nothing from the board. Issues and pull requests are
+welcome there; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

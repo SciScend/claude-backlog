@@ -60,7 +60,7 @@ claude-backlog е "backlog" (списък със задачи) за Claude Code.
 ### Отношението към claude-nightshift
 
 claude-backlog не е самостоятелен "двигател". Той работи заедно с втори
-инструмент, [claude-nightshift](https://github.com/SciScend/claude-nightshift),
+инструмент, [claude-nightshift](https://github.com/SciScend/claude-backlog/tree/main/nightshift),
 като двата си поделят задачите ясно:
 
 | Инструмент | Какво прави |
@@ -74,7 +74,11 @@ claude-backlog не е самостоятелен "двигател". Той р�
 code-а му. Ако искаш друго поведение на лимитите, то се променя в
 nightshift, не тук.
 
-claude-nightshift се инсталира автоматично заедно с claude-backlog.
+claude-nightshift живее в същото хранилище, в папка `nightshift/`, и се
+инсталира автоматично заедно с claude-backlog - винаги версията, която
+му подхожда. Двата се говорят само през опциите, exit code-овете и
+файловете на nightshift (сред тях и файл със събития, от който дъската
+разбира, че задачата чака лимит), никога през текста на лога.
 
 > Забележка: claude-backlog е независим open-source инструмент. Не е
 > създаден и не е одобрен от Anthropic. Той стартира Claude Code с твоя
@@ -200,7 +204,8 @@ uv tool install --force --reinstall git+https://github.com/SciScend/claude-backl
 claude-backlog install
 ```
 
-Първият ред тегли последните версии на claude-backlog и claude-nightshift.
+Първият ред тегли последната версия на claude-backlog заедно с
+claude-nightshift от същото хранилище.
 Вторият презаписва service файла и рестартира service-а, така че дъската
 тръгва с новия код; базата се мигрира при старта. Само рестарт, без
 обновяване:
@@ -613,10 +618,6 @@ limits"), в таба Prompt and settings на панела, в task файл
 нито от prompt-а, нито от лога. За еднократно ново начало е **Start
 fresh**.
 
-Нужна е версия на claude-nightshift
-с `--resume-session` и `--session-file`; с по-стара всеки опит започва
-нова сесия, както преди.
-
 ### Няколко задачи наведнъж и справедлив ред
 
 Настройката `parallel` (Parallel tasks) казва колко задачи работят
@@ -758,7 +759,7 @@ this task was running".
 | `prompt.md` | пълният prompt на последния опит (уводът + твоят текст) |
 | `STATE.md` | бележките на Claude за напредъка и взетите решения. Защо: контекстът на Claude се свива и задачата се възобновява след лимити, а новата сесия няма друга памет. |
 | `SUMMARY.md` | крайният резултат: какво е направено, проверки, отворени проблеми и "Decisions for me". Появата му означава "свършено". |
-| `logs/` | логът на всеки опит |
+| `logs/` | логът на всеки опит (`<опит>.log`) и събитията му (`<опит>.events.jsonl`: чакания, сесии), които дъската чете |
 | `nightshift-status.md` | статусът на nightshift |
 | `session-id` | id-то на Claude сесията, която следващият опит ще продължи; изтрива се при нова сесия и със **Start fresh** |
 
@@ -948,10 +949,11 @@ journalctl --user -u claude-backlog
 service: `claude-backlog serve`. Ако си сменил порта, `open` и CLI използват
 порта от настройките.
 
-**Дъската казва, че claude-nightshift е по-стар и му липсват опции.**
-Обнови и рестартирай (виж "Обновяване и рестарт" в раздел 3). Дъската
-проверява версията на nightshift само при старт, така че след ръчно
-обновяване на nightshift е нужен рестарт на service-а.
+**Дъската казва, че claude-nightshift не ѝ подхожда (по-стар е или
+говори друг протокол).** Тогава задачите не тръгват. Инсталирай
+claude-backlog отново (виж "Обновяване и рестарт" в раздел 3) - той носи
+claude-nightshift, който му подхожда - и рестартирай service-а. Дъската
+проверява nightshift само при старт.
 
 **Опашката не върви, след като съм се разлогвал.** Най-вероятно linger е
 изключен и user service-ът е спрял. Включи го с `loginctl enable-linger`.

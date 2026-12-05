@@ -1,7 +1,18 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 - unreleased
 
+- claude-nightshift now lives in the claude-backlog repository, under
+  `nightshift/`, and is released from there. Install it with
+  `uv tool install "git+https://github.com/SciScend/claude-backlog#subdirectory=nightshift"`.
+- `--events-file FILE` appends what the run does as JSON lines: `wait` (with
+  `reason`, `until` and `message`), `wait-end`, `session` and
+  `resume-failed`, so a wrapper no longer reads the log, whose wording may
+  change.
+- `--capabilities` prints the name, version and protocol number as JSON; the
+  protocol is raised whenever something a wrapper relies on changes.
+- The fallback wait after a limit without a reset time is logged as a
+  warning, like the other waits, instead of an error.
 - `--resume-session ID` starts a run by continuing the Claude session ID
   (`claude --resume ID -p continue`) instead of starting the task afresh, so
   a later run goes on with the same conversation and its sub-agents. If the

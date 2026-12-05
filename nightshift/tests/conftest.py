@@ -1,6 +1,6 @@
 import pytest
 
-from claude_nightshift import control, session, status, usage
+from claude_nightshift import control, events, session, status, usage
 from claude_nightshift.budget import STATE_PATH_ENV
 from claude_nightshift.ledger import LEDGER_PATH_ENV
 
@@ -20,7 +20,9 @@ def isolated_state(tmp_path, monkeypatch):
     control.reset()
     status.set_status_file(None)
     session.set_session_file(None)
+    events.set_events_file(None)
     yield path
     control.reset()
     status.set_status_file(None)
     session.set_session_file(None)
+    events.set_events_file(None)

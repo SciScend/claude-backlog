@@ -19,7 +19,7 @@ def backlog_home(tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_NS_CALLS", str(tmp_path / "calls.jsonl"))
     monkeypatch.setenv("FAKE_NS_PLAN", str(tmp_path / "plan.json"))
     (tmp_path / "plan.json").write_text("[]")
-    usage._help.cache_clear()  # what nightshift's --help lists, per test
+    usage._capabilities.cache_clear()  # what nightshift --capabilities says, per test
     return home
 
 

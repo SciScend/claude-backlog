@@ -5,19 +5,19 @@ The board only shows it. Decisions about the weekly limit are nightshift's.
 
 from __future__ import annotations
 
-import datetime
 import functools
 import json
 import os
-import re
 import shlex
 import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
-__all__ = ["NIGHTSHIFT_ENV", "nightshift_command", "missing_options", "SESSION_OPTIONS",
-           "knows_options", "read_runs", "read_wait", "RunsCache", "UsageCache"]
+__all__ = ["NIGHTSHIFT_ENV", "PROTOCOL", "nightshift_command", "protocol_problem",
+           "events_path", "read_events", "read_runs", "read_wait", "resume_failed",
+           "RunsCache", "UsageCache"]
 
 NIGHTSHIFT_ENV = "CLAUDE_BACKLOG_NIGHTSHIFT"
 
@@ -30,48 +30,37 @@ def nightshift_command() -> list[str]:
     return [sys.executable, "-m", "claude_nightshift"]
 
 
-# The nightshift options the runner passes that older nightshift versions lack.
-NEEDED_OPTIONS = ("--task-key", "--task-budget", "--use-leftover", "--reserve",
-                  "--window-threshold", "--limits-file", "--status-file", "--run-id")
-
-
-# Options the runner passes only when nightshift knows them: an attempt
-# continues the previous attempt's Claude session (design section 6,
-# "Continuing the session"). Without them each attempt starts fresh.
-SESSION_OPTIONS = ("--resume-session", "--session-file")
+# The protocol of nightshift's options, exit codes, files and JSON output
+# that this board is written for (claude_nightshift.events.PROTOCOL). Both
+# packages raise it together (design section 2, "The contract").
+PROTOCOL = 1
 
 
 @functools.cache
-def _help(command: tuple[str, ...]) -> str | None:
-    """nightshift's ``--help``, or None when it cannot be read. Cached: a new
+def _capabilities(command: tuple[str, ...]) -> dict | None:
+    """nightshift's ``--capabilities``, or None when it cannot be read (a
+    nightshift older than protocol 1 rejects the option). Cached: a new
     nightshift comes with a restart of the service."""
     try:
-        result = subprocess.run([*command, "--help"],
+        result = subprocess.run([*command, "--capabilities"],
                                 capture_output=True, text=True, timeout=20)
-    except (OSError, subprocess.SubprocessError):
+        data = json.loads(result.stdout or "null")
+    except (OSError, subprocess.SubprocessError, ValueError):
         return None
-    if result.returncode != 0 or "usage:" not in result.stdout:
-        return None
-    return result.stdout
+    return data if result.returncode == 0 and isinstance(data, dict) else None
 
 
-def _lacks(text: str, options) -> tuple[str, ...]:
-    return tuple(o for o in options if not re.search(re.escape(o) + r"\b", text))
-
-
-def missing_options(command: tuple[str, ...] | None = None) -> tuple[str, ...]:
-    """The options in ``NEEDED_OPTIONS`` that the nightshift the board runs
-    does not know (it is older than this board), from its ``--help``. Empty
-    when nightshift cannot tell, so an unreadable help never blocks a run."""
-    text = _help(tuple(command or nightshift_command()))
-    return _lacks(text, NEEDED_OPTIONS) if text is not None else ()
-
-
-def knows_options(options, command: tuple[str, ...] | None = None) -> bool:
-    """Does the nightshift the board runs know all of ``options``? False when
-    its ``--help`` cannot be read: an option it may not know is not passed."""
-    text = _help(tuple(command or nightshift_command()))
-    return text is not None and not _lacks(text, options)
+def protocol_problem(command: tuple[str, ...] | None = None) -> str | None:
+    """Why the nightshift the board runs does not belong with this board, or
+    None when it speaks the board's protocol."""
+    caps = _capabilities(tuple(command or nightshift_command()))
+    if caps is None:
+        return ("claude-nightshift does not answer --capabilities, so it is older "
+                "than this board")
+    if caps.get("protocol") != PROTOCOL:
+        return (f"claude-nightshift {caps.get('version', '?')} speaks protocol "
+                f"{caps.get('protocol')}, this board needs protocol {PROTOCOL}")
+    return None
 
 
 def read_runs(timeout=20) -> dict:
@@ -87,64 +76,63 @@ def read_runs(timeout=20) -> dict:
     return data if result.returncode == 0 and isinstance(data, dict) else {}
 
 
-_STAMP = r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)"
-# The lines nightshift logs just before it sleeps, with the time it wakes up,
-# or how many minutes after the line's own time.
-_WAIT_AT = [
-    (re.compile(r"waiting for the weekly reset at " + _STAMP), "weekly"),
-    (re.compile(r"5-hour limit reached\. Resuming at " + _STAMP), "5-hour"),
-    (re.compile(r"5-hour window limit reached\. Resuming at " + _STAMP), "window-limit"),
-    (re.compile(r"window limit is .*Waiting for it to reset at " + _STAMP),
-     "window-limit"),
-    (re.compile(r"Waiting for it to reset at " + _STAMP), "5-hour"),
-    (re.compile(r"kept for you .*Looking again at " + _STAMP), "reserve"),
-]
-_WAIT_FOR = [
-    (re.compile(r"\((?:HTTP 429|network)\)\. Asking again in ~(\d+) minutes"),
-     "usage-endpoint"),
-    (re.compile(r"Waiting (\d+) minutes as fallback"), "5-hour"),
-]
-_LINE_STAMP = re.compile("^" + _STAMP)
-# Lines nightshift may log while it sleeps, after the wait line: it reads the
-# limits file again when the board changes it. They do not end the wait.
-_ASIDE = re.compile(_STAMP + r",\d+ - \w+ - \[limits\] ")
+# The reasons nightshift gives for a wait (claude_nightshift.events).
+WAIT_REASONS = ("5-hour", "window-limit", "weekly", "reserve", "usage-endpoint")
 _TAIL_BYTES = 8192
 
 
-def _epoch(stamp) -> float:
-    return datetime.datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S").timestamp()
+def events_path(log_path) -> Path:
+    """The events file of the attempt whose log is ``log_path``:
+    ``logs/<run>.log`` -> ``logs/<run>.events.jsonl``."""
+    return Path(log_path).with_suffix(".events.jsonl")
+
+
+def read_events(log_path, tail=None) -> list[dict]:
+    """The events nightshift wrote for the attempt whose log is ``log_path``
+    (only those in the last ``tail`` bytes, when given). Lines that are not
+    whole JSON objects (one being written) are skipped."""
+    if not log_path:
+        return []
+    try:
+        with open(events_path(log_path), "rb") as f:
+            if tail:
+                f.seek(0, os.SEEK_END)
+                f.seek(max(0, f.tell() - tail))
+            data = f.read().decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    found = []
+    for line in data.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and "event" in event:
+            found.append(event)
+    return found
 
 
 def read_wait(log_path) -> dict | None:
-    """Is nightshift waiting out a limit? From the last line of an attempt's log,
-    which is the wait line while it sleeps (``[limits]`` lines after it do not
-    count): ``{until, reason, line}`` or None.
-    ``reason`` is ``weekly``, ``5-hour``, ``window-limit``, ``reserve`` or
-    ``usage-endpoint``."""
+    """Is nightshift waiting out a limit? Yes when the last event of the
+    attempt whose log is ``log_path`` is a ``wait``: ``{until, reason, line}``
+    or None. ``reason`` is one of ``WAIT_REASONS``."""
+    found = read_events(log_path, tail=_TAIL_BYTES)
+    if not found or found[-1]["event"] != "wait":
+        return None
+    last = found[-1]
     try:
-        with open(log_path, "rb") as f:
-            f.seek(0, os.SEEK_END)
-            f.seek(max(0, f.tell() - _TAIL_BYTES))
-            tail = f.read().decode("utf-8", errors="replace")
-    except (OSError, TypeError):
+        until = float(last["until"])
+    except (KeyError, TypeError, ValueError):
         return None
-    lines = [line for line in tail.splitlines() if line.strip()]
-    while lines and _ASIDE.match(lines[-1]):
-        lines.pop()
-    if not lines:
-        return None
-    line = lines[-1]
-    for pattern, reason in _WAIT_AT:
-        match = pattern.search(line)
-        if match:
-            return {"until": _epoch(match.group(1)), "reason": reason, "line": line}
-    stamp = _LINE_STAMP.match(line)
-    for pattern, reason in _WAIT_FOR:
-        match = pattern.search(line)
-        if match and stamp:
-            until = _epoch(stamp.group(1)) + int(match.group(1)) * 60
-            return {"until": until, "reason": reason, "line": line}
-    return None
+    reason = last.get("reason")
+    return {"until": until, "reason": reason if reason in WAIT_REASONS else "5-hour",
+            "line": str(last.get("message") or "")}
+
+
+def resume_failed(log_path) -> bool:
+    """Did nightshift say it could not resume the given session (and started
+    the task afresh)?"""
+    return any(e["event"] == "resume-failed" for e in read_events(log_path))
 
 
 class RunsCache:

@@ -10,3 +10,11 @@ dist/
 
 # Local AI-assistant files: prompts and reports
 .ai/
+.coverage
+coverage.xml
+htmlcov/
+
+# claude-nightshift runtime files
+.nightshift-status.md
+claude_nightshift.log
+nightshift_*.log

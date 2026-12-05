@@ -6,7 +6,7 @@ import enum
 import math
 import time
 
-from claude_nightshift import control
+from claude_nightshift import control, events
 from claude_nightshift.budget import DEFAULT_MIN_WINDOW_LEFT, FIVE_HOURS, MIN_WINDOW_SECONDS
 from claude_nightshift.logsetup import get_logger
 from claude_nightshift.session import classify, run_session
@@ -80,6 +80,21 @@ def _stopped_outcome():
     if control.stop_kind() == "task_budget":
         return Outcome.TASK_BUDGET
     return Outcome.INTERRUPTED
+
+
+def _wait(reason, seconds, message, sleep=None):
+    """Log ``message``, write a ``wait`` event and sleep ``seconds``.
+
+    ``sleep`` does the sleeping (default: an interruptible sleep); what it
+    returns is returned. A ``wait-end`` event follows when it is over.
+    """
+    logger.warning(message)
+    events.emit("wait", reason=reason, until=round(time.time() + seconds),
+                message=message)
+    try:
+        return (sleep or control.interruptible_sleep)(seconds)
+    finally:
+        events.emit("wait-end")
 
 
 def _window_limit_wait(budget, seconds):
@@ -406,13 +421,11 @@ def run(
             if wait is not None:
                 rate_limit_waited += wait
                 rate_limit_waits += 1
-                logger.warning(
-                    f"Weekly usage could not be read: the usage endpoint {why}. "
-                    f"Asking again in ~{wait / 60:.0f} minutes "
-                    f"(wait {rate_limit_waits}, gives up after "
-                    f"{RATE_LIMIT_PATIENCE / 60:.0f} minutes)."
-                )
-                if control.interruptible_sleep(wait):
+                if _wait("usage-endpoint", wait,
+                         f"Weekly usage could not be read: the usage endpoint {why}. "
+                         f"Asking again in ~{wait / 60:.0f} minutes "
+                         f"(wait {rate_limit_waits}, gives up after "
+                         f"{RATE_LIMIT_PATIENCE / 60:.0f} minutes)."):
                     logger.info(f"Stopped during wait: {control.stop_reason()}")
                     return _stopped_outcome()
                 cached_usage = None
@@ -425,11 +438,9 @@ def run(
         if not allowed and budget.stop_kind == "wait_reserve":
             # The part of the week kept for the user shrinks as time goes by.
             wait_seconds = budget.wait_seconds or FALLBACK_WAIT_SECONDS
-            logger.warning(
-                f"Not starting another session yet: {reason}. Looking again at "
-                f"{fmt_epoch(time.time() + wait_seconds)}."
-            )
-            if control.interruptible_sleep(wait_seconds):
+            if _wait("reserve", wait_seconds,
+                     f"Not starting another session yet: {reason}. Looking again "
+                     f"at {fmt_epoch(time.time() + wait_seconds)}."):
                 logger.info(f"Stopped during wait: {control.stop_reason()}")
                 return _stopped_outcome()
             cached_usage = None
@@ -442,11 +453,9 @@ def run(
                 # The reset time has passed but the reading does not show the
                 # new week yet; look again a little later.
                 wait_seconds = FALLBACK_WAIT_SECONDS
-            logger.warning(
-                f"Not starting another session yet: {reason} "
-                f"(~{wait_seconds / 3600:.1f} hours)."
-            )
-            if control.interruptible_sleep(wait_seconds):
+            if _wait("weekly", wait_seconds,
+                     f"Not starting another session yet: {reason} "
+                     f"(~{wait_seconds / 3600:.1f} hours)."):
                 logger.info(f"Stopped during wait: {control.stop_reason()}")
                 return _stopped_outcome()
             cached_usage = None  # stale after the wait; force a fresh reading
@@ -478,12 +487,12 @@ def run(
         elif not ready:
             deferrals += 1
             wait_seconds = max(0.0, reset_at - time.time()) + RESET_GRACE_SECONDS
-            logger.warning(
+            woke = _wait(
+                "window-limit" if budget.window_limited else "5-hour", wait_seconds,
                 f"{why}. Waiting for it to reset at {fmt_epoch(reset_at)} "
                 f"(~{wait_seconds / 60:.1f} minutes) rather than spending a "
-                f"window on it."
-            )
-            woke = _window_limit_wait(budget, wait_seconds)
+                f"window on it.",
+                sleep=lambda seconds: _window_limit_wait(budget, seconds))
             if woke == "stop":
                 logger.info(f"Stopped during wait: {control.stop_reason()}")
                 return _stopped_outcome()
@@ -511,6 +520,7 @@ def run(
 
         logger.info(f"Running: {' '.join(cmd)}")
 
+        events.emit("session")
         ledger = budget.ledger
         if ledger:
             ledger.session(True)
@@ -527,6 +537,7 @@ def run(
                 # longer exists. Start the task afresh instead.
                 session_id = None
                 first_run = True
+                events.emit("resume-failed", session=resume_session)
                 if not command:
                     logger.error(f"Could not resume session {resume_session} "
                                  f"(exit code {session.returncode}), and there "
@@ -563,11 +574,10 @@ def run(
             else:
                 target = time.time() + FALLBACK_WAIT_SECONDS
                 wait_seconds = FALLBACK_WAIT_SECONDS
-            logger.warning(
-                f"5-hour window limit reached. Resuming at {fmt_epoch(target)} "
-                f"(~{wait_seconds / 60:.1f} minutes)."
-            )
-            if _window_limit_wait(budget, wait_seconds) == "stop":
+            if _wait("window-limit", wait_seconds,
+                     f"5-hour window limit reached. Resuming at {fmt_epoch(target)} "
+                     f"(~{wait_seconds / 60:.1f} minutes).",
+                     sleep=lambda seconds: _window_limit_wait(budget, seconds)) == "stop":
                 logger.info(f"Stopped during wait: {control.stop_reason()}")
                 return _stopped_outcome()
             cached_usage = None
@@ -593,17 +603,14 @@ def run(
                 return Outcome.WEEK_ENDED
             if target:
                 wait_seconds = max(0, target - time.time()) + RESET_GRACE_SECONDS
-                logger.warning(
-                    f"5-hour limit reached. Resuming at {fmt_epoch(target)} "
-                    f"(~{wait_seconds / 60:.1f} minutes)."
-                )
+                message = (f"5-hour limit reached. Resuming at {fmt_epoch(target)} "
+                           f"(~{wait_seconds / 60:.1f} minutes).")
             else:
                 wait_seconds = FALLBACK_WAIT_SECONDS
-                logger.error(
-                    "Could not determine reset time. Waiting 10 minutes as fallback."
-                )
+                message = ("Could not determine reset time. "
+                           "Waiting 10 minutes as fallback.")
 
-            if control.interruptible_sleep(wait_seconds):
+            if _wait("5-hour", wait_seconds, message):
                 logger.info(f"Stopped during wait: {control.stop_reason()}")
                 return _stopped_outcome()
 

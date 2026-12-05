@@ -20,11 +20,12 @@ from claude_backlog import db, gitops, paths, report, settings, tasks
 from claude_backlog.prompt import build_prompt
 from claude_backlog.system import Inhibitor, notify
 from claude_backlog.usage import (
-    SESSION_OPTIONS,
-    knows_options,
+    events_path,
     nightshift_command,
+    protocol_problem,
     read_runs,
     read_wait,
+    resume_failed,
 )
 
 __all__ = ["Runner", "Attempt", "recover", "map_exit", "limits_of", "write_limits",
@@ -48,9 +49,6 @@ UNFINISHED = {"limit", "deferred", "usage-unknown", "week-ended", "budget",
               "interrupted", "paused"}
 # Where nightshift writes the id of the task's last Claude session.
 SESSION_FILE = "session-id"
-# nightshift's log line when it could not resume the given session and
-# started the task afresh.
-RESUME_FAILED = "Could not resume session "
 
 # How long a task whose weekly budget is spent rests when nightshift gave no
 # time to try again.
@@ -147,8 +145,6 @@ def session_plan(conn, task, prompt, conf) -> tuple[str | None, str]:
         return None, "continuing sessions is off for this task"
     if own is None and not conf["resume_session"]:
         return None, "continuing sessions is off in Settings"
-    if not knows_options(SESSION_OPTIONS):
-        return None, "this claude-nightshift cannot continue sessions"
     last = conn.execute("SELECT result, exit_code FROM runs WHERE task_id = ? "
                         "ORDER BY started_at DESC, id DESC LIMIT 1",
                         (task["id"],)).fetchone()
@@ -267,7 +263,13 @@ class Runner:
         self.on_change()
 
     def start(self, trigger="run-now", until=None) -> bool:
-        """Start working through the queue. False if it is already running."""
+        """Start working through the queue. False if it is already running, or
+        if the installed nightshift does not belong with this board (the board
+        says why)."""
+        problem = protocol_problem()
+        if problem:
+            logger.warning("not starting the queue: %s", problem)
+            return False
         with self._lock:
             if self.state != "idle":
                 if trigger == "run-now" and self.trigger == "away":
@@ -636,7 +638,9 @@ class Runner:
         cmd = [*nightshift_command(), "-f", str(prompt_file),
                "-t", f"{conf['threshold']:g}",
                "--status-file", str(tdir / "nightshift-status.md"),
-               "--log-file", str(log_path), "--run-id", run_key]
+               "--log-file", str(log_path),
+               "--events-file", str(events_path(log_path)),
+               "--session-file", str(session_file), "--run-id", run_key]
         windows = task["max_windows"] or conf["max_windows"]
         if windows:
             cmd += ["-w", str(windows)]
@@ -647,8 +651,6 @@ class Runner:
         if effort:
             cmd += ["-e", effort]
         cmd += budget_args(conf, task, write_limits(conf, task))
-        if knows_options(SESSION_OPTIONS):
-            cmd += ["--session-file", str(session_file)]
         if resume:
             cmd += ["--resume-session", resume]
 
@@ -673,7 +675,7 @@ class Runner:
                 conn.execute("UPDATE runs SET log_path = ? WHERE id = ?",
                              (str(log_path), run_id))
 
-        if resume and _resume_failed(log_path):
+        if resume and resume_failed(tdir / "logs" / f"{run_id}.log"):
             with db.transaction(conn):
                 conn.execute("UPDATE runs SET session = 'fresh', session_note = ? "
                              "WHERE id = ?",
@@ -838,15 +840,6 @@ class Runner:
     def _kill(self, proc) -> None:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(proc.pid, signal.SIGKILL)
-
-
-def _resume_failed(log_path) -> bool:
-    """Did nightshift log that it could not resume the given session?"""
-    try:
-        with open(log_path, encoding="utf-8", errors="replace") as f:
-            return any(RESUME_FAILED in line for line in f)
-    except OSError:
-        return False
 
 
 def limits_of(conf, task) -> dict:

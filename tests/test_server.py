@@ -617,9 +617,11 @@ def test_a_running_task_says_until_when_nightshift_waits(client, plain_dir, back
     t = tasks.create(conn, "x", plain_dir)
     tasks.set_status(conn, t["id"], "running")
     path = backlog_home / "1.log"
-    path.write_text("2026-11-25 07:00:30,356 - WARNING - Not starting another session "
-                    "yet: past the threshold 30.0%; waiting for the weekly reset at "
-                    "2026-12-01 08:00:00 (~145.0 hours).\n", encoding="utf-8")
+    (backlog_home / "1.events.jsonl").write_text(
+        json.dumps({"time": 1, "event": "session"}) + "\n"
+        + json.dumps({"time": 2, "event": "wait", "reason": "weekly",
+                      "until": 1764576000, "message": "waiting for the weekly reset"})
+        + "\n", encoding="utf-8")
     conn.execute("INSERT INTO runs (task_id, started_at, log_path) VALUES (?, 1, ?)",
                  (t["id"], str(path)))
     data = client.get(f"/api/tasks/{t['id']}/log").json()

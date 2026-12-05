@@ -27,8 +27,8 @@ share of your weekly limit that you choose.
   git worktree on a branch `backlog/<task>`. Your working copy is never
   touched; you review the result as a diff and merge what you want.
 - **Waits out the 5-hour limits** through
-  [claude-nightshift](https://github.com/SciScend/claude-nightshift), which
-  resumes the task when the window resets.
+  [claude-nightshift](nightshift/), which resumes the task when the
+  window resets.
 - **Keeps the computer awake** while the queue runs (`systemd-inhibit`).
 - **From your phone too**, through your own Tailscale network: see what is
   running and change what Claude does next.
@@ -58,7 +58,10 @@ claude-backlog install
 `install` sets up a systemd user service that runs the board at
 <http://127.0.0.1:8765/>, installs the `/backlog` skill for Claude Code into
 `~/.claude/skills/backlog/`, and adds a "Claude Backlog" launcher to your
-desktop menu. claude-nightshift is installed with it.
+desktop menu. claude-nightshift, which lives in this repository
+(`nightshift/`), is installed with it. To get its own `claude-nightshift`
+command as well, add `--with-executables-from claude-nightshift` to the
+`uv tool install` line.
 
 The service keeps running when you log out only if lingering is on
 (`loginctl enable-linger`); `install` tells you if it is off.
@@ -70,7 +73,8 @@ uv tool install --force --reinstall git+https://github.com/SciScend/claude-backl
 claude-backlog install
 ```
 
-The first line fetches the latest claude-backlog and claude-nightshift. The
+The first line fetches the latest claude-backlog, with the
+claude-nightshift of the same commit. The
 second rewrites the service file and restarts the service, so the board runs
 the new code; the database is migrated on start. To restart the service
 without updating:
@@ -397,6 +401,13 @@ budget, and says through its exit code why it stopped. claude-backlog owns
 everything around it: the queue, the board, starting and stopping, worktrees
 and reports. It never decides anything from usage figures itself.
 
+Both live in this repository: claude-backlog at the root, claude-nightshift
+in [nightshift/](nightshift/) (a uv workspace). nightshift is still a
+package of its own and works without the board. The board runs it as a
+separate process and talks to it only through its options, exit codes,
+files and an events file, never by reading its log; `claude-nightshift
+--capabilities` tells the board whether the two belong together.
+
 The design is in [docs/design.md](docs/design.md).
 A detailed user guide in Bulgarian is in [docs/guide.bg.md](docs/guide.bg.md), and a
 tutorial in Bulgarian on sharing the week with the tasks (budgets, your
@@ -408,18 +419,16 @@ share, the limits) in [docs/tutorial.bg.md](docs/tutorial.bg.md).
 git clone https://github.com/SciScend/claude-backlog
 cd claude-backlog
 uv sync --extra dev
-uv run pytest
-uv run ruff check src tests
+uv run pytest                               # the tests of both packages
+uv run ruff check src tests nightshift
 uv run claude-backlog serve --port 18765    # try it without installing
 ```
 
-To run the service from your checkout, install it editable, with
-claude-nightshift from its own checkout next to it:
+To run the service from your checkout, install it editable; the
+claude-nightshift of the checkout comes with it, editable too:
 
 ```bash
 uv tool install --force -e .
-uv pip install --python ~/.local/share/uv/tools/claude-backlog/bin/python \
-    -e ../claude-nightshift
 claude-backlog install
 ```
 
@@ -430,7 +439,7 @@ systemctl --user restart claude-backlog
 ```
 
 The update command in "Update and restart" installs from GitHub and replaces
-the editable copies; run the lines above again after it.
+the editable install; run the lines above again after it.
 
 The tests need neither Claude nor a desktop: a fake nightshift script plays
 each exit code. See [CONTRIBUTING.md](CONTRIBUTING.md).

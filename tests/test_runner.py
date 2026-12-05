@@ -214,10 +214,6 @@ def _wait_until_running(r, task_id, timeout=10):
     raise AssertionError("the task did not start")
 
 
-WAIT_LINE = ("Weekly usage could not be read: the usage endpoint is rate limited "
-             "(HTTP 429). Asking again in ~47 minutes (wait 2, gives up after 60 minutes).")
-
-
 def test_back_stops_a_task_that_only_waits(conn, plain_dir, plan, calls, make_runner,
                                            monkeypatch):
     # 2026-12-02: back at 15:34 with "finish the current task", and the task
@@ -225,7 +221,7 @@ def test_back_stops_a_task_that_only_waits(conn, plain_dir, plan, calls, make_ru
     monkeypatch.setattr(runner, "WAIT_CHECK_SECONDS", 0)
     task = tasks.create(conn, "waits", plain_dir)
     plan({"sleep": True, "sleep_seconds": 20, "exit": 0, "summary": True,
-          "wait_line": WAIT_LINE})
+          "wait": {"reason": "usage-endpoint", "minutes": 47}})
     r = make_runner()
     assert r.start("away")
     _wait_until_running(r, task["id"])
@@ -793,19 +789,17 @@ def test_a_task_set_to_yes_continues_with_the_setting_off(conn, plain_dir, plan,
     assert session_rows(conn, task["id"])[1] == ("continued", "own-1")
 
 
-@pytest.mark.parametrize("lacks", ["--resume-session", "--session-file"])
-def test_an_older_nightshift_starts_fresh(conn, plain_dir, plan, calls, make_runner,
-                                          monkeypatch, lacks):
-    monkeypatch.setenv("FAKE_NS_LACKS", lacks)
+@pytest.mark.parametrize("protocol", ["none", "0", "2"])
+def test_a_nightshift_of_another_protocol_runs_nothing(conn, plain_dir, plan, calls,
+                                                       make_runner, monkeypatch,
+                                                       protocol):
+    monkeypatch.setenv("FAKE_NS_PROTOCOL", protocol)
     task = tasks.create(conn, "x", plain_dir)
-    plan({"exit": 4}, {"exit": 0, "summary": True})
-    run_queue(make_runner())
-    for call in calls():
-        assert "--resume-session" not in call["args"]
-        assert "--session-file" not in call["args"]
-    assert tasks.get(conn, task["id"])["status"] == "done"
-    assert session_rows(conn, task["id"])[1] == (
-        "fresh", "this claude-nightshift cannot continue sessions")
+    r = make_runner()
+    assert not r.start("run-now")
+    assert r.state == "idle"
+    assert calls() == []
+    assert tasks.get(conn, task["id"])["status"] == "queued"
 
 
 def test_a_missing_session_file_starts_fresh(conn, plain_dir, plan, calls, make_runner):

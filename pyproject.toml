@@ -26,7 +26,7 @@ classifiers = [
     "Topic :: Utilities",
 ]
 dependencies = [
-    "claude-nightshift",
+    "claude-nightshift>=1.1",
     "markdown-it-py>=3.0",
     "qrcode>=7.4",
     "starlette>=0.37",
@@ -48,10 +48,14 @@ Issues = "https://github.com/SciScend/claude-backlog/issues"
 [project.scripts]
 claude-backlog = "claude_backlog.cli:run_cli"
 
-# claude-nightshift is not on PyPI yet. To develop both together, point this
-# at a sibling checkout: { path = "../claude-nightshift", editable = true }
+# claude-nightshift lives in this repository (nightshift/), as a member of
+# this uv workspace: installing backlog installs the nightshift of the same
+# commit, editable when backlog is.
+[tool.uv.workspace]
+members = ["nightshift"]
+
 [tool.uv.sources]
-claude-nightshift = { git = "https://github.com/SciScend/claude-nightshift", branch = "main" }
+claude-nightshift = { workspace = true }
 
 [tool.hatch.version]
 path = "src/claude_backlog/__init__.py"
@@ -64,8 +68,12 @@ include = ["/src", "/tests", "/docs", "/README.md", "/LICENSE"]
 
 [tool.pytest.ini_options]
 minversion = "7.0"
-testpaths = ["tests"]
-addopts = "-ra --strict-markers --strict-config"
+# Both packages' tests, from the root. importlib mode: both have a
+# tests/conftest.py and test files of the same name.
+testpaths = ["tests", "nightshift/tests"]
+# backlog's tests import helpers from their conftest and from each other.
+pythonpath = ["tests"]
+addopts = "-ra --strict-markers --strict-config --import-mode=importlib"
 filterwarnings = ["error"]
 
 [tool.ruff]
