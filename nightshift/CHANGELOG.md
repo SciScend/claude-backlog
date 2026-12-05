@@ -5,6 +5,8 @@
 - claude-nightshift now lives in the claude-backlog repository, under
   `nightshift/`, and is released from there. Install it with
   `uv tool install "git+https://github.com/SciScend/claude-backlog#subdirectory=nightshift"`.
+  The SciScend/claude-nightshift repository is archived (read-only); its
+  history stays there.
 - `--events-file FILE` appends what the run does as JSON lines: `wait` (with
   `reason`, `until` and `message`), `wait-end`, `session` and
   `resume-failed`, so a wrapper no longer reads the log, whose wording may

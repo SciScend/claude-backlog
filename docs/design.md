@@ -134,7 +134,8 @@ since the first release needed a change in nightshift too; in one
 repository such a feature is one commit, tested by one CI run, and a
 checkout always has a backlog and a nightshift that belong together.
 Installing backlog installs the nightshift next to it (an editable
-install of the checkout makes both editable).
+install of the checkout makes both editable). The old
+SciScend/claude-nightshift repository is archived and points here.
 
 **The contract** between them, all of it in nightshift's options and
 files, never in its log text:
@@ -1375,8 +1376,9 @@ Decided in review (2026-10-18):
    backlog pauses 30 minutes, 3 times, before the queue stops.)
 3. **Windows per attempt**: default 2, so one big task cannot take the
    whole run while others wait; it can be raised per task.
-4. **GitHub owner**: the SciScend organization, next to claude-nightshift.
-   The git identity for this folder follows from that.
+4. **GitHub owner**: the SciScend organization, where claude-nightshift
+   was published first. The git identity for this folder follows from
+   that.
 5. **Name**: `claude-backlog`. It says plainly what the tool is. The
    README says it is unofficial and not affiliated with Anthropic.
 6. **Tasks on the same project**: independent branches by default, "start
@@ -1451,3 +1453,6 @@ Decided in review (2026-10-18):
     boundary keeps both sides simple. Moving the budget logic (reserve,
     shared ledger, task keys) into backlog was not done either: it is
     usage logic, and keeping it in one place was the point of the split.
+    The old SciScend/claude-nightshift repository is archived (read-only)
+    with a README that points here; its CI badge and workflow were
+    removed first, so it does not show a run that never started.
