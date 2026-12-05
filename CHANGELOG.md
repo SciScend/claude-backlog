@@ -8,7 +8,8 @@ First version.
   attempt's Claude session (claude-nightshift `--resume-session` and
   `--session-file`), so agents it started can be continued. A first
   attempt, an attempt after done or attention, after a prompt edit or after
-  "Start fresh" in the task's panel starts a new session. Setting
+  "Start fresh" in the task's panel starts a new session; after "not
+  finished after N attempt(s)", Run again continues the session. Setting
   `resume_session` (Settings, Queue, on by default); the Attempts table
   shows whether an attempt continued a session or started fresh. A task can
   override the setting with its own "Continue the previous session"

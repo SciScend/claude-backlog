@@ -966,7 +966,10 @@ An attempt continues the previous session only when all of these hold:
 - the previous attempt of the task ended unfinished: weekly limit (`3`),
   windows used up (`4`), usage unreadable (`5`), week ended (`6`), budget
   spent (`7`), stopped (`130`), paused, or the service stopped while it
-  ran;
+  ran; or it was the task's last allowed attempt and used up its windows
+  (`4`, "not finished after N attempt(s)"), so **Run again** goes on with
+  the same session. Other reasons for Needs attention (no `SUMMARY.md`,
+  nightshift failed) start fresh;
 - the prompt it builds (`prompt.md`) is the same as the previous
   attempt's: an edit of the task's prompt starts fresh, as Claude would
   otherwise go on with the old instructions;
@@ -974,7 +977,7 @@ An attempt continues the previous session only when all of these hold:
   (shown when a session is kept and the task is not running) deletes
   it, so the next attempt starts a new session.
 
-Otherwise (the first attempt, after done or attention, ...) the attempt
+Otherwise (the first attempt, after done, after other attention, ...) the attempt
 starts fresh, and `session-id` is deleted first, so an attempt that ends
 before its first session cannot hand an older session on. Each attempt
 records in `runs.session` and `runs.session_note` whether it continued a

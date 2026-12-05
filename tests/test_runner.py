@@ -742,6 +742,19 @@ def test_a_finished_attempt_is_not_continued(conn, plain_dir, plan, calls, make_
         "fresh", f"the previous attempt's result was {status}")
 
 
+def test_run_again_after_the_last_attempt_continues(conn, plain_dir, plan, calls,
+                                                  make_runner):
+    settings.update(conn, {"max_attempts": 1})
+    task = tasks.create(conn, "x", plain_dir)
+    plan({"exit": 4, "session_id": "long-1"}, {"exit": 0, "summary": True})
+    run_queue(make_runner())
+    assert tasks.get(conn, task["id"])["status"] == "attention"
+    tasks.move(conn, task["id"], "queued")  # Run again
+    run_queue(make_runner())
+    assert [resumed(c) for c in calls()] == [None, "long-1"]
+    assert session_rows(conn, task["id"])[1] == ("continued", "long-1")
+
+
 def test_an_edited_prompt_starts_fresh(conn, plain_dir, plan, calls, make_runner):
     task = tasks.create(conn, "x", plain_dir)
     plan({"exit": 3}, {"exit": 0, "summary": True})  # the weekly limit stops the queue

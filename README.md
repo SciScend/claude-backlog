@@ -228,8 +228,9 @@ The next attempt of a task that did not finish (its windows or budget used
 up, the weekly limit, Stop now, Pause) continues the Claude session the
 previous attempt left, so agents that session started can be continued
 instead of starting over. An attempt starts a new session instead when it
-is the task's first, when the previous one ended done or needing attention,
-when you changed the task's prompt since, or after **Start fresh** in the
+is the task's first, when the previous one ended done or needing attention
+(except "not finished after N attempt(s)": **Run again** then continues the
+session), when you changed the task's prompt since, or after **Start fresh** in the
 task's panel. The Attempts table in the panel shows which it was. Turn it
 off for all tasks with "Continue the previous session" in Settings, Queue
 (setting `resume_session`, on by default). A task can override it with its

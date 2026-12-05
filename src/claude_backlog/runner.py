@@ -149,12 +149,15 @@ def session_plan(conn, task, prompt, conf) -> tuple[str | None, str]:
         return None, "continuing sessions is off in Settings"
     if not knows_options(SESSION_OPTIONS):
         return None, "this claude-nightshift cannot continue sessions"
-    last = conn.execute("SELECT result FROM runs WHERE task_id = ? "
+    last = conn.execute("SELECT result, exit_code FROM runs WHERE task_id = ? "
                         "ORDER BY started_at DESC, id DESC LIMIT 1",
                         (task["id"],)).fetchone()
     if last is None:
         return None, "first attempt"
-    if last["result"] not in UNFINISHED:
+    # Out of attempts (its last one used up its windows) is unfinished too:
+    # Run again goes on with the same session.
+    out_of_attempts = last["result"] == "attention" and last["exit_code"] == RUN_BUDGET
+    if last["result"] not in UNFINISHED and not out_of_attempts:
         return None, f"the previous attempt's result was {last['result'] or 'none'}"
     try:
         before = (tdir / "prompt.md").read_text(encoding="utf-8")
