@@ -666,3 +666,148 @@ def test_a_resumed_task_goes_before_those_that_had_no_turn_yet(conn, tmp_path,
     assert not r.resume(a["id"])  # the queue is running already
     r.wait(30)
     assert [task_of(call) for call in calls()] == [a["id"], b["id"], a["id"], c["id"]]
+
+
+# --- continuing the previous attempt's session (design section 6) -----------
+
+def resumed(call):
+    """The session id an attempt was told to continue, or None."""
+    args = call["args"]
+    return args[args.index("--resume-session") + 1] if "--resume-session" in args else None
+
+
+def session_rows(conn, task_id):
+    return [(r["session"], r["session_note"]) for r in conn.execute(
+        "SELECT session, session_note FROM runs WHERE task_id = ? ORDER BY id",
+        (task_id,))]
+
+
+@pytest.mark.parametrize("first", [
+    {"exit": 4},  # windows per attempt used up (-w)
+    {"exit": 7},  # weekly budget spent
+    {"exit": 3},  # weekly limit
+    {"exit": 130},  # stopped
+])
+def test_the_next_attempt_continues_an_unfinished_session(conn, plain_dir, plan, calls,
+                                                          make_runner, first):
+    task = tasks.create(conn, "x", plain_dir)
+    plan({**first, "session_id": "abc-1"}, {"exit": 0, "summary": True})
+    run_queue(make_runner(), until=time.time() + 60)
+    if len(calls()) == 1:  # the queue stopped, or the task rests
+        tasks.set_status(conn, task["id"], "queued", rest_until=None)
+        run_queue(make_runner())
+    one, two = calls()
+    tdir = paths.task_dir(task["id"])
+    assert one["args"][one["args"].index("--session-file") + 1] == str(tdir / "session-id")
+    assert resumed(one) is None
+    assert resumed(two) == "abc-1"
+    # The prompt is still passed: for compressed resumes and the fallback.
+    assert two["args"][two["args"].index("-f") + 1] == str(tdir / "prompt.md")
+    assert session_rows(conn, task["id"]) == [("fresh", "first attempt"),
+                                              ("continued", "abc-1")]
+
+
+def test_a_paused_task_continues_its_session(conn, plain_dir, plan, calls, make_runner):
+    task = tasks.create(conn, "x", plain_dir)
+    plan({"sleep": True, "sleep_seconds": 10, "session_id": "paused-1"},
+         {"exit": 0, "summary": True})
+    r = make_runner()
+    assert r.start("run-now")
+    wait_for_proc(r, task["id"])
+    assert r.pause(task["id"])
+    r.wait(30)
+    assert tasks.get(conn, task["id"])["status"] == "hold"
+    tasks.move(conn, task["id"], "queued", None, 0)
+    r.resume(task["id"])
+    r.wait(30)
+    assert [resumed(c) for c in calls()] == [None, "paused-1"]
+    assert tasks.get(conn, task["id"])["status"] == "done"
+
+
+@pytest.mark.parametrize("first, status", [
+    ({"exit": 0, "summary": True}, "done"),
+    ({"exit": 0}, "attention"),
+    ({"exit": 1}, "attention"),
+])
+def test_a_finished_attempt_is_not_continued(conn, plain_dir, plan, calls, make_runner,
+                                             first, status):
+    task = tasks.create(conn, "x", plain_dir)
+    plan(first, {"exit": 0, "summary": True})
+    run_queue(make_runner())
+    assert tasks.get(conn, task["id"])["status"] == status
+    tasks.move(conn, task["id"], "queued")  # Run again
+    run_queue(make_runner())
+    assert [resumed(c) for c in calls()] == [None, None]
+    assert session_rows(conn, task["id"])[1] == (
+        "fresh", f"the previous attempt's result was {status}")
+
+
+def test_an_edited_prompt_starts_fresh(conn, plain_dir, plan, calls, make_runner):
+    task = tasks.create(conn, "x", plain_dir)
+    plan({"exit": 3}, {"exit": 0, "summary": True})  # the weekly limit stops the queue
+    run_queue(make_runner())
+    tasks.update(conn, task["id"], {"prompt": "x, and y too"})
+    run_queue(make_runner())
+    assert [resumed(c) for c in calls()] == [None, None]
+    assert session_rows(conn, task["id"])[1] == ("fresh", "the prompt changed")
+
+
+def test_the_setting_off_starts_fresh(conn, plain_dir, plan, calls, make_runner):
+    settings.update(conn, {"resume_session": False})
+    task = tasks.create(conn, "x", plain_dir)
+    plan({"exit": 4}, {"exit": 0, "summary": True})
+    run_queue(make_runner())
+    assert [resumed(c) for c in calls()] == [None, None]
+    assert session_rows(conn, task["id"])[1][0] == "fresh"
+
+
+@pytest.mark.parametrize("lacks", ["--resume-session", "--session-file"])
+def test_an_older_nightshift_starts_fresh(conn, plain_dir, plan, calls, make_runner,
+                                          monkeypatch, lacks):
+    monkeypatch.setenv("FAKE_NS_LACKS", lacks)
+    task = tasks.create(conn, "x", plain_dir)
+    plan({"exit": 4}, {"exit": 0, "summary": True})
+    run_queue(make_runner())
+    for call in calls():
+        assert "--resume-session" not in call["args"]
+        assert "--session-file" not in call["args"]
+    assert tasks.get(conn, task["id"])["status"] == "done"
+    assert session_rows(conn, task["id"])[1] == (
+        "fresh", "this claude-nightshift cannot continue sessions")
+
+
+def test_a_missing_session_file_starts_fresh(conn, plain_dir, plan, calls, make_runner):
+    task = tasks.create(conn, "x", plain_dir)
+    plan({"exit": 3}, {"exit": 0, "summary": True})  # the weekly limit stops the queue
+    run_queue(make_runner())
+    (paths.task_dir(task["id"]) / "session-id").unlink()  # Start fresh
+    run_queue(make_runner())
+    assert [resumed(c) for c in calls()] == [None, None]
+    assert session_rows(conn, task["id"])[1] == ("fresh", "no session kept")
+
+
+def test_a_fresh_start_forgets_the_old_session(conn, plain_dir, plan, calls,
+                                               make_runner):
+    """A fresh attempt that ends before its first session does not hand the
+    session of an earlier attempt on."""
+    task = tasks.create(conn, "x", plain_dir)
+    plan({"exit": 0, "summary": True, "session_id": "old"},
+         {"exit": 5, "session_id": None}, {"exit": 0, "summary": True})
+    run_queue(make_runner())
+    tasks.move(conn, task["id"], "queued")
+    run_queue(make_runner(), until=time.time() + 0.5)  # usage unreadable
+    tasks.set_status(conn, task["id"], "queued")
+    run_queue(make_runner())
+    assert [resumed(c) for c in calls()] == [None, None, None]
+    assert session_rows(conn, task["id"])[2] == ("fresh", "no session kept")
+
+
+def test_a_session_nightshift_could_not_resume_is_recorded(conn, plain_dir, plan, calls,
+                                                           make_runner):
+    task = tasks.create(conn, "x", plain_dir)
+    plan({"exit": 4, "session_id": "gone"},
+         {"exit": 0, "summary": True, "resume_fails": True})
+    run_queue(make_runner())
+    assert [resumed(c) for c in calls()] == [None, "gone"]
+    assert session_rows(conn, task["id"])[1] == (
+        "fresh", "the session gone could not be continued")

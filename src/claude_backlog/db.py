@@ -16,7 +16,7 @@ from claude_backlog import paths
 
 __all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 MIGRATIONS = {
     1: """
@@ -118,6 +118,13 @@ MIGRATIONS = {
     # The 5-hour window limit (design section 4, "Budgets").
     10: """
     ALTER TABLE tasks ADD COLUMN window_limit REAL;
+    """,
+    # Whether an attempt continued the previous attempt's Claude session
+    # (design section 6, "Continuing the session"): "continued" or "fresh",
+    # and the session id it continued, or why it started fresh.
+    11: """
+    ALTER TABLE runs ADD COLUMN session TEXT;
+    ALTER TABLE runs ADD COLUMN session_note TEXT;
     """,
 }
 

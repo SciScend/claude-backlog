@@ -1,7 +1,13 @@
 import datetime
 import sys
 
-from claude_backlog.usage import NEEDED_OPTIONS, missing_options, read_wait
+from claude_backlog.usage import (
+    NEEDED_OPTIONS,
+    SESSION_OPTIONS,
+    knows_options,
+    missing_options,
+    read_wait,
+)
 
 
 def epoch(stamp):
@@ -125,3 +131,14 @@ def test_a_current_nightshift_misses_nothing(tmp_path):
 
 def test_an_unreadable_help_blocks_nothing(tmp_path):
     assert missing_options(fake_help(tmp_path, "boom", code=1)) == ()
+
+
+def test_the_session_options_need_a_nightshift_that_lists_them(tmp_path):
+    text = "usage: claude-nightshift " + " ".join(f"[{o} X]" for o in SESSION_OPTIONS)
+    assert knows_options(SESSION_OPTIONS, fake_help(tmp_path, text))
+    (tmp_path / "old").mkdir()
+    assert not knows_options(SESSION_OPTIONS,
+                             fake_help(tmp_path / "old", "usage: claude-nightshift [-f F]"))
+    # When nightshift cannot tell, an option it may not know is not passed.
+    (tmp_path / "bad").mkdir()
+    assert not knows_options(SESSION_OPTIONS, fake_help(tmp_path / "bad", "boom", code=1))

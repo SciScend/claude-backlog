@@ -85,6 +85,8 @@ Everything lives in one data folder, by default
     STATE.md                    progress across attempts (written by Claude)
     SUMMARY.md                  the result and done signal (written by Claude)
     nightshift-status.md        nightshift's status file
+    session-id                  the last Claude session of the task (nightshift
+                                --session-file), continued by the next attempt
     logs/<run>.log              nightshift --log-file output, one per attempt
   worktrees/<id>/             the task's git worktree
   reports/YYYY-MM-DD-HHMMSS.md  one report per run of the queue
@@ -139,6 +141,12 @@ here):
    reserve released gradually (`--reserve`), limits read again from a
    file while the run goes on (`--limits-file`), exit `7` with a time to
    try again in the ledger, and the reserve figures in `--usage-json`.
+6. `--session-file PATH` and `--resume-session ID` (section 6,
+   "Continuing the session"): nightshift writes the id of each session it
+   runs to the file, and a run can start by continuing a given session
+   (falling back to a fresh start when that session cannot be resumed).
+   An older nightshift without them still runs tasks; each attempt then
+   starts a fresh session.
 
 ## 3. The board
 
@@ -249,9 +257,11 @@ Clicking a card opens a side panel:
   which files), with "Update with Claude" or "Combine with Claude";
 - for a task that has not started, the files it shares with other
   unmerged tasks, with "Start after it";
-- the runs: start, end, result, nightshift exit code, link to the log;
+- the runs: start, end, result, nightshift exit code, whether it continued
+  the previous session or started fresh, link to the log;
 - the full log of the running attempt, live;
-- buttons: Run next, Hold, Pause (running), Resume (paused), Retry,
+- buttons: Run next, Hold, Pause (running), Resume (paused), Start fresh
+  (section 6, "Continuing the session"), Retry,
   Merge into <base branch>, Archive,
   Delete, Open worktree folder, Copy merge command (section 6, "After a
   task").
@@ -477,6 +487,10 @@ fields as they are typed, before they are saved.
 - Defaults for model (the same list as in the new task form), effort,
   windows per attempt, attempts.
 - Parallel tasks: how many tasks run at the same time (default 1).
+- Continue the previous session (setting `resume_session`, default on):
+  an attempt of an unfinished task continues the Claude session the
+  previous attempt left (section 6, "Continuing the session"). Off: every
+  attempt starts a fresh session.
 - Writing prompts with Claude: the model (Sonnet, Haiku, Opus, or Claude
   Code's default; setting `draft_model`, default `sonnet`, the alias, not
   a pinned model) and the effort (setting `draft_effort`, default `low`;
@@ -564,7 +578,8 @@ SIGINT to its nightshift, killed after 30 seconds like Stop now. The
 task goes On hold, marked "paused by you" with the work colour on its
 edge; the attempt is not counted, and its branch and `STATE.md` keep its
 progress, as with Stop now. The run goes on with the other tasks, and
-ends as usual when nothing is left.
+ends as usual when nothing is left. The next attempt continues the paused
+session (section 6, "Continuing the session").
 
 **Resume** on the paused card (also on the desktop, or in its panel, or
 `claude-backlog resume <id>`) puts the task at the top of its priority
@@ -814,7 +829,9 @@ be changed by dragging without rewriting files.
 
 **runs**: one row per attempt: `task_id`, `started_at`, `ended_at`,
 `exit_code`, `result`, `log_path`, `trigger` (`run-now` or `away`),
-`spent` (weekly percent the attempt spent, from nightshift's ledger).
+`spent` (weekly percent the attempt spent, from nightshift's ledger),
+`session` (`continued` or `fresh`) and `session_note` (the session id it
+continued, or why it started fresh), section 6, "Continuing the session".
 
 **settings**: key/value.
 
@@ -877,8 +894,13 @@ one. The database is the only source of truth; files are not watched.
      --window-threshold <5-hour window limit> \
      --limits-file ~/.local/share/claude-backlog/tasks/<id>/limits.json \
      --status-file ~/.local/share/claude-backlog/tasks/<id>/nightshift-status.md \
-     --log-file ~/.local/share/claude-backlog/tasks/<id>/logs/<run>.log
+     --log-file ~/.local/share/claude-backlog/tasks/<id>/logs/<run>.log \
+     --session-file ~/.local/share/claude-backlog/tasks/<id>/session-id \
+     [--resume-session <id of the previous attempt's last session>]
    ```
+
+   `--session-file` and `--resume-session` only when nightshift knows
+   them (its `--help`); see "Continuing the session" below.
 
    (The whole run is already under `systemd-inhibit`, section 4.)
 
@@ -916,6 +938,45 @@ branch's history, where deleting them later would not take them out of a
 merge. The task's note says how many were left out and where. The prompt
 asks Claude (and the agents it starts) to keep such files in
 `{task-dir}/tmp` in the first place.
+
+### Continuing the session
+
+Every attempt used to start a new Claude session. Sub-agents that the
+earlier session started could then not be continued with SendMessage, so
+a long agent step was done again from scratch. Within one nightshift run
+the session is already resumed by its id; across attempts backlog does
+the same:
+
+- nightshift writes the id of each session it runs to
+  `tasks/<id>/session-id` (`--session-file`).
+- The next attempt passes `--resume-session <that id>`, so nightshift's
+  first session continues it. `-f prompt.md` is still passed: nightshift
+  uses it for compressed resumes, and to start afresh when the session
+  can no longer be resumed.
+
+An attempt continues the previous session only when all of these hold:
+
+- the setting "Continue the previous session" (`resume_session`) is on;
+- the installed nightshift knows `--resume-session` and `--session-file`;
+- the previous attempt of the task ended unfinished: weekly limit (`3`),
+  windows used up (`4`), usage unreadable (`5`), week ended (`6`), budget
+  spent (`7`), stopped (`130`), paused, or the service stopped while it
+  ran;
+- the prompt it builds (`prompt.md`) is the same as the previous
+  attempt's: an edit of the task's prompt starts fresh, as Claude would
+  otherwise go on with the old instructions;
+- `tasks/<id>/session-id` exists. **Start fresh** in the task's panel
+  (shown when a session is kept and the task is not running) deletes
+  it, so the next attempt starts a new session.
+
+Otherwise (the first attempt, after done or attention, ...) the attempt
+starts fresh, and `session-id` is deleted first, so an attempt that ends
+before its first session cannot hand an older session on. Each attempt
+records in `runs.session` and `runs.session_note` whether it continued a
+session (and which) or started fresh (and why); the Attempts table in
+the task's panel shows it. When nightshift could not resume the session
+and started afresh (its log says so), the attempt is recorded as fresh,
+"the session could not be continued".
 
 ### Tasks on the same project
 

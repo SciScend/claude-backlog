@@ -3,6 +3,8 @@
 Each call takes the next step from the JSON plan in $FAKE_NS_PLAN and records
 its arguments and working directory in $FAKE_NS_CALLS. A plan that is an
 object keeps a list of steps per task id, for tasks that run at the same time.
+``--help`` lists the options the board looks for, except those named in
+$FAKE_NS_LACKS (an older nightshift).
 """
 
 import fcntl
@@ -14,9 +16,18 @@ import sys
 import time
 from pathlib import Path
 
+HELP_OPTIONS = ("-f", "-t", "-w", "-m", "-e", "--run-id", "--task-key", "--task-budget",
+                "--use-leftover", "--reserve", "--window-threshold", "--limits-file",
+                "--status-file", "--log-file", "--resume-session", "--session-file")
+
 
 def main():
     args = sys.argv[1:]
+    if "--help" in args:
+        lacks = os.environ.get("FAKE_NS_LACKS", "").split()
+        options = [o for o in HELP_OPTIONS if o not in lacks]
+        print("usage: claude-nightshift " + " ".join(f"[{o} X]" for o in options))
+        return 0
     if "--usage-json" in args:
         print(json.dumps({"weekly_pct": 12.0, "weekly_resets": 1792400400.0,
                           "five_hour_pct": 3.0, "five_hour_resets": 1792243200.0,
@@ -46,6 +57,18 @@ def main():
     log = Path(args[args.index("--log-file") + 1])
     log.write_text("".join(f"2026-10-18 02:{i:02d}:00 - INFO - step {i} of the fake run\n"
                            for i in range(12)))
+    if "--resume-session" in args and step.get("resume_fails"):
+        # nightshift's line when the given session could not be resumed.
+        with log.open("a") as f:
+            f.write("2026-10-18 02:12:00 - WARNING - Could not resume session "
+                    f"{args[args.index('--resume-session') + 1]} (exit code 1); "
+                    "starting the task afresh instead.\n")
+    if "--session-file" in args and step.get("session_id", "auto") is not None:
+        # The id of the session this run had (written as soon as it is known).
+        number = len(calls.read_text().splitlines())
+        session = step.get("session_id", "auto")
+        Path(args[args.index("--session-file") + 1]).write_text(
+            (f"session-{number}" if session == "auto" else session) + "\n")
     if step.get("wait_line"):
         # The line nightshift logs before it sleeps on a limit.
         with log.open("a") as f:

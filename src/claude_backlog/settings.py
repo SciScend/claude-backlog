@@ -53,6 +53,10 @@ DEFAULTS = {
     "max_attempts": 3,
     # How many tasks run at the same time.
     "parallel": 1,
+    # An attempt of an unfinished task continues the Claude session the
+    # previous attempt left, so its sub-agents can be continued too (design
+    # section 6, "Continuing the session").
+    "resume_session": True,
     # Writing a task's prompt with Claude, separate from the task model (which
     # is for runs only). Empty means Claude Code's own default.
     "draft_model": "sonnet",

@@ -16,8 +16,8 @@ import sys
 import threading
 import time
 
-__all__ = ["NIGHTSHIFT_ENV", "nightshift_command", "missing_options", "read_runs",
-           "read_wait", "RunsCache", "UsageCache"]
+__all__ = ["NIGHTSHIFT_ENV", "nightshift_command", "missing_options", "SESSION_OPTIONS",
+           "knows_options", "read_runs", "read_wait", "RunsCache", "UsageCache"]
 
 NIGHTSHIFT_ENV = "CLAUDE_BACKLOG_NIGHTSHIFT"
 
@@ -35,21 +35,43 @@ NEEDED_OPTIONS = ("--task-key", "--task-budget", "--use-leftover", "--reserve",
                   "--window-threshold", "--limits-file", "--status-file", "--run-id")
 
 
+# Options the runner passes only when nightshift knows them: an attempt
+# continues the previous attempt's Claude session (design section 6,
+# "Continuing the session"). Without them each attempt starts fresh.
+SESSION_OPTIONS = ("--resume-session", "--session-file")
+
+
 @functools.cache
+def _help(command: tuple[str, ...]) -> str | None:
+    """nightshift's ``--help``, or None when it cannot be read. Cached: a new
+    nightshift comes with a restart of the service."""
+    try:
+        result = subprocess.run([*command, "--help"],
+                                capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0 or "usage:" not in result.stdout:
+        return None
+    return result.stdout
+
+
+def _lacks(text: str, options) -> tuple[str, ...]:
+    return tuple(o for o in options if not re.search(re.escape(o) + r"\b", text))
+
+
 def missing_options(command: tuple[str, ...] | None = None) -> tuple[str, ...]:
     """The options in ``NEEDED_OPTIONS`` that the nightshift the board runs
     does not know (it is older than this board), from its ``--help``. Empty
-    when nightshift cannot tell, so an unreadable help never blocks a run.
-    Cached: a new nightshift comes with a restart of the service."""
-    try:
-        result = subprocess.run([*(command or nightshift_command()), "--help"],
-                                capture_output=True, text=True, timeout=20)
-    except (OSError, subprocess.SubprocessError):
-        return ()
-    if result.returncode != 0 or "usage:" not in result.stdout:
-        return ()
-    return tuple(o for o in NEEDED_OPTIONS
-                 if not re.search(re.escape(o) + r"\b", result.stdout))
+    when nightshift cannot tell, so an unreadable help never blocks a run."""
+    text = _help(tuple(command or nightshift_command()))
+    return _lacks(text, NEEDED_OPTIONS) if text is not None else ()
+
+
+def knows_options(options, command: tuple[str, ...] | None = None) -> bool:
+    """Does the nightshift the board runs know all of ``options``? False when
+    its ``--help`` cannot be read: an option it may not know is not passed."""
+    text = _help(tuple(command or nightshift_command()))
+    return text is not None and not _lacks(text, options)
 
 
 def read_runs(timeout=20) -> dict:

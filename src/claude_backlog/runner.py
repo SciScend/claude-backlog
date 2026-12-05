@@ -19,9 +19,16 @@ from pathlib import Path
 from claude_backlog import db, gitops, paths, report, settings, tasks
 from claude_backlog.prompt import build_prompt
 from claude_backlog.system import Inhibitor, notify
-from claude_backlog.usage import nightshift_command, read_runs, read_wait
+from claude_backlog.usage import (
+    SESSION_OPTIONS,
+    knows_options,
+    nightshift_command,
+    read_runs,
+    read_wait,
+)
 
-__all__ = ["Runner", "Attempt", "recover", "map_exit", "limits_of", "write_limits"]
+__all__ = ["Runner", "Attempt", "recover", "map_exit", "limits_of", "write_limits",
+           "session_plan"]
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +42,16 @@ INTERRUPTED = 130
 PAUSED = -130
 KNOWN_EXITS = {COMPLETED, FAILED, BAD_ARGS, WEEKLY_LIMIT, RUN_BUDGET, USAGE_UNKNOWN,
                WEEK_ENDED, TASK_BUDGET, INTERRUPTED}
+# The results of an attempt that ended unfinished: the next attempt
+# continues its Claude session (design section 6, "Continuing the session").
+UNFINISHED = {"limit", "deferred", "usage-unknown", "week-ended", "budget",
+              "interrupted", "paused"}
+# Where nightshift writes the id of the task's last Claude session.
+SESSION_FILE = "session-id"
+# nightshift's log line when it could not resume the given session and
+# started the task afresh.
+RESUME_FAILED = "Could not resume session "
+
 # How long a task whose weekly budget is spent rests when nightshift gave no
 # time to try again.
 REST_FALLBACK_SECONDS = 2 * 3600
@@ -118,6 +135,37 @@ def map_exit(code, summary_exists, attempts_after, max_attempts) -> Mapping:
         return Mapping("paused", "hold", False, False, tasks.PAUSED_NOTE)
     return Mapping("attention", "attention", True, False,
                    f"nightshift ended unexpectedly (exit {code}): see the log")
+
+
+def session_plan(conn, task, prompt, conf) -> tuple[str | None, str]:
+    """Does the next attempt of ``task``, with the newly built ``prompt``,
+    continue the previous attempt's Claude session? Returns the session id
+    to continue (None: start fresh) and the id or why it starts fresh."""
+    tdir = paths.task_dir(task["id"])
+    if not conf["resume_session"]:
+        return None, "continuing sessions is off in Settings"
+    if not knows_options(SESSION_OPTIONS):
+        return None, "this claude-nightshift cannot continue sessions"
+    last = conn.execute("SELECT result FROM runs WHERE task_id = ? "
+                        "ORDER BY started_at DESC, id DESC LIMIT 1",
+                        (task["id"],)).fetchone()
+    if last is None:
+        return None, "first attempt"
+    if last["result"] not in UNFINISHED:
+        return None, f"the previous attempt's result was {last['result'] or 'none'}"
+    try:
+        before = (tdir / "prompt.md").read_text(encoding="utf-8")
+    except OSError:
+        before = None
+    if before != prompt:
+        return None, "the prompt changed"
+    try:
+        session = (tdir / SESSION_FILE).read_text(encoding="utf-8").strip()
+    except OSError:
+        session = ""
+    if not session:
+        return None, "no session kept"
+    return session, session
 
 
 def left_out_note(paths) -> str:
@@ -553,12 +601,21 @@ class Runner:
         if task["base_ref"] and task["after_task"]:
             with contextlib.suppress(tasks.TaskError):
                 after_title = tasks.get(conn, task["after_task"])["title"]
-        prompt_file.write_text(build_prompt(task, tdir, after_title), encoding="utf-8")
+        prompt = build_prompt(task, tdir, after_title)
+        resume, session_note = session_plan(conn, task, prompt, conf)
+        session_file = tdir / SESSION_FILE
+        if resume is None:
+            # A fresh start: an attempt that ends before its first session
+            # must not hand an older session on.
+            session_file.unlink(missing_ok=True)
+        prompt_file.write_text(prompt, encoding="utf-8")
 
         with db.transaction(conn):
             cur = conn.execute(
-                "INSERT INTO runs (task_id, started_at, trigger) VALUES (?, ?, ?)",
-                (task_id, started, self.trigger),
+                "INSERT INTO runs (task_id, started_at, trigger, session, session_note) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (task_id, started, self.trigger, "continued" if resume else "fresh",
+                 session_note),
             )
             run_id = cur.lastrowid
             log_path = tdir / "logs" / f"{run_id}.log"
@@ -584,6 +641,10 @@ class Runner:
         if effort:
             cmd += ["-e", effort]
         cmd += budget_args(conf, task, write_limits(conf, task))
+        if knows_options(SESSION_OPTIONS):
+            cmd += ["--session-file", str(session_file)]
+        if resume:
+            cmd += ["--resume-session", resume]
 
         env = dict(os.environ)
         if task["worktree"]:
@@ -605,6 +666,12 @@ class Runner:
             with db.transaction(conn):
                 conn.execute("UPDATE runs SET log_path = ? WHERE id = ?",
                              (str(log_path), run_id))
+
+        if resume and _resume_failed(log_path):
+            with db.transaction(conn):
+                conn.execute("UPDATE runs SET session = 'fresh', session_note = ? "
+                             "WHERE id = ?",
+                             (f"the session {resume} could not be continued", run_id))
 
         commit_count = None
         left_out = []
@@ -765,6 +832,15 @@ class Runner:
     def _kill(self, proc) -> None:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(proc.pid, signal.SIGKILL)
+
+
+def _resume_failed(log_path) -> bool:
+    """Did nightshift log that it could not resume the given session?"""
+    try:
+        with open(log_path, encoding="utf-8", errors="replace") as f:
+            return any(RESUME_FAILED in line for line in f)
+    except OSError:
+        return False
 
 
 def limits_of(conf, task) -> dict:
