@@ -672,6 +672,9 @@ video players keep it off, so watching something does not count as away.
   finish and would start one later while I am here, so it is stopped
   right away all the same. A run I started with Run now is not stopped
   when I come back.
+- When backlog stops a task (I came back, Stop now, Pause, the service
+  stopping), it adds one line at the end of the attempt's log saying why:
+  nightshift only logs "Interrupted by user." for any SIGINT.
 - If I leave again, the next "away" starts the queue again, and the
   stopped task continues from where it was.
 - When "never above" has been reached, each "away" still starts the

@@ -214,6 +214,12 @@ def _wait_until_running(r, task_id, timeout=10):
     raise AssertionError("the task did not start")
 
 
+def last_log(conn, task_id) -> str:
+    row = conn.execute("SELECT log_path FROM runs WHERE task_id = ? ORDER BY id DESC",
+                       (task_id,)).fetchone()
+    return Path(row["log_path"]).read_text()
+
+
 def test_back_stops_a_task_that_only_waits(conn, plain_dir, plan, calls, make_runner,
                                            monkeypatch):
     # 2026-12-02: back at 15:34 with "finish the current task", and the task
@@ -233,6 +239,10 @@ def test_back_stops_a_task_that_only_waits(conn, plain_dir, plan, calls, make_ru
     assert tasks.get(conn, task["id"])["status"] == "queued"
     assert tasks.get(conn, task["id"])["attempts"] == 0
     assert r.last_stop["reason"] == "you came back"
+    log = last_log(conn, task["id"])
+    assert log.splitlines()[-1].endswith(
+        "claude-backlog stopped this task because you came back and it was only "
+        "waiting (usage-endpoint); it is back in the queue.")
 
 
 def test_back_lets_a_working_task_finish(conn, plain_dir, plan, make_runner, monkeypatch):
@@ -339,6 +349,9 @@ def test_stop_now_puts_the_task_back(conn, plain_dir, plan, make_runner):
     task = tasks.get(conn, t["id"])
     assert task["status"] == "queued"
     assert task["attempts"] == 0
+    assert last_log(conn, t["id"]).splitlines()[-1].endswith(
+        "claude-backlog stopped this task because you pressed Stop now; "
+        "it is back in the queue.")
     assert r.last_stop["reason"] == "stopped by you"
 
 
@@ -636,6 +649,8 @@ def test_pause_puts_one_task_on_hold_and_the_queue_goes_on(conn, tmp_path, task_
     assert task["note"] == tasks.PAUSED_NOTE
     assert task["attempts"] == 0
     assert tasks.get(conn, other["id"])["status"] == "done"
+    assert last_log(conn, paused["id"]).splitlines()[-1].endswith(
+        "claude-backlog stopped this task because you paused it; it is on hold.")
     assert r.last_stop["reason"] == "the queue is empty"
 
 

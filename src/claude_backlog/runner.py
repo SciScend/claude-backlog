@@ -808,6 +808,10 @@ class Runner:
                     self._kill(proc)
             with self._lock:
                 slot["proc"] = None
+            if code != COMPLETED:
+                why = stop_note(slot, self.stop_mode, self.stop_cause)
+                if why:
+                    append_log_line(slot.get("log_path"), why)
             if code != COMPLETED and slot.get("paused_at") and self.stop_mode != "now":
                 return PAUSED
             if code != COMPLETED and (self.stop_mode == "now"
@@ -834,12 +838,44 @@ class Runner:
                     slot.get("run_key"), wait["reason"])
         with self._lock:
             slot["stopped_waiting_at"] = now
+            slot["stopped_waiting_for"] = wait["reason"]
             self._interrupt(proc)
             self._changed()
 
     def _kill(self, proc) -> None:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(proc.pid, signal.SIGKILL)
+
+
+def stop_note(slot, stop_mode, stop_cause) -> str | None:
+    """Why claude-backlog stopped the nightshift of ``slot``, for its log, or
+    None when it did not stop it. nightshift logs only "Interrupted by user."
+    for any SIGINT, so the log says nothing of who sent it, or why."""
+    if slot.get("stopped_waiting_at"):
+        waiting = slot.get("stopped_waiting_for")
+        what = f"it was only waiting ({waiting})" if waiting else "it was only waiting"
+        return (f"claude-backlog stopped this task because you came back and {what}; "
+                "it is back in the queue.")
+    if stop_mode == "now":
+        why = {"back": "you came back",
+               "service": "the claude-backlog service was stopping"}.get(
+                   stop_cause, "you pressed Stop now")
+        return f"claude-backlog stopped this task because {why}; it is back in the queue."
+    if slot.get("paused_at"):
+        return "claude-backlog stopped this task because you paused it; it is on hold."
+    return None
+
+
+def append_log_line(log_path, text) -> None:
+    """Add a line to the end of an attempt's log, in nightshift's format, so
+    whoever reads the log sees it after nightshift's own last line. Only to a
+    log nightshift opened: a missing one means the console log stands in."""
+    if not log_path or not Path(log_path).exists():
+        return
+    now = datetime.datetime.now()
+    stamp = f"{now:%Y-%m-%d %H:%M:%S},{now.microsecond // 1000:03d}"
+    with contextlib.suppress(OSError), open(log_path, "a", encoding="utf-8") as f:
+        f.write(f"{stamp} - INFO - {text}\n")
 
 
 def limits_of(conf, task) -> dict:
