@@ -490,6 +490,8 @@ body.dragging .col-queue.is-empty .empty { display: none; }
 .ticket .meta span:first-child { color: var(--ink-2); }
 .ticket .note { margin-top: var(--s2); font-size: var(--t-sm); color: var(--alert); }
 .ticket .meta .warn { color: var(--alert); font-weight: 600; }
+.agent-mark { color: var(--accent, var(--ink-2)); font-weight: 600; }
+.codex-text { opacity: 0.85; }
 .ticket .new {
   display: inline-block;
   margin-left: var(--s2);

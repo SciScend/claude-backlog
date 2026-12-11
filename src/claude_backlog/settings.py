@@ -40,6 +40,12 @@ DEFAULTS = {
     # A new task works in a 5-hour window only while the window's usage is
     # below this (nightshift --window-threshold); 100 is no limit.
     "window_limit": 100.0,
+    # The same two for Codex's own weekly pool (design section 15).
+    "codex_threshold": 95.0,
+    "codex_reserve": 50.0,
+    # Who does a task whose agent is not set: claude, codex, or either
+    # (whichever pool has room).
+    "default_agent": "claude",
     # Start the queue when the screensaver has been on this long.
     "away_enabled": True,
     "away_minutes": 15,
@@ -73,6 +79,7 @@ DEFAULTS = {
 
 CHOICES = {
     "on_return": {"stop", "finish"},
+    "default_agent": {"claude", "codex", "either"},
     "effort": {"", "low", "medium", "high", "xhigh", "max"},
     "draft_model": {"", "sonnet", "haiku", "opus"},
     "draft_effort": {"", "low", "medium", "high", "xhigh", "max"},
@@ -89,10 +96,10 @@ def _validate(key, value):
     elif isinstance(default, (int, float)):
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(f"{key} must be a number")
-        if key == "threshold" and not 1 <= value <= 100:
-            raise ValueError("threshold must be between 1 and 100")
-        if key == "reserve" and not 0 <= value <= 100:
-            raise ValueError("reserve must be between 0 and 100")
+        if key in ("threshold", "codex_threshold") and not 1 <= value <= 100:
+            raise ValueError(f"{key} must be between 1 and 100")
+        if key in ("reserve", "codex_reserve") and not 0 <= value <= 100:
+            raise ValueError(f"{key} must be between 0 and 100")
         if key == "budget" and not 0 < value <= 100:
             raise ValueError("budget must be more than 0 and at most 100")
         if key == "window_limit" and not 0 < value <= 100:

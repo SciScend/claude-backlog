@@ -9,7 +9,7 @@ import signal
 import sys
 import threading
 
-from claude_nightshift import __version__, control, events
+from claude_nightshift import __version__, agents, control, events
 from claude_nightshift.budget import (
     DEFAULT_MIN_WINDOW_LEFT,
     Budget,
@@ -22,12 +22,12 @@ from claude_nightshift.budget import (
 from claude_nightshift.ledger import Ledger, read_runs
 from claude_nightshift.logsetup import get_logger, setup_logging
 from claude_nightshift.runner import (
-    SKIP_PERMISSIONS_FLAG,
     Outcome,
     build_session_resume_command,
     run,
     spend_watch_thread,
     watchdog_thread,
+    window_clock_thread,
 )
 from claude_nightshift.session import set_session_file
 from claude_nightshift.status import set_status_file
@@ -68,6 +68,8 @@ EPILOG = """Examples:
   claude-nightshift --usage-json
   claude-nightshift --runs-json
   claude-nightshift -- claude -p "task" --allowedTools Edit
+  claude-nightshift --agent codex -f task.md
+  claude-nightshift --agent codex --usage-json
 
 The weekly threshold is checked before each session starts; a running
 session is never interrupted unless you pass --hard-stop.
@@ -81,6 +83,9 @@ next week, up to that threshold: reaching --threshold before the reset
 waits for the reset instead of stopping.
 Usage figures are read from Claude's own stream, then the OAuth usage
 endpoint, then cclimits — none of them cost tokens.
+--agent codex runs OpenAI's Codex CLI (codex exec) instead of Claude Code.
+Codex has its own weekly pool: its usage is read with cclimits --codex
+(npm install -g cclimits), and its runs have a ledger of their own.
 
 Exit codes:
   0    task completed
@@ -119,6 +124,10 @@ def build_parser() -> argparse.ArgumentParser:
                              "of the positional argument")
     parser.add_argument("-V", "--version", action="version",
                         version=f"claude-nightshift {__version__}")
+    parser.add_argument("--agent", choices=agents.AGENTS, default="claude",
+                        help="The coding agent to run: claude (Claude Code) or "
+                             "codex (OpenAI's Codex CLI). Each has its own usage "
+                             "pool and ledger (default: claude)")
     parser.add_argument("-t", "--threshold", type=float, default=70.0,
                         help="7-day usage %% at or above which no new session is "
                              "started (default: 70)")
@@ -294,7 +303,7 @@ def load_task_file(path):
 def capabilities() -> dict:
     """What ``--capabilities`` prints: a wrapper checks ``protocol``."""
     return {"name": "claude-nightshift", "version": __version__,
-            "protocol": events.PROTOCOL}
+            "protocol": events.PROTOCOL, "agents": agents.agent_status()}
 
 
 def usage_as_json(usage, runs=None, shares=None, window_cost=None):
@@ -310,32 +319,31 @@ def usage_as_json(usage, runs=None, shares=None, window_cost=None):
         "runs": runs or {},
         "shares": shares.as_dict() if shares else None,
         "window_cost": window_cost,
+        "agent": agents.current_name(),
     })
 
 
 def print_usage_json(args) -> int:
     usage = fetch_usage(attempts=1)
     if usage is None or usage.weekly_pct is None:
-        print(json.dumps({"error": "usage could not be read"}))
+        error = "usage could not be read"
+        if agents.current_name() == "codex":
+            error = ("Codex usage could not be read (is cclimits installed and "
+                     "Codex logged in?)")
+        print(json.dumps({"error": error, "agent": agents.current_name()}))
         return int(Outcome.USAGE_UNKNOWN)
     budget = Budget(args.threshold, reserve=args.reserve, ledger=Ledger("usage-json"))
     shares = budget.compute_shares(usage.weekly_pct, usage.weekly_resets)
-    print(usage_as_json(usage, read_runs(), shares, budget.window_cost))
+    print(usage_as_json(usage, read_runs(agent=agents.current_name()), shares,
+                        budget.window_cost))
     return 0
 
 
 def build_base_flags(args, structured):
     """Flags that apply to every session, including resumes."""
-    flags = []
-    if args.model:
-        flags.extend(["--model", args.model])
-    if args.effort:
-        flags.extend(["--effort", args.effort])
-    if args.max_turns:
-        flags.extend(["--max-turns", str(args.max_turns)])
-    if structured:
-        flags.extend(["--output-format", "stream-json", "--verbose"])
-    return flags
+    return agents.current().base_flags(model=args.model, effort=args.effort,
+                                       max_turns=args.max_turns,
+                                       structured=structured)
 
 
 def build_claude_command(args, base_flags, structured):
@@ -344,19 +352,22 @@ def build_claude_command(args, base_flags, structured):
     Two modes: raw claude args after ``--`` (full control), or the simple form
     built from the task prompt and nightshift's own flags.
     """
+    agent = agents.current()
     if args.claude_raw:
         cmd = list(args.claude_raw)
-        if structured and "--output-format" not in cmd:
+        if agent.name == "claude" and structured and "--output-format" not in cmd:
             cmd.extend(["--output-format", "stream-json", "--verbose"])
+        if agent.name == "codex" and structured and "--json" not in cmd:
+            cmd.insert(2 if cmd[1:2] == ["exec"] else 1, "--json")
         return cmd
 
     if args.resume:
-        return ["claude", *base_flags, "-c", "-p", "continue"]
+        return agent.continue_last_command(base_flags)
 
     if not args.task:
         return None
 
-    return ["claude", *base_flags, "-p", args.task]
+    return agent.fresh_command(base_flags, args.task)
 
 
 def resolve_log_path(args):
@@ -369,6 +380,7 @@ def resolve_log_path(args):
 
 def log_banner(args, budget, claude_cmd) -> None:
     logger.info("Starting claude-nightshift")
+    logger.info(f"  Agent         : {agents.current().label}")
     logger.info(f"  Command       : {' '.join(claude_cmd)}")
     logger.info(f"  Weekly gate   : start a session only below {args.threshold}%")
     if args.run_id:
@@ -448,13 +460,16 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     args.claude_raw = claude_raw
 
+    agents.set_agent(args.agent)
+
     if args.capabilities:
         print(json.dumps(capabilities()))
         return 0
     if args.usage_json:
         return print_usage_json(args)
     if args.runs_json:
-        print(json.dumps(read_runs()))
+        explicit = "--agent" in argv or any(a.startswith("--agent=") for a in argv)
+        print(json.dumps(read_runs(agent=args.agent if explicit else None)))
         return 0
 
     if args.spend is not None and not args.run_id:
@@ -498,9 +513,7 @@ def main(argv=None) -> int:
         return 1
 
     if args.dry_run:
-        preview = list(resume_cmd or claude_cmd)
-        if SKIP_PERMISSIONS_FLAG not in preview:
-            preview.insert(1, SKIP_PERMISSIONS_FLAG)
+        preview = agents.current().unattended(resume_cmd or claude_cmd)
         print(" ".join(preview))
         return 0
 
@@ -546,6 +559,10 @@ def main(argv=None) -> int:
             args=(budget, args.spend_interval),
             daemon=True,
         ).start()
+
+    if args.agent != "claude":
+        threading.Thread(target=window_clock_thread, args=(budget,),
+                         daemon=True).start()
 
     install_sigint_handler()
 

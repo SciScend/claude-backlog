@@ -6,7 +6,7 @@ import enum
 import math
 import time
 
-from claude_nightshift import control, events
+from claude_nightshift import agents, control, events
 from claude_nightshift.budget import DEFAULT_MIN_WINDOW_LEFT, FIVE_HOURS, MIN_WINDOW_SECONDS
 from claude_nightshift.logsetup import get_logger
 from claude_nightshift.session import classify, run_session
@@ -29,12 +29,13 @@ __all__ = [
     "spend_watch_thread",
     "watchdog_thread",
     "weekly_gate",
+    "window_clock_thread",
     "window_ready",
 ]
 
 logger = get_logger(__name__)
 
-SKIP_PERMISSIONS_FLAG = "--dangerously-skip-permissions"
+SKIP_PERMISSIONS_FLAG = agents.SKIP_PERMISSIONS_FLAG
 
 # How long to wait when the reset time cannot be determined at all.
 FALLBACK_WAIT_SECONDS = 600
@@ -90,7 +91,7 @@ def _wait(reason, seconds, message, sleep=None):
     """
     logger.warning(message)
     events.emit("wait", reason=reason, until=round(time.time() + seconds),
-                message=message)
+                message=message, agent=agents.current_name())
     try:
         return (sleep or control.interruptible_sleep)(seconds)
     finally:
@@ -207,6 +208,26 @@ def spend_watch_thread(budget, interval) -> None:
         if reason:
             logger.warning(f"[budget] {reason} - stopping Claude")
             control.set_stop(reason, kind="task_budget")
+            control.terminate_process(control.get_current_process())
+            break
+
+
+# How often the session clock (pools without a 5-hour window) is looked at.
+CLOCK_CHECK_SECONDS = 30
+
+
+def window_clock_thread(budget, interval=CLOCK_CHECK_SECONDS) -> None:
+    """For a pool without a 5-hour window: stop the running session once the
+    run's session time has used its windows (-w N, 5 hours each), so an
+    attempt still ends and other tasks get a turn."""
+    while not control.interruptible_sleep(interval):
+        if control.get_current_process() is None:
+            continue
+        if budget.clock_windows_spent():
+            reason = (f"{budget.max_windows} x 5 hours of session time used "
+                      f"(this plan has no 5-hour window)")
+            logger.warning(f"[clock] {reason} - stopping {agents.current().label}")
+            control.set_stop(reason, kind="run_budget")
             control.terminate_process(control.get_current_process())
             break
 
@@ -329,9 +350,9 @@ def resolve_wait_target(session):
 
 
 def build_session_resume_command(session_id, base_flags):
-    """The command that continues the Claude session ``session_id``."""
-    return ["claude", SKIP_PERMISSIONS_FLAG, *base_flags,
-            "--resume", session_id, "-p", "continue" + status_instruction()]
+    """The command that continues the agent's session ``session_id``."""
+    return agents.current().resume_command(session_id, base_flags,
+                                           "continue" + status_instruction())
 
 
 def build_resume_command(retries, compress_after, session_id, original_task, base_flags):
@@ -341,11 +362,12 @@ def build_resume_command(retries, compress_after, session_id, original_task, bas
         cmd = build_session_resume_command(session_id, base_flags)
         return cmd, f"full context (--resume {session_id[:8]})"
 
-    cmd = ["claude", SKIP_PERMISSIONS_FLAG, *base_flags]
+    agent = agents.current()
 
     if retries < compress_after:
         # No session id captured; fall back to "most recent in this directory".
-        cmd.extend(["-c", "-p", "continue" + status_instruction()])
+        cmd = agent.unattended(agent.continue_last_command(
+            base_flags, "continue" + status_instruction()))
         return cmd, "full context (-c)"
 
     # Compressed context resume — fresh start seeded with the status summary.
@@ -356,7 +378,7 @@ def build_resume_command(retries, compress_after, session_id, original_task, bas
     if status:
         parts.append(f"Progress from previous session:\n\n{status}")
     parts.append("Continue where you left off." + status_instruction())
-    cmd.extend(["-p", "\n\n".join(parts)])
+    cmd = agent.unattended(agent.fresh_command(base_flags, "\n\n".join(parts)))
     return cmd, "compressed context (fresh)"
 
 
@@ -408,6 +430,8 @@ def run(
             cached_usage = usage
             window_start_usage = usage
             rate_limit_waited, rate_limit_waits = 0.0, 0
+            budget.no_short_window = (agents.current_name() != "claude"
+                                      and usage.five_hour_pct is None)
         if not allowed and usage is None:
             # A rate-limited endpoint is busy, and an unreachable one is a
             # passing network problem; neither is broken: wait and ask again.
@@ -474,6 +498,10 @@ def run(
                 return Outcome.USAGE_UNKNOWN
             return Outcome.FAILED
         logger.info(f"Gate open: {reason}")
+        if budget.clock_windows_spent():
+            logger.warning(f"Window budget spent - {budget.max_windows} x 5 hours "
+                           f"of session time used (this plan has no 5-hour window)")
+            return Outcome.RUN_BUDGET
 
         # --- the 5-hour gate: is there a window to run in? ---
         ready, why, reset_at = window_ready(usage, min_window_left,
@@ -508,9 +536,7 @@ def run(
             logger.info(f"Continuing the given session {resume_session}")
             first_run = False
         elif first_run:
-            cmd = list(command)
-            if SKIP_PERMISSIONS_FLAG not in cmd:
-                cmd.insert(1, SKIP_PERMISSIONS_FLAG)
+            cmd = agents.current().unattended(command)
             first_run = False
         else:
             cmd, strategy = build_resume_command(
@@ -524,9 +550,12 @@ def run(
         ledger = budget.ledger
         if ledger:
             ledger.session(True)
+        budget.session_started_at = time.time()
         try:
             session = run_session(cmd, structured=structured, ledger=ledger)
         finally:
+            budget.session_seconds += time.time() - budget.session_started_at
+            budget.session_started_at = None
             if ledger:
                 ledger.session(False)
         if resuming:

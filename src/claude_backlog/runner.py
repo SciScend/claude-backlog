@@ -47,6 +47,10 @@ KNOWN_EXITS = {COMPLETED, FAILED, BAD_ARGS, WEEKLY_LIMIT, RUN_BUDGET, USAGE_UNKN
 # continues its Claude session (design section 6, "Continuing the session").
 UNFINISHED = {"limit", "deferred", "usage-unknown", "week-ended", "budget",
               "interrupted", "paused"}
+# The results that move an "either" task to the other agent: that pool
+# reached "never above" (exit 3), its usage could not be read (exit 5), or
+# the task's budget in it is spent (exit 7). Design section 15.
+SWITCH_RESULTS = {"limit", "usage-unknown", "budget"}
 # Where nightshift writes the id of the task's last Claude session.
 SESSION_FILE = "session-id"
 
@@ -83,6 +87,7 @@ class Attempt:
     log_path: str = ""
     commits: int = 0
     spent: float | None = None  # weekly percent, from nightshift's ledger
+    agent: str = "claude"  # who did it (design section 15)
 
 
 @dataclass
@@ -135,7 +140,7 @@ def map_exit(code, summary_exists, attempts_after, max_attempts) -> Mapping:
                    f"nightshift ended unexpectedly (exit {code}): see the log")
 
 
-def session_plan(conn, task, prompt, conf) -> tuple[str | None, str]:
+def session_plan(conn, task, prompt, conf, agent=None) -> tuple[str | None, str]:
     """Does the next attempt of ``task``, with the newly built ``prompt``,
     continue the previous attempt's Claude session? Returns the session id
     to continue (None: start fresh) and the id or why it starts fresh."""
@@ -145,11 +150,14 @@ def session_plan(conn, task, prompt, conf) -> tuple[str | None, str]:
         return None, "continuing sessions is off for this task"
     if own is None and not conf["resume_session"]:
         return None, "continuing sessions is off in Settings"
-    last = conn.execute("SELECT result, exit_code FROM runs WHERE task_id = ? "
+    last = conn.execute("SELECT result, exit_code, agent FROM runs WHERE task_id = ? "
                         "ORDER BY started_at DESC, id DESC LIMIT 1",
                         (task["id"],)).fetchone()
     if last is None:
         return None, "first attempt"
+    if agent and (last["agent"] or "claude") != agent:
+        # A session cannot be continued by another agent.
+        return None, "agent changed"
     # Out of attempts (its last one used up its windows) is unfinished too:
     # Run again goes on with the same session.
     out_of_attempts = last["result"] == "attention" and last["exit_code"] == RUN_BUDGET
@@ -254,6 +262,13 @@ class Runner:
         # read: when to try again.
         self.paused_until = None
         self.pause_reason = None  # "usage" or "budget"
+        # Per agent's pool, within this run (design section 15): why no
+        # new task of that agent starts ("blocked"), until when its tasks
+        # wait because its usage could not be read ("until"), and how many
+        # such waits came in a row ("retries").
+        self.pools = {}
+        # "either" tasks: the agents that gave a SWITCH_RESULTS exit this run.
+        self._either_tried = {}
         self.version = 0
 
     # --- control ----------------------------------------------------------
@@ -288,6 +303,8 @@ class Runner:
             self.stop_cause = None
             self.stop_requested_at = None
             self.paused_until = None
+            self.pools = {}
+            self._either_tried = {}
             self._finished = queue.Queue()
             self._thread = threading.Thread(target=self._loop, name="backlog-runner",
                                             daemon=True)
@@ -373,6 +390,7 @@ class Runner:
                 "last_stop": self.last_stop,
                 "paused_until": self.paused_until,
                 "pause_reason": self.pause_reason,
+                "pools": {agent: dict(pool) for agent, pool in self.pools.items()},
                 "inhibit": self.inhibitor.available,
             }
 
@@ -391,16 +409,15 @@ class Runner:
         attempts = []
         tried = set()
         halt = None  # why no new task starts any more
-        usage_retries = 0  # waits in a row for a usage that could not be read
         started = time.time()
         trigger = self.trigger
         try:
             self.inhibitor.start("working through the claude-backlog queue")
             while True:
                 halt = halt or self._halt_reason()
-                if (self.paused_until and self.pause_reason == "budget"
-                        and tasks.runnable(conn)):
-                    # A task was added, or a budget changed: no need to wait.
+                if self.paused_until and self._pickable(conn):
+                    # A task was added, a budget changed, or a task of
+                    # another agent's pool may start: no need to wait.
                     self.paused_until = time.time()
                 if self.paused_until and (halt or time.time() >= self.paused_until):
                     with self._lock:
@@ -425,28 +442,38 @@ class Runner:
                 with self._lock:
                     self.slots.pop(attempt.task_id, None)
                     self._changed()
+                pool = self.pools.setdefault(attempt.agent, {
+                    "blocked": None, "until": None, "retries": 0})
                 if attempt.result == "usage-unknown" and not halt:
                     # nightshift already waited out a short outage; wait some
-                    # more here before giving up on the run.
+                    # more here before giving up on this agent's pool. Only
+                    # its tasks wait; the other agent's may go on.
                     tried.discard(attempt.task_id)
-                    if usage_retries < USAGE_RETRIES:
-                        usage_retries += 1
-                        logger.warning("weekly usage could not be read; trying "
+                    if pool["retries"] < USAGE_RETRIES:
+                        pool["retries"] += 1
+                        logger.warning("%s usage could not be read; trying "
                                        "again in %d minutes (%d/%d)",
-                                       USAGE_RETRY_SECONDS // 60, usage_retries,
-                                       USAGE_RETRIES)
+                                       attempt.agent, USAGE_RETRY_SECONDS // 60,
+                                       pool["retries"], USAGE_RETRIES)
                         with self._lock:
-                            self.paused_until = time.time() + USAGE_RETRY_SECONDS
-                            self.pause_reason = "usage"
+                            pool["until"] = time.time() + USAGE_RETRY_SECONDS
+                            if not self._pickable(conn):
+                                self.paused_until = pool["until"]
+                                self.pause_reason = "usage"
                             self._changed()
-                        if usage_retries == 1:
+                        if pool["retries"] == 1:
                             # Say so at once, not hours later when the run stops.
-                            self._notify_usage_wait(attempt)
+                            self._notify_usage_wait(attempt, pool["until"])
                         continue
-                    halt = attempt.note
+                    pool["blocked"] = attempt.note
                     continue
                 if attempt.result not in ("usage-unknown", "interrupted"):
-                    usage_retries = 0
+                    pool["retries"] = 0
+                if attempt.result == "limit" and not halt:
+                    # "Never above" reached in this agent's pool: no new task
+                    # of that agent starts; the other agent's tasks go on.
+                    pool["blocked"] = attempt.note
+                    continue
                 if attempt.stop_queue and not halt:
                     if attempt.result == "interrupted":
                         halt = self._halt_reason() or "stopped by you"
@@ -492,20 +519,63 @@ class Runner:
                               "tasks": len(attempts)}
             self._changed()
 
-    def _notify_usage_wait(self, attempt) -> None:
-        again = datetime.datetime.fromtimestamp(self.paused_until).strftime("%H:%M")
-        body = (f"Weekly usage could not be read; trying again at {again} "
+    def _notify_usage_wait(self, attempt, until) -> None:
+        again = datetime.datetime.fromtimestamp(until).strftime("%H:%M")
+        who = "" if attempt.agent == "claude" else f" ({attempt.agent.capitalize()})"
+        body = (f"Weekly usage{who} could not be read; trying again at {again} "
                 f"(up to {USAGE_RETRIES} times).")
         try:
             self.notifier("claude-backlog is waiting", body)
         except Exception:
             logger.exception("could not send the notification")
 
+    def _pool_ready(self, agent, now=None) -> bool:
+        """May a new task of ``agent`` start in this run?"""
+        pool = self.pools.get(agent)
+        if not pool:
+            return True
+        if pool["blocked"]:
+            return False
+        return not pool["until"] or (now or time.time()) >= pool["until"]
+
+    def _agent_for(self, conn, task, conf=None):
+        """The agent ``task`` would start with now, or None when no pool it
+        may use has room in this run. An "either" task moves to the other
+        agent when its own pool has none (design section 15)."""
+        conf = conf or settings.get_all(conn)
+        agent = tasks.agent_of(task, conf["default_agent"])
+        if self._pool_ready(agent):
+            return agent
+        chosen = task.get("agent") or conf["default_agent"]
+        other = tasks.other_agent(agent)
+        if chosen == "either" and self._pool_ready(other):
+            return other
+        return None
+
+    def _pickable(self, conn) -> bool:
+        """Is there a runnable task whose agent's pool may start one now?"""
+        conf = settings.get_all(conn)
+        return any(self._agent_for(conn, t, conf) for t in tasks.runnable(conn))
+
     def _rest_or_halt(self, conn):
         """Nothing can start: wait for the first task that rests until its
         budget allows it again, or say why the run ends."""
         if not tasks.queue(conn):
             return "the queue is empty"
+        if tasks.runnable(conn):
+            # There are tasks, but their agents' pools have no room now.
+            now = time.time()
+            waits = [p["until"] for p in self.pools.values()
+                     if not p["blocked"] and p["until"] and p["until"] > now]
+            if waits:
+                with self._lock:
+                    self.paused_until = min(waits)
+                    self.pause_reason = "usage"
+                    self._changed()
+                return None
+            notes = [p["blocked"] for p in self.pools.values() if p["blocked"]]
+            if notes:
+                return "; ".join(dict.fromkeys(notes))
         ends = tasks.rest_ends(conn)
         if ends is None:
             return "the tasks left in the queue wait for other tasks"
@@ -528,7 +598,7 @@ class Runner:
             for task_id in list(self.slots):
                 with contextlib.suppress(tasks.TaskError):
                     busy.append(tasks.get(conn, task_id))
-            task = self._pick(conn, tried, busy)
+            task = self._pick(conn, tried, busy, self._agent_for)
             if task is None:
                 return
             tried.add(task["id"])
@@ -557,7 +627,7 @@ class Runner:
         finished.put(attempt)
 
     @staticmethod
-    def _pick(conn, tried, busy=()):
+    def _pick(conn, tried, busy=(), agent_for=None):
         """The next task: each queued task gets a turn before any gets a second one.
 
         A task that used up its windows goes back to its place in the queue, so
@@ -567,7 +637,8 @@ class Runner:
         a running task works in, are left out.
         """
         queued = [t for t in tasks.runnable(conn)
-                  if not any(_clash(t, other) for other in busy)]
+                  if not any(_clash(t, other) for other in busy)
+                  and (agent_for is None or agent_for(conn, t))]
         if not queued:
             return None
         for task in queued:
@@ -610,7 +681,9 @@ class Runner:
             with contextlib.suppress(tasks.TaskError):
                 after_title = tasks.get(conn, task["after_task"])["title"]
         prompt = build_prompt(task, tdir, after_title)
-        resume, session_note = session_plan(conn, task, prompt, conf)
+        agent = self._agent_for(conn, task, conf) or tasks.agent_of(
+            task, conf["default_agent"])
+        resume, session_note = session_plan(conn, task, prompt, conf, agent)
         session_file = tdir / SESSION_FILE
         if resume is None:
             # A fresh start: an attempt that ends before its first session
@@ -620,23 +693,26 @@ class Runner:
 
         with db.transaction(conn):
             cur = conn.execute(
-                "INSERT INTO runs (task_id, started_at, trigger, session, session_note) "
-                "VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO runs (task_id, started_at, trigger, session, session_note, "
+                "agent) VALUES (?, ?, ?, ?, ?, ?)",
                 (task_id, started, self.trigger, "continued" if resume else "fresh",
-                 session_note),
+                 session_note, agent),
             )
             run_id = cur.lastrowid
             log_path = tdir / "logs" / f"{run_id}.log"
             conn.execute("UPDATE runs SET log_path = ? WHERE id = ?",
                          (str(log_path), run_id))
             conn.execute(
-                "UPDATE tasks SET status = 'running', note = NULL, updated_at = ? "
-                "WHERE id = ?", (started, task_id),
+                "UPDATE tasks SET status = 'running', note = NULL, current_agent = ?, "
+                "updated_at = ? WHERE id = ?", (agent, started, task_id),
             )
 
         run_key = f"{task_id}-{run_id}"
+        task = dict(task, current_agent=agent)
+        limits = limits_of(conf, task, agent)
         cmd = [*nightshift_command(), "-f", str(prompt_file),
-               "-t", f"{conf['threshold']:g}",
+               "--agent", agent,
+               "-t", f"{limits['threshold']:g}",
                "--status-file", str(tdir / "nightshift-status.md"),
                "--log-file", str(log_path),
                "--events-file", str(events_path(log_path)),
@@ -650,7 +726,7 @@ class Runner:
         effort = task["effort"] or conf["effort"]
         if effort:
             cmd += ["-e", effort]
-        cmd += budget_args(conf, task, write_limits(conf, task))
+        cmd += budget_args(conf, task, write_limits(conf, task, agent), agent)
         if resume:
             cmd += ["--resume-session", resume]
 
@@ -712,7 +788,14 @@ class Runner:
             fields["position"] = tasks.end_position(conn, "hold", task["priority"])
         ledger_run = read_runs().get(run_key) or {}
         spent = ledger_run.get("spent")
-        if mapping.result == "budget":
+        switch = self._switch_either(conn, task, agent, mapping.result)
+        if switch:
+            # The other agent may take it: no rest, and a note that says so.
+            fields["current_agent"] = switch
+            fields["rest_until"] = None
+            fields["note"] = "; ".join(filter(None, [
+                fields["note"], f"goes on with {switch.capitalize()}"]))
+        elif mapping.result == "budget":
             fields["rest_until"] = (ledger_run.get("retry_at")
                                     or ended + REST_FALLBACK_SECONDS)
         elif mapping.status == "queued":
@@ -726,7 +809,25 @@ class Runner:
         tasks.set_status(conn, task_id, mapping.status, **fields)
         return Attempt(task_id, task["title"], code, mapping.result, mapping.status,
                        mapping.counted, mapping.stop_queue, mapping.note, started, ended,
-                       str(log_path), commit_count or 0, spent)
+                       str(log_path), commit_count or 0, spent, agent)
+
+    def _switch_either(self, conn, task, agent, result):
+        """The agent an "either" task goes on with after an attempt that
+        ended with ``result``, or None when it stays with ``agent``. It moves
+        on exit 3, 5 or 7 to the other agent, unless that one gave such an
+        exit for it in this run too (design section 15)."""
+        if result not in SWITCH_RESULTS:
+            return None
+        chosen = task.get("agent") or settings.get(conn, "default_agent")
+        if chosen != "either":
+            return None
+        with self._lock:
+            tried = self._either_tried.setdefault(task["id"], set())
+            tried.add(agent)
+            other = tasks.other_agent(agent)
+            if other in tried or not self._pool_ready(other):
+                return None
+        return other
 
     def _prepare(self, conn, task) -> Path:
         """Set up where the task runs; returns the working directory."""
@@ -842,34 +943,37 @@ class Runner:
             os.killpg(proc.pid, signal.SIGKILL)
 
 
-def limits_of(conf, task) -> dict:
+def limits_of(conf, task, agent=None) -> dict:
     """The limits nightshift reads from a task's limits file (design
-    section 4, "Budgets")."""
+    section 4, "Budgets"). "Never above" and "keep for me" are those of the
+    pool of the agent that does the task (design section 15)."""
+    agent = agent or tasks.agent_of(task, conf.get("default_agent", "claude"))
+    prefix = "" if agent == "claude" else f"{agent}_"
     budget = task.get("budget")
     window = task.get("window_limit")
     return {
-        "threshold": float(conf["threshold"]),
-        "reserve": float(conf["reserve"]),
+        "threshold": float(conf[f"{prefix}threshold"]),
+        "reserve": float(conf[f"{prefix}reserve"]),
         "task_budget": float(budget if budget is not None else conf["budget"]),
         "use_leftover": bool(task.get("use_leftover")),
         "window_threshold": float(window if window is not None else conf["window_limit"]),
     }
 
 
-def write_limits(conf, task) -> Path:
+def write_limits(conf, task, agent=None) -> Path:
     """Write the task's limits file; nightshift reads it again before every
     session and during one, so a change reaches a running task."""
     path = paths.task_dir(task["id"]) / "limits.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(limits_of(conf, task)))
+    tmp.write_text(json.dumps(limits_of(conf, task, agent)))
     tmp.replace(path)
     return path
 
 
-def budget_args(conf, task, limits_file) -> list[str]:
+def budget_args(conf, task, limits_file, agent=None) -> list[str]:
     """nightshift's options for the task's share of the week."""
-    limits = limits_of(conf, task)
+    limits = limits_of(conf, task, agent)
     args = ["--reserve", f"{limits['reserve']:g}", "--task-key", task["id"],
             "--task-budget", f"{limits['task_budget']:g}",
             "--window-threshold", f"{limits['window_threshold']:g}",

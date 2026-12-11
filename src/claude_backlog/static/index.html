@@ -20,6 +20,7 @@
                 aria-label="Never above, weekly %"
                 aria-valuemin="1" aria-valuemax="100"></button></div>
       <div class="meter-text" id="meter-text">Reading usage...</div>
+      <div class="meter-text codex-text" id="codex-meter-text" hidden></div>
     </div>
     <div class="controls">
       <button class="btn primary" id="new-task" type="button" data-new="queued"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New task</button>
@@ -172,6 +173,10 @@
         <label class="inline"><input name="use_leftover" type="checkbox"> Use what I leave unused</label>
         <label>5-hour window limit, % <input name="window_limit" type="number" min="1" max="100" step="1"
           placeholder="Default" title="The task works in a 5-hour window only while the window's usage is below this; the rest is left for you"></label>
+        <label>Agent
+          <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left; Default is the setting in Settings, Usage">
+            <option value="">Default</option><option value="claude">Claude</option>
+            <option value="codex">Codex</option><option value="either">Either</option></select></label>
       </div>
       <details>
         <summary>Model, effort and limits</summary>
@@ -257,6 +262,23 @@
       <small class="hint">A task works in a 5-hour window only while the window's usage
         (yours and the other tasks' included) is below its 5-hour window limit, then goes
         on after the window's reset; 100 is no limit.</small>
+    </fieldset>
+    <fieldset data-stab-page="usage">
+      <legend>Codex</legend>
+      <div class="row">
+        <label>Keep for me, %
+          <input name="codex_reserve" type="number" min="0" max="100" step="1" required></label>
+        <label>Never above, %
+          <input name="codex_threshold" type="number" min="1" max="100" step="1" required></label>
+        <label>Who does a new task
+          <select name="default_agent" title="The agent of a task that does not name one">
+            <option value="claude">Claude</option><option value="codex">Codex</option>
+            <option value="either">Either</option></select></label>
+      </div>
+      <small class="hint">Codex (OpenAI's Codex CLI) has a weekly pool of its own, read
+        with cclimits; these two numbers are its "keep for me" and "never above". A task's
+        weekly budget and window limit count in the pool of the agent that does it. A task
+        for "Either" moves to the other agent when its agent's week is used up.</small>
     </fieldset>
     <fieldset data-stab-page="queue" hidden>
       <legend>Running the queue</legend>

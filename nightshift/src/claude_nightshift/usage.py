@@ -12,6 +12,10 @@ Three sources, in priority order:
    reset) it has expired and the endpoint answers 401 or 429; a short
    ``claude -p`` call refreshes it (:func:`refresh_token`).
 3. ``cclimits --claude --json`` — fallback, only if the two above fail.
+
+For Codex (``--agent codex``) the only source is ``cclimits --codex --json``,
+which asks the installed Codex itself (its read-only app-server) and falls
+back to the ChatGPT usage endpoint (:func:`fetch_usage_codex`).
 """
 
 from __future__ import annotations
@@ -36,8 +40,10 @@ __all__ = [
     "cclimits_command",
     "fetch_usage",
     "fetch_usage_cclimits",
+    "fetch_usage_codex",
     "fetch_usage_native",
     "parse_7day_usage",
+    "parse_codex_json",
     "rate_limited_retry_after",
     "refresh_token",
     "token_expired",
@@ -300,14 +306,130 @@ def fetch_usage_cclimits(timeout=60):
     return Usage(weekly_pct=weekly, source="cclimits")
 
 
-def fetch_usage(attempts=3):
-    """Get a fresh usage snapshot, trying the native endpoint then cclimits.
+# Codex: how long cclimits may answer from its own cache. Parallel runs and
+# the board's usage bar then do not start a Codex app-server every few seconds.
+CODEX_CACHE_TTL = 60
+# A window of at most this many minutes is the short (5-hour) window; a
+# longer one is the weekly window.
+SHORT_WINDOW_MAX_MINUTES = 24 * 60
 
+
+def parse_codex_json(output: str):
+    """Parse ``cclimits --codex --json``. Returns Usage, or None when it has
+    no weekly window. Raises RuntimeError when cclimits reports an error.
+
+    Windows are told apart by ``window_duration_minutes``, not by their slot:
+    OpenAI does not keep the 5-hour window in the first slot, and some plans
+    (free ones among them) have only one window, sometimes in either slot. A
+    window without a duration counts by its slot (primary short, secondary
+    weekly). A plan without a short window gives a Usage without one.
+    """
+    codex = (json.loads(output) or {}).get("codex") or {}
+    if codex.get("error") or codex.get("status") not in (None, "ok"):
+        detail = codex.get("error") or codex.get("status")
+        raise RuntimeError(f"cclimits: {detail}")
+
+    short = weekly = None
+    for slot in ("primary_window", "secondary_window"):
+        window = codex.get(slot)
+        if not isinstance(window, dict):
+            continue
+        minutes = _as_float(window.get("window_duration_minutes"))
+        is_short = (minutes <= SHORT_WINDOW_MAX_MINUTES if minutes is not None
+                    else slot == "primary_window")
+        used = _as_float(window.get("used_percent"))
+        if used is None:
+            used = _as_float(window.get("used"))
+        if used is None:
+            continue
+        reading = (used, parse_iso_epoch(window.get("resets_at")))
+        if is_short and short is None:
+            short = reading
+        elif not is_short and weekly is None:
+            weekly = reading
+    if weekly is None:
+        if short is None:
+            return None
+        weekly_pct = weekly_resets = None
+    else:
+        weekly_pct, weekly_resets = weekly
+    status = "rejected" if codex.get("limit_reached") else "allowed"
+    return Usage(
+        weekly_pct=weekly_pct,
+        weekly_resets=weekly_resets,
+        five_hour_pct=short[0] if short else None,
+        five_hour_resets=short[1] if short else None,
+        status=status,
+        source="cclimits/codex",
+    )
+
+
+def fetch_usage_codex(timeout=60):
+    """Codex usage through cclimits. Returns Usage or None; raises
+    RuntimeError with the reason when cclimits fails."""
+    try:
+        result = subprocess.run(
+            [*cclimits_command(), "--codex", "--json", "--cached",
+             "--cache-ttl", str(CODEX_CACHE_TTL)],
+            capture_output=True, text=True, timeout=timeout,
+        )
+    except FileNotFoundError:
+        raise RuntimeError("cclimits is not installed (npm install -g cclimits)") from None
+    except subprocess.TimeoutExpired:
+        raise ConnectionError("cclimits did not answer in time") from None
+    _raise_if_rate_limited(result.stdout + result.stderr)
+    try:
+        return parse_codex_json(result.stdout)
+    except ValueError:
+        detail = (result.stderr or result.stdout).strip()[-200:]
+        raise RuntimeError(f"cclimits gave no JSON: {detail}") from None
+
+
+def _fetch_codex(attempts):
+    global _rate_limited_retry_after, _usage_unreachable
+    last_error = None
+    for attempt in range(1, attempts + 1):
+        rate_limited = unreachable = False
+        try:
+            usage = fetch_usage_codex()
+            if usage is not None and usage.weekly_pct is not None:
+                return usage
+            if usage is not None:
+                # Only a short window: still enough for the window gates, but
+                # the weekly gate needs a weekly figure.
+                last_error = "cclimits shows no weekly Codex window"
+                return usage
+            last_error = "cclimits shows no Codex usage windows"
+        except ConnectionError as e:
+            last_error = str(e)
+            unreachable = True
+        except (RuntimeError, OSError) as e:
+            last_error = str(e)
+            rate_limited = "rate limited" in last_error
+        if attempt < attempts:
+            logger.warning(f"[usage] Codex lookup failed ({last_error}) - "
+                           f"retry {attempt}/{attempts - 1}")
+            if interruptible_sleep(5 * attempt):
+                return None
+    logger.warning(f"[usage] could not determine Codex usage: {last_error}")
+    _rate_limited_retry_after = 0 if rate_limited else None
+    _usage_unreachable = unreachable
+    return None
+
+
+def fetch_usage(attempts=3):
+    """Get a fresh usage snapshot of the current agent's pool.
+
+    Claude: the native endpoint, then cclimits. Codex: cclimits.
     Returns Usage, or None if every source failed.
     """
     global _rate_limited_retry_after, _usage_unreachable
     _rate_limited_retry_after = None
     _usage_unreachable = False
+    from claude_nightshift import agents
+
+    if agents.current_name() == "codex":
+        return _fetch_codex(attempts)
     last_error = None
     retry_after = None
     unreachable = False

@@ -4,6 +4,15 @@
 
 First version.
 
+- Tasks done by Codex (design section 15): a task's agent is Claude, Codex
+  or Either, in the board, `add --agent` and task files (`agent:`).
+  nightshift runs `codex exec` for it and reads Codex usage with cclimits.
+  Codex has its own "keep for me" and "never above" (Settings, Usage) and
+  its usage is shown under the usage bar. "Never above" or unreadable usage
+  in one agent's pool stops or pauses only that agent's tasks. An Either
+  task goes on with the other agent when its agent's pool or its budget
+  there is spent. `install` also installs the skill for Codex
+  (`$backlog`). Needs nightshift protocol 2.
 - claude-nightshift moved into this repository (`nightshift/`, a uv
   workspace member, with its history). Installing claude-backlog installs
   the nightshift of the same commit; an editable install of a checkout

@@ -140,3 +140,21 @@ def test_install_copies_the_skill(tmp_path, monkeypatch):
     skill = (tmp_path / "home" / ".claude" / "skills" / "backlog" / "SKILL.md").read_text()
     assert install.SKILL_MARKER in skill
     assert 'git -C "<project folder>" status --porcelain' in skill
+
+
+def test_codex_gets_the_same_skill(tmp_path, monkeypatch):
+    from claude_backlog import install
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    install._install_skill(install.codex_skill_path(), "Codex $backlog")
+    path = tmp_path / "home" / ".agents" / "skills" / "backlog" / "SKILL.md"
+    assert install.SKILL_MARKER in path.read_text()
+    assert "--agent claude|codex|either" in path.read_text()
+    install._remove_skill(install.codex_skill_path())
+    assert not path.exists()
+
+
+def test_add_with_an_agent(conn, plain_dir, capsys):
+    assert cli.main(["add", "-C", str(plain_dir), "--agent", "codex", "do it"]) == 0
+    assert "agent: codex" in capsys.readouterr().out
+    assert tasks.list_tasks(conn)[0]["agent"] == "codex"
