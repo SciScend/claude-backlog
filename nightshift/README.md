@@ -273,6 +273,37 @@ wait. Everything else is read out of the stream.
 > tiny `claude -p` call with the smallest model (at most one every 10 minutes), which refreshes
 > the token, and asks again.
 
+## Codex
+
+`--agent codex` runs OpenAI's [Codex CLI](https://github.com/openai/codex)
+instead of Claude Code, with the same gate, waits, budgets and exit codes:
+
+```bash
+claude-nightshift --agent codex -t 90 -f task.md
+claude-nightshift --agent codex --usage-json
+```
+
+- Sessions are `codex exec --json` with full access (`--sandbox
+  danger-full-access`, no approvals), the equivalent of Claude's
+  `--dangerously-skip-permissions`: run it only where that is acceptable,
+  such as a separate git worktree. A run continues a session with `codex exec
+  resume <id>`; `--session-file` and `--resume-session` take Codex thread ids.
+- `-m` is passed on as Codex's model; `-e` becomes `model_reasoning_effort`
+  (`max` is `xhigh`). `--max-turns` does not apply.
+- Codex has its own weekly pool. Its usage is read with
+  [cclimits](https://github.com/cruzanstx/cclimits) (`npm install -g
+  cclimits`; without it nightshift tries `npx cclimits`): `cclimits --codex
+  --json --cached`, which asks the installed Codex itself. Without a reading
+  nightshift exits 5, as for Claude.
+- Its runs have a ledger of their own, `~/.claude/nightshift-ledger-codex.json`,
+  so `--reserve`, `--task-budget` and `--spend` count only Codex usage.
+  `--runs-json` lists the runs of both pools, each with its `agent`.
+- Plans without a 5-hour window (some ChatGPT plans have only a weekly one):
+  `--window-threshold` and the 5-hour gate do not apply, and `-w N` counts
+  5-hour blocks of session time instead of limit hits.
+- Credits bought past a limit are never spent: at a limit nightshift waits
+  for the reset.
+
 ---
 
 ## Documentation

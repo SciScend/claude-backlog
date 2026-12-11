@@ -1261,7 +1261,8 @@ claude-backlog install [--phone] | uninstall
                                      systemd user unit, /backlog skill, desktop launcher;
                                      --phone also sets up tailscale serve
 claude-backlog open                  open the board in the browser
-claude-backlog add [-C DIR] [-p high|normal|low] [--hold] [--after ID] PROMPT | FILE | -
+claude-backlog add [-C DIR] [-p high|normal|low] [--hold] [--after ID]
+                   [--agent claude|codex|either] PROMPT | FILE | -
 claude-backlog list [-a] [-C DIR]     the queue in run order, plus running and attention;
                                      -a adds done and archived; -C DIR shows the tasks of
                                      that repository that are not merged yet
@@ -1467,7 +1468,12 @@ Decided in review (2026-10-18):
 
 ## 15. Other agents (Codex)
 
-Status: reviewed (2026-12-12). Nothing here is implemented.
+Status: reviewed (2026-12-12), implemented (2026-12-12). Implementation
+notes: an "either" task's current agent is kept in `tasks.current_agent`;
+each attempt's agent in `runs.agent`. nightshift keeps Codex's ledger and
+window-cost samples in files named after Claude's with `-codex` (for
+example `~/.claude/nightshift-ledger-codex.json`), and `--runs-json`
+without `--agent` lists the runs of both pools.
 
 Everything above assumes that the agent is Claude Code. This section
 describes how a task can be done by another coding agent instead, starting

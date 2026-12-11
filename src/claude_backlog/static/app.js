@@ -276,6 +276,26 @@ function renderSettingsWeek() {
     ${legendHtml(segs)}${overText(plan)}`;
 }
 
+// Codex's own pool (design section 15): one line under the usage bar, shown
+// only where Codex is installed. Its plan may have no 5-hour window.
+function renderCodexUsage() {
+  const line = $("#codex-meter-text");
+  const cu = state.codex_usage;
+  line.hidden = !cu;
+  if (!cu) return;
+  if (cu.usage) {
+    const u = cu.usage;
+    const now = nowSeconds();
+    line.innerHTML = ["Codex",
+      u.five_hour_pct == null ? "" : limit("5h", u.five_hour_pct, u.five_hour_resets, now),
+      limit("7d", u.weekly_pct, u.weekly_resets, now),
+      `never above ${esc(state.settings.codex_threshold)}%`,
+    ].filter(Boolean).join(" | ");
+  } else {
+    line.textContent = cu.error ? `Codex usage unknown: ${cu.error}` : "Reading Codex usage...";
+  }
+}
+
 function renderHeader() {
   const { usage, settings, runner, presence, warnings } = state;
   const threshold = settings.threshold;
@@ -302,6 +322,7 @@ function renderHeader() {
     fill.style.width = "0";
     text.textContent = usage.error ? `Usage unknown: ${usage.error}` : "Reading usage...";
   }
+  renderCodexUsage();
 
   const busy = runner.state !== "idle";
   $("#run-now").textContent = busy && runner.trigger === "away" ? "Keep running when I am back" : "Run now";
@@ -385,6 +406,8 @@ function ticket(task) {
     const open = task.questions.filter((q) => !q.answer).length;
     if (open) meta.push(`<span>${plural(open, "question")} from Claude</span>`);
   }
+  const mark = agentMark(task);
+  if (mark) meta.push(mark);
   if (task.model) meta.push(`<span>${esc(task.model)}</span>`);
   if (task.effort) meta.push(`<span>effort ${esc(task.effort)}</span>`);
   if (!task.in_git) meta.push("<span>runs in place, no branch</span>");
@@ -505,6 +528,7 @@ function runningTicket(task) {
       <div class="clock" data-since="${started}">${esc(bigLine(task.id, started))}</div>
       <div class="wait" data-wait="${esc(task.id)}" title="${esc(wait ? wait.line : "")}">${esc(waitText(wait))}</div>
       <div class="meta"><span class="worked">${wait ? `running ${duration(nowSeconds() - started)}` : ""}</span><span>${esc(task.project_name)}</span><span>attempt ${task.attempts + 1}</span>
+        ${agentMark(task)}
         ${spent ? `<span>${esc(spent)}</span>` : ""}
         ${task.branch ? `<span>${esc(task.branch)}</span>` : ""}</div>
       <div class="tail" data-tail="${esc(task.id)}">${esc(tailCache[task.id] || "")}</div>
@@ -778,7 +802,9 @@ function overviewHtml() {
     ? `<p>${task.waiting ? "Waits for" : "Starts after"} "${esc(task.after_title)}"${task.attempts ? "" : ": its branch starts from that task's branch, unless that one is merged already"}.</p>`
     : "";
   const status = detail.waiting ? `Running, ${waitText(detail.waiting).replace(/^W/, "w")}` : STATUS_NAMES[task.status];
-  parts.push(`<section><p>${esc(status)}, ${esc(task.priority_name)} priority. Project <span class="mono">${esc(task.project_dir)}</span>.</p>
+  const agentName = AGENT_NAMES[task.agent || state.settings.default_agent] || "Claude";
+  const agentNow = task.current_agent && (task.agent || state.settings.default_agent) === "either" ? `, now ${AGENT_NAMES[task.current_agent]}` : "";
+  parts.push(`<section><p>${esc(status)}, ${esc(task.priority_name)} priority. Project <span class="mono">${esc(task.project_dir)}</span>. Agent: ${esc(agentName)}${esc(agentNow)}.</p>
     ${after}
     ${task.note ? `<p class="note-box">${esc(task.note)}</p>` : ""}
     ${task.status === "drafting" ? '<p class="drafting-mark">Claude is writing the prompt from your description. This usually takes 10 to 20 seconds.</p>' : ""}
@@ -806,9 +832,10 @@ function overviewHtml() {
     parts.push("<section><p class=\"hint\">This folder is not a git repository, so the task runs in the folder itself, without a branch.</p></section>");
   }
   if (runs.length) {
-    parts.push(`<section><h3>Attempts</h3><table><tr><th>Started</th><th>Took</th><th>Result</th><th>Exit</th><th>Session</th><th></th></tr>
+    parts.push(`<section><h3>Attempts</h3><table><tr><th>Started</th><th>Took</th><th>Result</th><th>Exit</th><th>Agent</th><th>Session</th><th></th></tr>
       ${runs.map((r) => `<tr><td>${when(r.started_at)}</td><td>${r.ended_at ? duration(r.ended_at - r.started_at) : "running"}</td>
         <td>${esc(r.result || "")}</td><td>${r.exit_code ?? ""}</td>
+        <td>${esc(AGENT_NAMES[r.agent || "claude"] || r.agent)}</td>
         <td title="${esc(r.session_note || "")}">${esc(r.session || "")}</td>
         <td><button class="btn small" data-log="${r.id}">Log</button></td></tr>`).join("")}</table></section>`);
   }
@@ -917,6 +944,17 @@ async function saveAnswers(queue) {
   await loadDetail();
 }
 
+const AGENT_NAMES = { claude: "Claude", codex: "Codex", either: "Either" };
+
+// A small mark on a card that is not done by the default agent, Claude
+// (design section 15): "Codex", or "Either" with the agent it uses now.
+function agentMark(t) {
+  const chosen = t.agent || state.settings.default_agent || "claude";
+  if (chosen === "claude") return "";
+  const now = chosen === "either" && t.current_agent ? ` (${AGENT_NAMES[t.current_agent]})` : "";
+  return `<span class="agent-mark" title="Done by ${esc(AGENT_NAMES[chosen])}${esc(now)}">${esc(AGENT_NAMES[chosen])}${esc(now)}</span>`;
+}
+
 function editHtml() {
   const t = detail.task;
   const locked = t.status === "running";
@@ -943,6 +981,7 @@ function editHtml() {
       <label>5-hour windows per attempt <input name="max_windows" value="${esc(t.max_windows || "")}" placeholder="Default" title="How many 5-hour windows a task works in a row before the other tasks get a turn and its attempt is counted" ${locked ? "disabled" : ""}></label>
       <label>Attempts <input name="max_attempts" type="number" min="1" value="${esc(t.max_attempts || "")}" placeholder="Default" ${locked ? "disabled" : ""}></label>
       <label>Continue the previous session <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is the setting in Settings, Queue" ${locked ? "disabled" : ""}>${opt("", `Default (${state.settings.resume_session ? "yes" : "no"})`, t.resume_session)}${opt("1", "Yes", t.resume_session)}${opt("0", "No", t.resume_session)}</select></label>
+      <label>Agent <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left. Another agent starts a new session." ${locked ? "disabled" : ""}>${opt("", `Default (${esc(AGENT_NAMES[state.settings.default_agent] || "Claude")})`, t.agent)}${Object.entries(AGENT_NAMES).map(([v, l]) => opt(v, l, t.agent)).join("")}</select></label>
     </div>
     <div class="row">
       <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="0.1" value="${esc(t.budget ?? "")}" placeholder="Default (${esc(state.settings.budget)})" title="How much of the week the task may spend, over all its attempts; ${esc(windowsText(t.budget ?? state.settings.budget))}"></label>
@@ -1654,6 +1693,9 @@ async function openSettings() {
   form.reserve.value = s.reserve;
   form.budget.value = s.budget;
   form.window_limit.value = s.window_limit;
+  form.codex_threshold.value = s.codex_threshold;
+  form.codex_reserve.value = s.codex_reserve;
+  form.default_agent.value = s.default_agent;
   form.away_enabled.checked = s.away_enabled;
   form.away_minutes.value = s.away_minutes;
   form.on_return.value = s.on_return;
@@ -1721,6 +1763,9 @@ function setupSettings() {
       reserve: Number(form.reserve.value),
       budget: Number(form.budget.value),
       window_limit: Number(form.window_limit.value),
+      codex_threshold: Number(form.codex_threshold.value),
+      codex_reserve: Number(form.codex_reserve.value),
+      default_agent: form.default_agent.value,
       away_enabled: form.away_enabled.checked,
       away_minutes: Number(form.away_minutes.value),
       on_return: form.on_return.value,

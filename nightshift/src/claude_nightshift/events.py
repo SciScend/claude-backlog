@@ -6,9 +6,10 @@ instead of the log, whose wording is for people and may change:
 
 - ``wait``: the run sleeps. ``reason`` is ``5-hour``, ``window-limit``,
   ``weekly``, ``reserve`` or ``usage-endpoint``; ``until`` the epoch it wakes
-  at; ``message`` the line it also logs.
+  at; ``message`` the line it also logs; ``agent`` the agent whose pool it
+  waits for (``claude`` or ``codex``).
 - ``wait-end``: the sleep is over (time up, or a changed limits file).
-- ``session``: a Claude session starts.
+- ``session``: a session of the agent starts.
 - ``resume-failed``: the session given with ``--resume-session`` could not be
   continued; ``session`` is its id.
 
@@ -29,7 +30,7 @@ logger = get_logger(__name__)
 
 # The version of what a wrapper relies on: options, exit codes, the files and
 # the JSON outputs. claude-backlog checks it through --capabilities.
-PROTOCOL = 1
+PROTOCOL = 2
 
 WAIT_REASONS = ("5-hour", "window-limit", "weekly", "reserve", "usage-endpoint")
 

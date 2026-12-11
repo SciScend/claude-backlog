@@ -15,7 +15,8 @@ import threading
 import time
 from pathlib import Path
 
-__all__ = ["NIGHTSHIFT_ENV", "PROTOCOL", "nightshift_command", "protocol_problem",
+__all__ = ["NIGHTSHIFT_ENV", "PROTOCOL", "agent_available", "nightshift_command",
+           "protocol_problem",
            "events_path", "read_events", "read_runs", "read_wait", "resume_failed",
            "RunsCache", "UsageCache"]
 
@@ -33,7 +34,7 @@ def nightshift_command() -> list[str]:
 # The protocol of nightshift's options, exit codes, files and JSON output
 # that this board is written for (claude_nightshift.events.PROTOCOL). Both
 # packages raise it together (design section 2, "The contract").
-PROTOCOL = 1
+PROTOCOL = 2
 
 
 @functools.cache
@@ -61,6 +62,16 @@ def protocol_problem(command: tuple[str, ...] | None = None) -> str | None:
         return (f"claude-nightshift {caps.get('version', '?')} speaks protocol "
                 f"{caps.get('protocol')}, this board needs protocol {PROTOCOL}")
     return None
+
+
+def agent_available(agent: str, command: tuple[str, ...] | None = None) -> bool:
+    """Does nightshift say that ``agent``'s CLI is installed here
+    (``--capabilities``, design section 15)? Claude is assumed to be."""
+    if agent == "claude":
+        return True
+    caps = _capabilities(tuple(command or nightshift_command())) or {}
+    info = (caps.get("agents") or {}).get(agent) or {}
+    return bool(info.get("cli"))
 
 
 def read_runs(timeout=20) -> dict:

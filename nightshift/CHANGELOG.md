@@ -2,6 +2,15 @@
 
 ## 1.1.0 - unreleased
 
+- `--agent codex` runs OpenAI's Codex CLI (`codex exec --json`) instead of
+  Claude Code. Codex usage is read with `cclimits --codex --json`, windows
+  told apart by their length (plans with only a weekly window work too), and
+  Codex has its own ledger (`nightshift-ledger-codex.json`) and window-cost
+  samples. Without a 5-hour window, `-w N` counts 5-hour blocks of session
+  time.
+- Protocol 2: `--agent`; `--capabilities` lists the agents and whether each
+  one's CLI and usage source are found; `wait` events carry `agent`;
+  `--usage-json` and `--runs-json` give each figure's `agent`.
 - claude-nightshift now lives in the claude-backlog repository, under
   `nightshift/`, and is released from there. Install it with
   `uv tool install "git+https://github.com/SciScend/claude-backlog#subdirectory=nightshift"`.

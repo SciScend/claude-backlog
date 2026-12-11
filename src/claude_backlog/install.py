@@ -31,6 +31,11 @@ def skill_path() -> Path:
     return Path.home() / ".claude" / "skills" / "backlog" / "SKILL.md"
 
 
+def codex_skill_path() -> Path:
+    """Where Codex finds a user's skills (``$backlog``), design section 15."""
+    return Path.home() / ".agents" / "skills" / "backlog" / "SKILL.md"
+
+
 def desktop_path() -> Path:
     return _data_home() / "applications" / "claude-backlog.desktop"
 
@@ -78,15 +83,23 @@ def _systemctl(*args) -> bool:
     return result.returncode == 0
 
 
-def _install_skill() -> None:
+def _install_skill(target=None, name="/backlog") -> None:
     source = Path(__file__).parent / "skill" / "SKILL.md"
-    target = skill_path()
+    target = target or skill_path()
     if target.exists() and SKILL_MARKER not in target.read_text(encoding="utf-8"):
-        print(f"  skipped the /backlog skill: {target} exists and is not ours")
+        print(f"  skipped the {name} skill: {target} exists and is not ours")
         return
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, target)
-    print(f"  /backlog skill: {target}")
+    print(f"  {name} skill: {target}")
+
+
+def _remove_skill(skill) -> None:
+    if skill.exists() and SKILL_MARKER in skill.read_text(encoding="utf-8"):
+        skill.unlink()
+        with contextlib.suppress(OSError):
+            skill.parent.rmdir()
+        print(f"  removed {skill}")
 
 
 def _check_linger() -> None:
@@ -138,6 +151,9 @@ def install(port, phone=False) -> int:
     unit.write_text(unit_text(), encoding="utf-8")
     print(f"  service: {unit}")
     _install_skill()
+    if shutil.which("codex"):
+        # The same skill for Codex sessions ($backlog).
+        _install_skill(codex_skill_path(), "Codex $backlog")
     desktop = desktop_path()
     desktop.parent.mkdir(parents=True, exist_ok=True)
     desktop.write_text(desktop_text(port), encoding="utf-8")
@@ -159,12 +175,8 @@ def uninstall() -> int:
         if path.exists():
             path.unlink()
             print(f"  removed {path}")
-    skill = skill_path()
-    if skill.exists() and SKILL_MARKER in skill.read_text(encoding="utf-8"):
-        skill.unlink()
-        with contextlib.suppress(OSError):
-            skill.parent.rmdir()
-        print(f"  removed {skill}")
+    _remove_skill(skill_path())
+    _remove_skill(codex_skill_path())
     _systemctl("daemon-reload")
     print("If you set up phone access, turn it off with: tailscale serve --https=443 off")
     return 0

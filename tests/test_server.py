@@ -91,6 +91,32 @@ def test_usage_from_nightshift_has_both_reset_times(backlog_home):
     assert usage["five_hour_pct"] == 3.0
     assert usage["five_hour_resets"] == 1792243200.0
 
+def test_codex_usage_only_where_codex_is_installed(backlog_home, monkeypatch):
+    service = Service(runner_=IdleRunner(), port=8765)
+    app = create_app(service)
+    with TestClient(app, base_url=LOCAL) as c:
+        assert c.get("/api/state").json()["codex_usage"] is None
+    service.close()
+    monkeypatch.setenv("FAKE_NS_CODEX", "1")
+    from claude_backlog import usage
+    usage._capabilities.cache_clear()
+    service = Service(runner_=IdleRunner(), port=8765)
+    app = create_app(service)
+    with TestClient(app, base_url=LOCAL) as c:
+        codex = c.post("/api/usage", json={}).json()["codex"]["usage"]
+        assert c.get("/api/state").json()["codex_usage"]["usage"]["agent"] == "codex"
+    service.close()
+    assert codex["weekly_pct"] == 41.0 and codex["five_hour_pct"] is None
+
+
+def test_a_task_can_be_given_an_agent(client, plain_dir):
+    task = post(client, "/api/tasks", {"prompt": "do it", "project_dir": str(plain_dir),
+                                       "agent": "codex"}).json()["task"]
+    assert task["agent"] == "codex"
+    changed = client.patch(f"/api/tasks/{task['id']}", json={"agent": "either"}).json()
+    assert changed["task"]["agent"] == "either"
+
+
 def test_index_and_static(client):
     assert "Claude Backlog" in client.get("/").text
     assert client.get("/static/app.js").status_code == 200

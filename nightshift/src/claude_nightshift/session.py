@@ -7,6 +7,7 @@ import re
 import subprocess
 import time
 
+from claude_nightshift import agents
 from claude_nightshift.control import set_current_process
 from claude_nightshift.limits import looks_like_limit
 from claude_nightshift.logsetup import get_logger, log_output
@@ -16,6 +17,7 @@ from claude_nightshift.usage import Usage
 __all__ = [
     "SessionResult",
     "classify",
+    "codex_event",
     "is_limit_message",
     "record_session_id",
     "run_session",
@@ -34,6 +36,10 @@ TRANSIENT_PATTERNS = (
     "503 service",
     "socket hang up",
 )
+
+# Errors of a Codex session that are worth a retry.
+CODEX_TRANSIENT = ("stream disconnected", "connection reset", "timed out",
+                   "error sending request", "500 internal server error")
 
 _MAX_TURNS_RE = re.compile(r"reached max turns", re.IGNORECASE)
 
@@ -80,6 +86,10 @@ class SessionResult:
         self.duration = 0.0  # wall-clock seconds the claude process ran
         # Did Claude answer at all? A resume that fails at start-up does not.
         self.assistant_seen = False
+        # Codex: a turn that completed, and the message of the last
+        # turn.failed or error event.
+        self.turn_completed = False
+        self.error_message = None
 
 
 def _render_stream_event(event):
@@ -188,6 +198,82 @@ def is_limit_message(event) -> bool:
     return False
 
 
+def _codex_limit(message) -> bool:
+    low = (message or "").lower()
+    return looks_like_limit(low) or "usage_limit" in low or "usage limit" in low
+
+
+def _codex_item_line(item):
+    """A human-readable line for a finished Codex item, or None."""
+    itype = item.get("type")
+    if itype == "agent_message":
+        return (item.get("text") or "").strip() or None
+    if itype == "command_execution":
+        command = str(item.get("command") or "").replace("\n", " ")
+        if len(command) > 100:
+            command = command[:97] + "..."
+        return f"\u23fa Bash({command})"
+    if itype == "file_change":
+        paths = ", ".join(str(c.get("path")) for c in item.get("changes") or [])
+        return f"\u23fa Edit({paths})" if paths else None
+    if itype == "mcp_tool_call":
+        return f"\u23fa {item.get('server', 'mcp')}.{item.get('tool', 'tool')}()"
+    if itype == "web_search":
+        return f"\u23fa WebSearch({item.get('query', '')})"
+    if itype == "error":
+        return f"error: {item.get('message', '')}"
+    return None
+
+
+def codex_event(event, session, ledger=None):
+    """Take one ``codex exec --json`` event into ``session``. Returns the
+    line to show for it, or None."""
+    etype = event.get("type") or ""
+    if etype == "thread.started":
+        thread_id = event.get("thread_id")
+        if thread_id:
+            if thread_id != session.session_id:
+                record_session_id(thread_id)
+            session.session_id = thread_id
+        return None
+    if etype.startswith("item."):
+        session.assistant_seen = True
+        if etype == "item.completed":
+            return _codex_item_line(event.get("item") or {})
+        return None
+    if etype == "turn.completed":
+        session.assistant_seen = True
+        session.turn_completed = True
+        usage = event.get("usage") or {}
+        if ledger and usage:
+            def tokens(key):
+                try:
+                    return float(usage.get(key) or 0)
+                except (TypeError, ValueError):
+                    return 0.0
+            cached = tokens("cached_input_tokens")
+            session.codex_turns = getattr(session, "codex_turns", 0) + 1
+            ledger.message({
+                "id": f"turn-{session.codex_turns}",
+                "model": "codex",
+                "usage": {
+                    "input_tokens": max(0.0, tokens("input_tokens") - cached),
+                    "cache_read_input_tokens": cached,
+                    "output_tokens": tokens("output_tokens")
+                    + tokens("reasoning_output_tokens"),
+                },
+            })
+        return "\u2014 turn completed"
+    if etype in ("turn.failed", "error"):
+        error = event.get("error") if etype == "turn.failed" else event
+        message = str((error or {}).get("message") or "")
+        session.error_message = message
+        if _codex_limit(message):
+            session.limit_seen = True
+        return f"\u2014 {etype}: {message}" if message else f"\u2014 {etype}"
+    return None
+
+
 def run_session(cmd, structured=True, ledger=None) -> SessionResult:
     """Launch one claude process, stream its output, and collect what we need.
 
@@ -234,6 +320,13 @@ def run_session(cmd, structured=True, ledger=None) -> SessionResult:
             log_output(line)
             if looks_like_limit(line):
                 session.text_limit_seen = True
+            continue
+
+        if agents.current_name() == "codex":
+            rendered = codex_event(event, session, ledger)
+            if rendered:
+                print(rendered + "\n", end="", flush=True)
+                log_output(rendered + "\n")
             continue
 
         etype = event.get("type")
@@ -287,6 +380,9 @@ def classify(session: SessionResult) -> str:
     """
     result = session.result
 
+    if agents.current_name() == "codex":
+        return _classify_codex(session)
+
     if session.limit_seen:
         # Before the result: a limit hit mid-session can still be followed by
         # a "success" result, and that is not a finished task.
@@ -323,4 +419,18 @@ def classify(session: SessionResult) -> str:
     if any(pattern in lowered for pattern in TRANSIENT_PATTERNS):
         return "transient"
 
+    return "failed"
+
+
+def _classify_codex(session: SessionResult) -> str:
+    """:func:`classify` for a ``codex exec --json`` session."""
+    if session.limit_seen or session.text_limit_seen:
+        return "limit"
+    if session.returncode == 0 and session.error_message is None:
+        return "success"
+    if session.returncode == 0 and session.turn_completed:
+        return "success"
+    lowered = ((session.error_message or "") + " " + session.output_text).lower()
+    if any(pattern in lowered for pattern in TRANSIENT_PATTERNS + CODEX_TRANSIENT):
+        return "transient"
     return "failed"

@@ -789,7 +789,7 @@ def test_a_task_set_to_yes_continues_with_the_setting_off(conn, plain_dir, plan,
     assert session_rows(conn, task["id"])[1] == ("continued", "own-1")
 
 
-@pytest.mark.parametrize("protocol", ["none", "0", "2"])
+@pytest.mark.parametrize("protocol", ["none", "1", "3"])
 def test_a_nightshift_of_another_protocol_runs_nothing(conn, plain_dir, plan, calls,
                                                        make_runner, monkeypatch,
                                                        protocol):
