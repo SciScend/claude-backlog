@@ -101,6 +101,8 @@ Other ways in, for when the browser is not the easiest:
 - CLI: `claude-backlog add`, `list`, `go`, `stop` (section 9).
 - A Claude Code skill, `/backlog`, that turns the task being discussed in
   the current session into a backlog task (section 7).
+- Codex, as an agent that adds tasks (the same skill) and as an agent
+  that does them (section 15).
 
 ### Why a service
 
@@ -1456,3 +1458,238 @@ Decided in review (2026-10-18):
     The old SciScend/claude-nightshift repository is archived (read-only)
     with a README that points here; its CI badge and workflow were
     removed first, so it does not show a run that never started.
+14. **Other agents** (2026-12-12): a task can be done by Codex instead
+    of Claude, or by either (section 15). nightshift gets an agent
+    adapter (`--agent`) and reads Codex usage with cclimits; each agent
+    has its own weekly pool, settings and ledger. Backlog only records
+    the task's agent and, for an `either` task, moves it to the other
+    agent on exit `3`, `5` or `7`; it still judges no usage itself.
+
+## 15. Other agents (Codex)
+
+Status: reviewed (2026-12-12). Nothing here is implemented.
+
+Everything above assumes that the agent is Claude Code. This section
+describes how a task can be done by another coding agent instead, starting
+with OpenAI's Codex CLI, and how other agents can put tasks into the
+backlog. Codex is the first one because it has what an unattended run
+needs: a non-interactive mode with a JSONL event stream, sessions that can
+be continued by id, `AGENTS.md`, and subscription usage limits that can be
+read without spending anything. The design keeps a place for further
+agents, but only Codex is planned.
+
+The rules of section 2 stay: backlog does not read or judge usage itself.
+Everything that is about an agent's session or its usage goes into
+nightshift; backlog only says which agent a task uses and acts on the
+same exit codes.
+
+### Two directions
+
+1. **Codex adds tasks** (the easy part). A Codex session can already run
+   `claude-backlog add`; what is missing is the guidance the `/backlog`
+   skill gives Claude. Codex reads skills in the same `SKILL.md` format
+   (checked 2026-12-11: user skills in `~/.agents/skills/<name>/`, called
+   with `$backlog` or chosen by their description). `claude-backlog
+   install` also writes the skill there by default when `codex` is on
+   `PATH` (it is one small file, and `uninstall` removes it), with the
+   same "not ours, skipped" rule as for `~/.claude/skills`. The skill text
+   is made agent-neutral ("the agent", "the next session"), and it asks
+   which agent should do the task (below), defaulting to the setting.
+2. **Codex does tasks** (the main part). A task has an agent, `claude`,
+   `codex` or `either`; the runner passes it to nightshift, which starts the right
+   CLI, reads the right usage and keeps the right budget.
+
+### The task's agent
+
+- New column `agent` in **tasks** (`claude`, `codex` or `either`; empty
+  means the setting `default_agent`, which is `claude`), and `agent` in
+  **runs**, so the report shows who did each attempt.
+- Task file: `agent: codex`. CLI: `claude-backlog add --agent codex`.
+- A task keeps the agent I chose, also when that agent's pool is spent:
+  it waits or rests as in section 4. Only a task marked `either` may be
+  moved to the other agent (below, "Either agent").
+- The board: an agent choice in the new task form and in the detail
+  panel, a small agent mark on each card, and one usage bar per agent
+  that is installed (section 3, "Header").
+- The agent can be changed while the task is not running. A session
+  cannot be continued by another agent, so the next attempt after a
+  change starts fresh (`session_note`: "agent changed"), from `STATE.md`
+  and the branch as usual.
+- Drafting the prompt (section 3, "New task form") and the conflict
+  tasks ("Update with Claude", "Combine with Claude") keep using Claude
+  in this version. Drafting with Codex can come later; it needs no
+  nightshift change, only `codex exec` with no tools allowed.
+
+### Running a Codex session (nightshift)
+
+nightshift gets `--agent claude|codex` (default `claude`, so nightshift
+on its own behaves as today). Inside nightshift the agent is a small
+adapter with four jobs: build the command for a fresh session and for a
+continued one, turn the event stream into session results, tell a usage
+limit from other errors, and read usage. The Claude adapter is today's
+code moved behind that interface. The Codex adapter:
+
+- **Fresh session**: in the task's working directory,
+  `codex exec --json --skip-git-repo-check
+  --sandbox danger-full-access -c approval_policy="never"
+  [-m <model>] [-c model_reasoning_effort=<effort>] -`, with the prompt
+  on stdin. Full access matches Claude's
+  `--dangerously-skip-permissions`; the safety is the worktree and the
+  README's safety section, not the sandbox. `workspace-write` is not
+  enough: the task folder `tasks/<id>/` and the worktree's git directory
+  (`<repo>/.git/worktrees/<id>`, where every commit writes) are outside
+  the working directory. The exact flags are checked against the
+  installed Codex when this is built; they have changed before (for
+  example `--full-auto` was removed).
+- **Continued session**: `codex exec resume <session id> ... -` with the
+  same "continue" prompt nightshift gives Claude. The session id is the
+  `thread_id` of the `thread.started` event, written to `--session-file`
+  like a Claude session id. A resume that fails is a `resume-failed`
+  event and a fresh start, as for Claude.
+- **Events**: `codex exec --json` prints `thread.started`,
+  `turn.started`, `turn.completed` (with token counts), `turn.failed`,
+  `item.*` and `error`. The log shows them like Claude's stream; the
+  token counts of `turn.completed` go to the ledger, which splits a rise
+  in usage between runs by tokens (section 4, "Budgets"), as it does for
+  Claude.
+- **Done or not**: a session that ends with `turn.completed` is a
+  success; the task is finished only when `SUMMARY.md` exists, as for
+  Claude (section 6, step 5). A `turn.failed` or `error` that is a usage
+  limit counts as a limit (wait for the reset and continue the same
+  session); any other is a failure with retries, as for Claude.
+- **Project instructions**: Codex reads `AGENTS.md`, not `CLAUDE.md`.
+  The preamble (section 6) stays the same text for both agents; it does
+  not name the agent.
+
+### Reading Codex usage: cclimits
+
+Claude's usage comes from Claude's own stream and the OAuth usage
+endpoint, with `cclimits --claude --json` as the last fallback (nightshift
+README). For Codex, [cclimits](https://github.com/cruzanstx/cclimits)
+(MIT, Python, installed with `npm install -g cclimits` or as a single
+script) is the source:
+
+```
+cclimits --codex --json --cached --cache-ttl 60
+```
+
+cclimits asks the installed Codex itself (`codex app-server`, the
+read-only `account/rateLimits/read` call) and falls back to the ChatGPT
+usage endpoint with `~/.codex/auth.json`. Nothing is spent and no
+credentials pass through nightshift. The cache keeps parallel tasks and
+the board's usage bar from starting an app-server every few seconds.
+
+What nightshift reads from the `codex` object of the output (cclimits
+1.7.4, 2026-12-10; the output has no documented schema, so a recorded
+sample is part of nightshift's tests):
+
+| Field | Use |
+|---|---|
+| `status` = `ok`, or `error` | readable or not |
+| `primary_window`, `secondary_window`: `used_percent`, `resets_at`, `window_duration_minutes` | the two windows |
+| `limit_reached`, `rate_limit_reached_type` | a limit is reached now |
+| `plan` | shown on the board |
+
+Windows are told apart by `window_duration_minutes`, not by their slot
+(cclimits does the same: OpenAI does not keep the 5-hour window in the
+first slot). A window of at most a day is the **short window**, a longer
+one the **weekly** window.
+
+- **Unreadable**: cclimits missing, its `error` set, or no weekly window
+  is exit `5` after the same hour of waiting as for Claude. The board
+  says "Codex usage could not be read (is cclimits installed?)".
+- **Plans without a short window**: Codex plans change; in 2026 the
+  5-hour limit was removed for some plans and restored for others. When
+  there is no short window, the window limit does not apply, and
+  windows per attempt count 5-hour blocks of the attempt's time instead
+  of limit hits, so an attempt still ends and other tasks get a turn.
+- **Credits**: a ChatGPT plan can buy credits past a limit. nightshift
+  never spends them: at a limit it waits for the reset, as for Claude.
+
+### Budgets per agent
+
+Claude and Codex are separate subscriptions with separate weekly pools,
+so every number of section 4, "Budgets", belongs to one agent's pool:
+
+- "Never above" and "Keep for me" are settings per agent
+  (`threshold`, `reserve` for Claude as today; `codex_threshold`,
+  `codex_reserve`, same defaults). Backlog writes the right pair into the
+  task's limits file.
+- A task's budget, "use what I leave unused" and 5-hour window limit are
+  in percent of its own agent's pool. The figures of section 4 (a full
+  5-hour window costs about 7-8% of the week) are Claude's; the board
+  does not show "~ N windows" for Codex until such a figure is known.
+- nightshift's ledger keeps a pool per agent: it splits a rise in Codex
+  usage only between Codex runs, and "what I spent" is per agent too.
+  `--runs-json` gives each run's agent.
+- A queue can run Claude and Codex tasks together (section 4, "Several
+  tasks at once"). Exit `3` ("never above" reached) then stops only new
+  tasks of that agent; the queue goes on with the other agent's tasks,
+  and stops when no task is left that may run. Exit `5` pauses only that
+  agent's tasks. The report says which pool stopped what.
+
+### Either agent
+
+A task marked `either` may be done by Claude or Codex, whichever pool
+has room. Backlog still decides nothing from usage figures (section 2);
+it acts on exit codes only:
+
+- The task starts with its **current agent**: the agent of its last
+  attempt, or `default_agent` for the first one. The run records it.
+- When nightshift exits `3` (that pool reached "never above"), `7` (the
+  task's budget in that pool is spent) or `5` (that pool's usage cannot
+  be read) for it, the task's current agent becomes the other one, and
+  the task goes back to the queue without counting an attempt. It starts
+  again at its turn, with the other agent. A task that must rest (exit
+  `7`) does not rest when the other agent may still take it.
+- Once a pool has given exit `3` or `5` in this run, an `either` task
+  starts with the other agent directly, without trying that pool first.
+- When both agents have given one of these exit codes for the task, it
+  is handled as section 6 says for the last one (deferred, rests, or
+  pauses the run), and it starts with whichever agent comes free first.
+- The task's budget is per pool: up to its budget of Claude's week and
+  up to its budget of Codex's week. nightshift keeps them apart by task
+  key and agent.
+- Moving to the other agent starts a fresh session (`session_note`:
+  "agent changed"), from `STATE.md` and the branch. The card shows the
+  current agent and, in the panel, which agent did each attempt.
+
+### Contract changes
+
+All in nightshift, with `PROTOCOL` raised to 2 in both packages and the
+contract test updated (section 2):
+
+1. `--agent claude|codex` for a run, and for `--usage-json`, which then
+   prints that agent's usage (the short window may be missing).
+2. `--capabilities` adds `"agents"`: the agents this nightshift supports
+   and whether each one's CLI and usage source are found, so the board
+   offers Codex only where it can run.
+3. Events and exit codes stay the same; `wait` gets an `agent` field.
+4. The ledger keeps an `agent` per run and per pool (a migration gives
+   the existing runs `claude`).
+
+### Out of scope here
+
+- Agents other than Claude and Codex, though the adapter is meant to make
+  one more a small, self-contained contribution, like a presence detector.
+- Moving a task between agents in the middle of an attempt: an `either`
+  task changes agent only between attempts.
+- Spending Codex credits or API keys (pay per token): only the
+  subscription's limits are used.
+- Codex Cloud tasks: tasks run on this machine, in a worktree.
+
+### Decided in review (2026-12-12)
+
+1. **The Codex skill** is installed by default whenever `codex` is on
+   `PATH`. It costs nothing when unused, and an opt-in flag would mean
+   most Codex users never find it.
+2. **Sandbox**: Codex runs with `danger-full-access`, the equivalent of
+   Claude's `--dangerously-skip-permissions`. `workspace-write` plus
+   `--add-dir` for the task folder and the repository's git directory
+   was considered: it would give write access to the whole `.git` of my
+   original repository anyway, so it protects little, and it would make
+   Codex behave differently from Claude in the same worktree. The worktree
+   and the README's safety section stay the protection for both.
+3. **Picking the agent**: the queue keeps the agent I chose. Only a task
+   marked `either` is moved to the other agent when its pool is spent
+   ("Either agent" above).
