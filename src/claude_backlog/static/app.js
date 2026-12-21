@@ -16,6 +16,7 @@ let detail = null;
 let logState = { run: null, offset: 0, text: "" };
 const tailCache = {}; // task id -> the last lines of its log
 const waitCache = {}; // task id -> what nightshift is waiting for, or null
+const workedCache = {}; // task id -> {worked, at}: seconds worked, without the waits, at server time "at"
 
 // --- helpers ----------------------------------------------------------------
 
@@ -468,11 +469,25 @@ function waitOf(taskId) {
   return (run && run.waiting) || null;
 }
 
+// How long a running task has worked, without the waits: it stands still
+// while nightshift waits and goes on when the wait ends. From the same
+// source as waitOf, so the two agree.
+function workedOf(taskId, since) {
+  let worked = workedCache[taskId];
+  if (!(taskId in waitCache)) {
+    const run = ((state && state.runner.tasks) || []).find((r) => r.task_id === taskId);
+    worked = run && run.worked != null ? { worked: run.worked, at: run.worked_at } : null;
+  }
+  if (!worked) return nowSeconds() - since;
+  if (waitOf(taskId)) return worked.worked;
+  return worked.worked + Math.max(0, nowSeconds() - worked.at);
+}
+
 // The big line of a running card: how long it has worked, or, while
 // nightshift sleeps out a limit, how long until it goes on.
 function bigLine(taskId, since) {
   const wait = waitOf(taskId);
-  if (!wait) return clock(nowSeconds() - since);
+  if (!wait) return clock(workedOf(taskId, since));
   if (wait.until <= nowSeconds()) return "Going on";
   return `Goes on in ${left(wait.until - nowSeconds())}`;
 }
@@ -488,7 +503,10 @@ function showWait(taskId) {
   const big = $(".clock", card);
   if (big) big.textContent = bigLine(taskId, Number(big.dataset.since));
   const worked = $(".worked", card);
-  if (worked) worked.textContent = wait ? `running ${duration(nowSeconds() - Number(big.dataset.since))}` : "";
+  if (worked) worked.textContent = wait ? `worked ${duration(workedOf(taskId, Number(big.dataset.since)))}` : "";
+  for (const took of $$(`[data-took="${CSS.escape(taskId)}"]`)) {
+    took.textContent = `running, ${duration(workedOf(taskId, Number(took.dataset.since)))}`;
+  }
   $("#status-line").innerHTML = statusLine();
 }
 
@@ -504,7 +522,7 @@ function runningTicket(task) {
       <div class="title">${esc(task.title)}</div>
       <div class="clock" data-since="${started}">${esc(bigLine(task.id, started))}</div>
       <div class="wait" data-wait="${esc(task.id)}" title="${esc(wait ? wait.line : "")}">${esc(waitText(wait))}</div>
-      <div class="meta"><span class="worked">${wait ? `running ${duration(nowSeconds() - started)}` : ""}</span><span>${esc(task.project_name)}</span><span>attempt ${task.attempts + 1}</span>
+      <div class="meta"><span class="worked">${wait ? `worked ${duration(workedOf(task.id, started))}` : ""}</span><span>${esc(task.project_name)}</span><span>attempt ${task.attempts + 1}</span>
         ${spent ? `<span>${esc(spent)}</span>` : ""}
         ${task.branch ? `<span>${esc(task.branch)}</span>` : ""}</div>
       <div class="tail" data-tail="${esc(task.id)}">${esc(tailCache[task.id] || "")}</div>
@@ -553,6 +571,7 @@ async function pollTail(taskId) {
     const lines = data.text.trimEnd().split("\n").slice(-8).join("\n");
     tailCache[taskId] = lines;
     waitCache[taskId] = data.running ? data.waiting || null : null;
+    workedCache[taskId] = data.running && data.worked != null ? { worked: data.worked, at: data.worked_at } : null;
     const el = $(`.tail[data-tail="${CSS.escape(taskId)}"]`);
     if (el) el.textContent = lines;
     showWait(taskId);
@@ -807,7 +826,7 @@ function overviewHtml() {
   }
   if (runs.length) {
     parts.push(`<section><h3>Attempts</h3><table><tr><th>Started</th><th>Took</th><th>Result</th><th>Exit</th><th>Session</th><th></th></tr>
-      ${runs.map((r) => `<tr><td>${when(r.started_at)}</td><td>${r.ended_at ? duration(r.ended_at - r.started_at) : "running"}</td>
+      ${runs.map((r) => `<tr><td>${when(r.started_at)}</td><td${r.ended_at ? "" : ` data-took="${esc(task.id)}" data-since="${r.started_at}"`}>${r.ended_at ? duration(r.worked) : `running, ${duration(workedOf(task.id, r.started_at))}`}</td>
         <td>${esc(r.result || "")}</td><td>${r.exit_code ?? ""}</td>
         <td title="${esc(r.session_note || "")}">${esc(r.session || "")}</td>
         <td><button class="btn small" data-log="${r.id}">Log</button></td></tr>`).join("")}</table></section>`);
