@@ -19,6 +19,13 @@ const waitCache = {}; // task id -> what nightshift is waiting for, or null
 
 // --- helpers ----------------------------------------------------------------
 
+// "53. Title": the number is the last part of the id, the one the command
+// line and the branch names show too.
+function numbered(id, title) {
+  const number = /-(\d+)$/.exec(id || "");
+  return number ? `${number[1]}. ${title}` : title;
+}
+
 function esc(text) {
   return String(text ?? "").replace(/[&<>"']/g, (c) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -335,7 +342,7 @@ function statusLine() {
     const why = runner.trigger === "away" ? "because you are away" : "with Run now";
     const names = working.map((t) => {
       const wait = waitOf(t.id);
-      return `<span class="live">${esc(t.title)}</span>${wait ? ` (${esc(waitShort(wait))})` : ""}`;
+      return `<span class="live">${esc(numbered(t.id, t.title))}</span>${wait ? ` (${esc(waitShort(wait))})` : ""}`;
     });
     let line = names.length
       ? `Working on ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]}, started ${why}.`
@@ -389,17 +396,17 @@ function ticket(task) {
   if (task.effort) meta.push(`<span>effort ${esc(task.effort)}</span>`);
   if (!task.in_git) meta.push("<span>runs in place, no branch</span>");
   if (task.attempts && task.status !== "done") meta.push(`<span>attempt ${task.attempts}</span>`);
-  if (task.waiting) meta.push(`<span class="warn">waits for ${esc(task.after_title)}</span>`);
-  else if (task.after_title && !task.attempts) meta.push(`<span>after ${esc(task.after_title)}</span>`);
+  if (task.waiting) meta.push(`<span class="warn">waits for ${esc(numbered(task.after_task, task.after_title))}</span>`);
+  else if (task.after_title && !task.attempts) meta.push(`<span>after ${esc(numbered(task.after_task, task.after_title))}</span>`);
   if (task.status === "done") {
     meta.push(`<span>done ${when(task.finished_at)}</span>`);
     if (task.commits) meta.push(`<span>${task.commits} commit${task.commits === 1 ? "" : "s"}</span>`);
     if (task.decisions) meta.push(`<span>${task.decisions} decision${task.decisions === 1 ? "" : "s"} for you</span>`);
   }
   if (task.merged) meta.push("<span>merged</span>");
-  if (task.included_in) meta.push(`<span>in the branch of ${esc(task.included_in.with)}</span>`);
-  for (const c of task.conflicts || []) meta.push(`<span class="warn">merge conflict with ${esc(c.with)}</span>`);
-  for (const o of task.overlaps || []) meta.push(`<span class="warn">may change the same files as ${esc(o.with)}</span>`);
+  if (task.included_in) meta.push(`<span>in the branch of ${esc(numbered(task.included_in.task_id, task.included_in.with))}</span>`);
+  for (const c of task.conflicts || []) meta.push(`<span class="warn">merge conflict with ${esc(numbered(c.task_id, c.with))}</span>`);
+  for (const o of task.overlaps || []) meta.push(`<span class="warn">may change the same files as ${esc(numbered(o.task_id, o.with))}</span>`);
   const movable = task.status === "queued" || task.status === "hold";
   let moves = "";
   if (task.status === "queued") {
@@ -423,7 +430,7 @@ function ticket(task) {
   const isNew = task.new && (task.status === "done" || task.status === "attention");
   return `<article class="ticket ${task.status}${task.paused ? " paused" : ""}" data-id="${esc(task.id)}"
       draggable="${movable || task.status === "done" || task.status === "attention"}" tabindex="0">
-    <div class="title">${esc(task.title)}${isNew ? '<span class="new">new</span>' : ""}</div>
+    <div class="title">${esc(numbered(task.id, task.title))}${isNew ? '<span class="new">new</span>' : ""}</div>
     <div class="meta">${meta.join("")}</div>
     ${restText(task) ? `<div class="note">${esc(restText(task))}</div>` : task.note && task.status !== "done" ? `<div class="note">${esc(task.note)}</div>` : ""}
     ${task.draft_error ? `<div class="note">${esc(task.draft_error)}${task.draft_retry_at ? `<br>${esc(draftRetryText(task))}` : ""}</div>` : ""}
@@ -501,7 +508,7 @@ function runningTicket(task) {
   return `<article class="ticket running${wait ? " waiting" : ""}" data-id="${esc(task.id)}" tabindex="0">
     <div class="light"></div>
     <div class="inner">
-      <div class="title">${esc(task.title)}</div>
+      <div class="title">${esc(numbered(task.id, task.title))}</div>
       <div class="clock" data-since="${started}">${esc(bigLine(task.id, started))}</div>
       <div class="wait" data-wait="${esc(task.id)}" title="${esc(wait ? wait.line : "")}">${esc(waitText(wait))}</div>
       <div class="meta"><span class="worked">${wait ? `running ${duration(nowSeconds() - started)}` : ""}</span><span>${esc(task.project_name)}</span><span>attempt ${task.attempts + 1}</span>
@@ -734,7 +741,7 @@ async function loadDetail() {
 function renderPanel() {
   if (!detail) return;
   const task = detail.task;
-  $("#panel-title").textContent = task.title;
+  $("#panel-title").textContent = numbered(task.id, task.title);
   for (const b of $$("#panel-tabs button")) b.classList.toggle("active", b.dataset.tab === openTab);
   const body = $("#panel-body");
   if (openTab === "overview") {
@@ -775,7 +782,7 @@ function overviewHtml() {
   if (task.status !== "running") actions.push(["delete", "Delete"]);
   const parts = [];
   const after = task.after_title
-    ? `<p>${task.waiting ? "Waits for" : "Starts after"} "${esc(task.after_title)}"${task.attempts ? "" : ": its branch starts from that task's branch, unless that one is merged already"}.</p>`
+    ? `<p>${task.waiting ? "Waits for" : "Starts after"} "${esc(numbered(task.after_task, task.after_title))}"${task.attempts ? "" : ": its branch starts from that task's branch, unless that one is merged already"}.</p>`
     : "";
   const status = detail.waiting ? `Running, ${waitText(detail.waiting).replace(/^W/, "w")}` : STATUS_NAMES[task.status];
   parts.push(`<section><p>${esc(status)}, ${esc(task.priority_name)} priority. Project <span class="mono">${esc(task.project_dir)}</span>.</p>
@@ -794,7 +801,7 @@ function overviewHtml() {
   if (task.branch) {
     parts.push(`<section><h3>Branch</h3>
       <p><span class="mono">${esc(task.branch)}</span>, from ${esc(task.base_ref || task.base_branch || "")} at <span class="mono">${esc((task.base_commit || "").slice(0, 10))}</span>. ${commits.length} commit${commits.length === 1 ? "" : "s"}.</p>
-      ${task.base_ref ? `<p class="hint">That is the branch of "${esc(task.after_title || task.after_task || "")}", not merged into ${esc(task.base_branch || "the base branch")} when this task started, so merging this branch brings in that task's work too.</p>` : ""}
+      ${task.base_ref ? `<p class="hint">That is the branch of "${esc(task.after_title ? numbered(task.after_task, task.after_title) : task.after_task || "")}", not merged into ${esc(task.base_branch || "the base branch")} when this task started, so merging this branch brings in that task's work too.</p>` : ""}
       ${task.worktree ? `<p>Worktree: <span class="mono">${esc(task.worktree)}</span></p>` : ""}
       ${mergeHintHtml(merge)}
       ${detail.merge_command ? `<div class="copy"><code>${esc(detail.merge_command)}</code><button class="btn small" data-copy="${esc(detail.merge_command)}">Copy</button></div>` : ""}
@@ -834,14 +841,14 @@ function fileList(files) {
 function mergeCheckHtml(task) {
   const parts = [];
   if (task.included_in) {
-    parts.push(`<p>This branch is part of the branch of "${esc(task.included_in.with)}": merging that one brings this work in too.</p>`);
+    parts.push(`<p>This branch is part of the branch of "${esc(numbered(task.included_in.task_id, task.included_in.with))}": merging that one brings this work in too.</p>`);
   }
   const followers = task.followers || [];
   const canResolve = task.status === "done" && !followers.length;
   const isDone = (id) => state.tasks.some((t) => t.id === id && t.status === "done");
   for (const c of task.conflicts || []) {
     if (c.task_id) {
-      parts.push(`<div class="note-box"><p>This branch and the branch of "${esc(c.with)}" both change ${fileList(c.files)}, so merging both would conflict.</p>
+      parts.push(`<div class="note-box"><p>This branch and the branch of "${esc(numbered(c.task_id, c.with))}" both change ${fileList(c.files)}, so merging both would conflict.</p>
         ${canResolve && isDone(c.task_id) ? `<button class="btn small" data-resolve="${esc(c.task_id)}">Combine with Claude</button>` : ""}</div>`);
     } else {
       parts.push(`<div class="note-box"><p>Merging this branch into ${esc(c.with)} would conflict in ${fileList(c.files)}: ${esc(c.with)} has changed since the task started.</p>
@@ -850,7 +857,7 @@ function mergeCheckHtml(task) {
   }
   if (task.conflicts && task.conflicts.length) {
     parts.push(followers.length
-      ? `<p class="hint">"${esc(followers[0].with)}" builds on this branch; merge that one once it is done.</p>`
+      ? `<p class="hint">"${esc(numbered(followers[0].task_id, followers[0].with))}" builds on this branch; merge that one once it is done.</p>`
       : `<p class="hint">The task itself finished; only merging needs care. ${task.status === "done"
         ? "Update with Claude queues a task that starts from this branch, merges the newer branch into it, resolves the conflicts and runs the checks; Combine with Claude does the same with the other task's branch. You then merge that task's branch, which brings this one in. Or merge one branch first and resolve the rest by hand."
         : "Merge one branch first and resolve the rest by hand, or run this task again."}</p>`);
@@ -865,7 +872,7 @@ function overlapsHtml(task) {
   return `<section><h3>Same files as other tasks</h3>
     ${task.overlaps.map((o) => {
       const started = ["running", "done", "attention"].includes(statusOf(o.task_id));
-      return `<div class="note-box"><p>The prompt names ${fileList(o.files)}, which "${esc(o.with)}" ${started ? "changes" : "names"} too. That task runs first, and this one would start without its work, so the two branches may conflict when both are merged.</p>
+      return `<div class="note-box"><p>The prompt names ${fileList(o.files)}, which "${esc(numbered(o.task_id, o.with))}" ${started ? "changes" : "names"} too. That task runs first, and this one would start without its work, so the two branches may conflict when both are merged.</p>
         <button class="btn small" data-start-after="${esc(o.task_id)}">Start after it</button></div>`;
     }).join("")}
     <p class="hint">Start after it: this task waits for that one and starts from its branch, so merging this one brings in both. Leave it as it is if the tasks change different parts of these files.</p></section>`;
@@ -959,7 +966,7 @@ function afterChoices(root, exceptId, current) {
   const sameRepo = (t) => (t.repo_root || t.project_dir) === root;
   const list = state.tasks.filter((t) => t.id !== exceptId && sameRepo(t));
   const names = { hold: "on hold", queued: "queued", running: "running", done: "done", attention: "needs attention" };
-  const choices = list.map((t) => ({ id: t.id, label: `${t.title} (${names[t.status] || t.status})` }));
+  const choices = list.map((t) => ({ id: t.id, label: `${numbered(t.id, t.title)} (${names[t.status] || t.status})` }));
   if (current && !choices.some((c) => c.id === current)) choices.push({ id: current, label: current });
   return choices;
 }
@@ -1039,7 +1046,7 @@ function setupPanel() {
     if (resolve) {
       const result = await act(api("POST", `/api/tasks/${encodeURIComponent(openTaskId)}/action`,
         { action: "resolve", with: resolve.dataset.resolve || null }));
-      if (result) toast(`Queued "${result.task.title}".`);
+      if (result) toast(`Queued "${numbered(result.task.id, result.task.title)}".`);
       return loadDetail();
     }
     const startAfter = e.target.closest("[data-start-after]");
@@ -1353,7 +1360,7 @@ function showUnmerged(root) {
   box.hidden = !open.length;
   if (!open.length) return;
   box.textContent = `${open.length === 1 ? "1 task of this project is" : `${open.length} tasks of this project are`} not merged yet: `
-    + open.map((t) => `${t.title} (${names[t.status] || t.status})`).join(", ")
+    + open.map((t) => `${numbered(t.id, t.title)} (${names[t.status] || t.status})`).join(", ")
     + ". The new task starts without their work: if it changes the same files as one of them, choose \"after\" that task in Start from.";
 }
 

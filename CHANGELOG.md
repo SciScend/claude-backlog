@@ -4,6 +4,9 @@
 
 First version.
 
+- The board shows each task's number before its title ("53. Fix the
+  imports"): on the cards, in the panel and where another task is named.
+  It is the number at the end of the task's id.
 - claude-nightshift moved into this repository (`nightshift/`, a uv
   workspace member, with its history). Installing claude-backlog installs
   the nightshift of the same commit; an editable install of a checkout

@@ -262,7 +262,8 @@ prompt).
 
 ### Task card and detail panel
 
-The card shows the title, the project (folder name), priority, model and
+The card shows the title with the task's number before it ("53. Fix the
+imports"; the number at the end of its id), the project (folder name), priority, model and
 effort when they differ from the defaults, and attempts so far. A task that
 starts after another one says so ("waits for ..." until that task is
 done). A finished task's card says when its branch is already merged, or
