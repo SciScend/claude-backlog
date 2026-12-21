@@ -77,11 +77,16 @@ def main():
         Path(args[args.index("--session-file") + 1]).write_text(
             (f"session-{number}" if session == "auto" else session) + "\n")
     if step.get("wait"):
-        # nightshift sleeps on a limit: {"reason", "minutes"}.
+        # nightshift sleeps on a limit: {"reason", "minutes"}, and with
+        # "seconds" it wakes up after that long.
         wait = step["wait"]
         event(args, "wait", reason=wait["reason"],
               until=time.time() + wait.get("minutes", 47) * 60,
               message=wait.get("message", "waiting"))
+        if "seconds" in wait:
+            # A wait that ends: sleep it out, then say so.
+            time.sleep(wait["seconds"])
+            event(args, "wait-end")
     if step.get("commit"):
         name = step.get("file", "work.txt")
         Path(name).write_text(step.get("text", f"work at {time.time()}\n"))

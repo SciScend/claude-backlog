@@ -16,7 +16,7 @@ from claude_backlog import paths
 
 __all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 MIGRATIONS = {
     1: """
@@ -130,6 +130,11 @@ MIGRATIONS = {
     # setting (design section 6, "Continuing the session").
     12: """
     ALTER TABLE tasks ADD COLUMN resume_session INTEGER;
+    """,
+    # How long an attempt waited out limits (nightshift's events file), so
+    # its time is the time it worked; NULL for older attempts: none known.
+    13: """
+    ALTER TABLE runs ADD COLUMN waited REAL;
     """,
 }
 

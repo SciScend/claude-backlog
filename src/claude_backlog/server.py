@@ -45,7 +45,13 @@ from claude_backlog import (
 from claude_backlog.presence import Watcher
 from claude_backlog.prompt import decisions_count
 from claude_backlog.runner import Runner, write_limits
-from claude_backlog.usage import RunsCache, UsageCache, protocol_problem, read_wait
+from claude_backlog.usage import (
+    RunsCache,
+    UsageCache,
+    protocol_problem,
+    read_wait,
+    worked_seconds,
+)
 
 __all__ = ["create_app", "serve", "Service"]
 
@@ -203,6 +209,14 @@ def _summary_path(task_id) -> Path:
     return paths.task_dir(task_id) / "SUMMARY.md"
 
 
+def _run_worked(run) -> float | None:
+    """How long a finished attempt worked: its time without the waits it
+    recorded (none for attempts from before that was recorded)."""
+    if run["ended_at"] is None:
+        return None
+    return max(0.0, run["ended_at"] - run["started_at"] - (run["waited"] or 0))
+
+
 def _read(path: Path) -> str | None:
     try:
         return path.read_text(encoding="utf-8", errors="replace")
@@ -308,9 +322,15 @@ def _runner_status(svc: Service) -> dict:
             task["week_spent"] = (round(sum(r.get("week_spent") or 0 for r in own), 2)
                                   if own else None)
             task["budget"] = run.get("budget")
+    now = time.time()
     for task in status["tasks"]:
-        # nightshift sleeping out a limit, from the attempt's events file.
-        task["waiting"] = read_wait(task.pop("log_path", None))
+        # nightshift sleeping out a limit, from the attempt's events file;
+        # the time worked so far leaves the waits out.
+        log_path = task.pop("log_path", None)
+        task["waiting"] = read_wait(log_path)
+        task["worked"] = (worked_seconds(log_path, task["started_at"], now)
+                          if task["started_at"] else None)
+        task["worked_at"] = now
     return status
 
 
@@ -353,7 +373,7 @@ def _detail(svc: Service, task_id) -> dict:
         task.update(after_title=None, waiting=False, merged=False, conflicts=[],
                     included_in=None, overlaps=[], followers=[])
     summary = _read(_summary_path(task_id))
-    runs = [dict(r) for r in conn.execute(
+    runs = [dict(r, worked=_run_worked(r)) for r in conn.execute(
         "SELECT * FROM runs WHERE task_id = ? ORDER BY started_at DESC", (task_id,))]
     detail = {
         "task": task,
@@ -366,12 +386,17 @@ def _detail(svc: Service, task_id) -> dict:
         "merge_command": None,
         "merge": None,
         "waiting": None,
+        "worked": None,  # of the running attempt, without its waits
+        "worked_at": None,
         # A session the next attempt would continue (design section 6,
         # "Continuing the session"); Start fresh forgets it.
         "session_kept": (paths.task_dir(task_id) / runner.SESSION_FILE).exists(),
     }
     if task["status"] == "running" and runs and runs[0]["ended_at"] is None:
         detail["waiting"] = read_wait(runs[0]["log_path"])
+        detail["worked_at"] = time.time()
+        detail["worked"] = worked_seconds(runs[0]["log_path"], runs[0]["started_at"],
+                                          detail["worked_at"])
     if task["branch"] and task["repo_root"]:
         detail["commits"] = gitops.commits(task["repo_root"], task["base_commit"],
                                            task["branch"])
@@ -559,8 +584,13 @@ def task_log(request, _):
     except OSError:
         pass
     running = row["ended_at"] is None
+    now = time.time()
     return {"run": row["id"], "text": text, "offset": offset, "running": running,
-            "waiting": read_wait(path) if running else None}
+            "waiting": read_wait(path) if running else None,
+            # The time the attempt worked, without its waits, at worked_at.
+            "worked": (worked_seconds(path, row["started_at"], now) if running
+                       else _run_worked(row)),
+            "worked_at": now}
 
 
 def start_run(request, data):

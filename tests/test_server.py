@@ -631,6 +631,53 @@ def test_a_running_task_says_until_when_nightshift_waits(client, plain_dir, back
     assert client.get(f"/api/tasks/{t['id']}/log").json()["waiting"] is None
 
 
+def test_the_running_time_leaves_the_waits_out(client, plain_dir, backlog_home):
+    conn = client.service.conn()
+    t = tasks.create(conn, "x", plain_dir)
+    tasks.set_status(conn, t["id"], "running")
+    path = backlog_home / "1.log"
+    events = backlog_home / "1.events.jsonl"
+    start = time.time() - 1000
+    conn.execute("INSERT INTO runs (task_id, started_at, log_path) VALUES (?, ?, ?)",
+                 (t["id"], start, str(path)))
+    client.service.runner.tasks = [{"task_id": t["id"], "started_at": start,
+                                    "run_key": None, "log_path": str(path)}]
+
+    def worked():
+        log = client.get(f"/api/tasks/{t['id']}/log").json()
+        detail = client.get(f"/api/tasks/{t['id']}").json()
+        state = client.get("/api/state").json()["runner"]["tasks"][0]
+        return [(log["worked"], log["worked_at"]),
+                (detail["worked"], detail["worked_at"]),
+                (state["worked"], state["worked_at"])]
+
+    for value, at in worked():  # no events file: all the time so far
+        assert value == pytest.approx(at - start)
+    # A wait that ended: the running time is smaller by exactly its length.
+    events.write_text(
+        json.dumps({"time": start + 100, "event": "wait", "reason": "5-hour",
+                    "until": start + 400, "message": "waiting"}) + "\n"
+        + json.dumps({"time": start + 400, "event": "wait-end"}) + "\n",
+        encoding="utf-8")
+    for value, at in worked():
+        assert value == pytest.approx(at - start - 300)
+    # A wait going on: the time stands still at its start.
+    with events.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"time": start + 900, "event": "wait", "reason": "weekly",
+                            "until": start + 9000, "message": "waiting"}) + "\n")
+    for value, _ in worked():
+        assert value == pytest.approx(900 - 300)
+    # A finished attempt gives the time it worked, without what it waited.
+    client.service.runner.tasks = []
+    conn.execute("UPDATE runs SET ended_at = ?, waited = 300", (start + 1000,))
+    tasks.set_status(conn, t["id"], "done")
+    assert client.get(f"/api/tasks/{t['id']}").json()["runs"][0]["worked"] == 700
+    assert client.get(f"/api/tasks/{t['id']}/log").json()["worked"] == 700
+    # Attempts recorded before the waits were: all their time.
+    conn.execute("UPDATE runs SET waited = NULL")
+    assert client.get(f"/api/tasks/{t['id']}").json()["runs"][0]["worked"] == 1000
+
+
 def test_pause_and_resume(client, plain_dir):
     conn = client.service.conn()
     first = tasks.create(conn, "first", plain_dir)

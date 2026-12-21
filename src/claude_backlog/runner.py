@@ -26,6 +26,7 @@ from claude_backlog.usage import (
     read_runs,
     read_wait,
     resume_failed,
+    worked_seconds,
 )
 
 __all__ = ["Runner", "Attempt", "recover", "map_exit", "limits_of", "write_limits",
@@ -83,6 +84,12 @@ class Attempt:
     log_path: str = ""
     commits: int = 0
     spent: float | None = None  # weekly percent, from nightshift's ledger
+    waited: float = 0.0  # seconds nightshift waited out limits (events file)
+
+    @property
+    def worked(self) -> float:
+        """Seconds the attempt worked: its time without the waits."""
+        return max(0.0, self.ended_at - self.started_at - self.waited)
 
 
 @dataclass
@@ -210,7 +217,12 @@ def recover(conn) -> list[str]:
     """Put back tasks left running when the service died. Returns their ids."""
     ids = [r["id"] for r in conn.execute("SELECT id FROM tasks WHERE status = 'running'")]
     now = db.now()
+    open_runs = conn.execute("SELECT id, started_at, log_path FROM runs "
+                             "WHERE ended_at IS NULL").fetchall()
     with db.transaction(conn):
+        for run in open_runs:
+            conn.execute("UPDATE runs SET waited = ? WHERE id = ?",
+                         (_waited(run["log_path"], run["started_at"], now), run["id"]))
         for task_id in ids:
             conn.execute(
                 "UPDATE tasks SET status = 'queued', note = ?, updated_at = ? WHERE id = ?",
@@ -221,6 +233,11 @@ def recover(conn) -> list[str]:
             (now,),
         )
     return ids
+
+
+def _waited(log_path, started, ended) -> float:
+    """Seconds of ``started`` .. ``ended`` the attempt waited out limits."""
+    return round(ended - started - worked_seconds(log_path, started, ended), 3)
 
 
 class Runner:
@@ -664,6 +681,7 @@ class Runner:
         console = tdir / "logs" / f"{run_id}.console.log"
         code = self._run_nightshift(task_id, cmd, cwd, env, console)
         ended = time.time()
+        waited = _waited(log_path, started, ended)
         if code in KNOWN_EXITS and log_path.exists():
             # nightshift logged everything to the log file as well; the console
             # copy only matters when it crashed or stopped before it opened its
@@ -719,14 +737,14 @@ class Runner:
             fields["rest_until"] = None
         with db.transaction(conn):
             conn.execute(
-                "UPDATE runs SET ended_at = ?, exit_code = ?, result = ?, spent = ? "
-                "WHERE id = ?",
-                (ended, code, mapping.result, spent, run_id),
+                "UPDATE runs SET ended_at = ?, exit_code = ?, result = ?, spent = ?, "
+                "waited = ? WHERE id = ?",
+                (ended, code, mapping.result, spent, waited, run_id),
             )
         tasks.set_status(conn, task_id, mapping.status, **fields)
         return Attempt(task_id, task["title"], code, mapping.result, mapping.status,
                        mapping.counted, mapping.stop_queue, mapping.note, started, ended,
-                       str(log_path), commit_count or 0, spent)
+                       str(log_path), commit_count or 0, spent, waited)
 
     def _prepare(self, conn, task) -> Path:
         """Set up where the task runs; returns the working directory."""
