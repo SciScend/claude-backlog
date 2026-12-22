@@ -52,6 +52,8 @@ def run_queue(r, trigger="run-now", until=None):
     (4, False, 3, ("attention", "attention", True, False)),
     (5, False, 1, ("usage-unknown", "queued", False, True)),
     (6, False, 1, ("week-ended", "queued", False, True)),
+    (7, False, 1, ("budget", "queued", False, False)),
+    (8, False, 1, ("window-budget", "queued", False, False)),
     (130, False, 1, ("interrupted", "queued", False, True)),
     (runner.PAUSED, False, 1, ("paused", "hold", False, False)),
     (-9, False, 1, ("attention", "attention", True, False)),
@@ -80,7 +82,7 @@ def test_a_task_runs_on_its_own_branch(conn, repo, plan, calls, make_runner):
     call = calls()[0]
     assert call["cwd"] == str(paths.worktree_dir(task["id"]))
     args = call["args"]
-    assert args[args.index("-t") + 1] == "95"
+    assert args[args.index("-t") + 1] == "90"
     assert args[args.index("-w") + 1] == "2"
     assert args[args.index("--status-file") + 1].endswith("nightshift-status.md")
     prompt = (paths.task_dir(task["id"]) / "prompt.md").read_text()
@@ -164,7 +166,7 @@ def test_weekly_limit_stops_the_queue(conn, plain_dir, plan, calls, make_runner)
     assert tasks.get(conn, first["id"])["status"] == "queued"
     assert tasks.get(conn, first["id"])["attempts"] == 0
     assert tasks.get(conn, second["id"])["status"] == "queued"
-    assert r.last_stop["reason"] == "weekly limit reached"
+    assert r.last_stop["reason"] == "weekly ceiling reached"
 
 
 @pytest.fixture
@@ -530,18 +532,21 @@ def test_the_weekly_limit_starts_no_new_task(conn, tmp_path, task_plans, calls,
     assert len(calls()) == 2
     assert tasks.get(conn, made[1]["id"])["status"] == "done"
     assert tasks.get(conn, made[2]["id"])["status"] == "queued"
-    assert r.last_stop["reason"] == "weekly limit reached"
+    assert r.last_stop["reason"] == "weekly ceiling reached"
 
 
-@pytest.mark.parametrize("own, leftover, expected_budget, window, expected_window", [
-    (None, False, "15", None, "100"),
-    (30, True, "30", 50, "50"),
+@pytest.mark.parametrize("own, leftover, expected_budget, window, default, expected", [
+    (None, False, "15", None, 0, None),
+    (30, True, "30", 50, 0, 50),
+    (None, True, "15", None, 40, 40),  # the setting
+    (None, True, "15", 0, 40, None),  # this task: none
 ])
 def test_the_budget_is_passed_to_nightshift(conn, plain_dir, calls, make_runner, own,
                                             leftover, expected_budget, window,
-                                            expected_window):
+                                            default, expected):
+    settings.update(conn, {"window_budget": default})
     t = tasks.create(conn, "x", plain_dir, budget=own, use_leftover=leftover,
-                     window_limit=window)
+                     window_budget=window)
     run_queue(make_runner())
     args = calls()[0]["args"]
     assert args[args.index("--run-id") + 1].startswith(t["id"] + "-")
@@ -549,12 +554,19 @@ def test_the_budget_is_passed_to_nightshift(conn, plain_dir, calls, make_runner,
     assert args[args.index("--task-budget") + 1] == expected_budget
     assert args[args.index("--reserve") + 1] == "50"
     assert ("--use-leftover" in args) == leftover
-    assert args[args.index("--window-threshold") + 1] == expected_window
+    # The common ceilings, which hold during a session, and a little early.
+    assert args[args.index("--window-threshold") + 1] == "80"
+    assert args[args.index("--window-margin") + 1] == "3"
+    assert args[args.index("--week-margin") + 1] == "1"
+    assert args[args.index("--min-week-left") + 1] == "2"
+    assert "--hard-stop" in args
+    assert ("--window-budget" in args) == (expected is not None)
     assert "--spend" not in args and "--week-of" not in args
     limits = json.loads(Path(args[args.index("--limits-file") + 1]).read_text())
-    assert limits == {"threshold": 95.0, "reserve": 50.0,
+    assert limits == {"threshold": 90.0, "reserve": 50.0,
                       "task_budget": float(expected_budget), "use_leftover": leftover,
-                      "window_threshold": float(expected_window)}
+                      "window_threshold": 80.0, "window_budget": expected,
+                      "window_margin": 3.0, "week_margin": 1.0}
 
 
 def test_a_spent_budget_rests_the_task_and_the_queue_goes_on(conn, tmp_path, task_plans,
@@ -573,6 +585,34 @@ def test_a_spent_budget_rests_the_task_and_the_queue_goes_on(conn, tmp_path, tas
     assert first["rest_until"] >= before + runner.REST_FALLBACK_SECONDS
     assert tasks.get(conn, made[1]["id"])["status"] == "done"
     assert "rest" in r.last_stop["reason"]
+
+
+def test_a_spent_5_hour_budget_frees_the_slot_until_the_reset(conn, tmp_path, plan,
+                                                              calls, make_runner):
+    made = []
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
+        made.append(tasks.create(conn, name, tmp_path / name, window_budget=40))
+    reset = time.time() + 2.5
+    (tmp_path / "runs.json").write_text(json.dumps(
+        {f"{made[0]['id']}-1": {"spent": 3.0, "retry_at": reset}}))
+    plan({"exit": 8, "session_id": "s-1"}, {"exit": 0, "summary": True},
+         {"exit": 0, "summary": True})
+    r = make_runner()
+    assert r.start("run-now")
+    deadline = time.time() + 10
+    while tasks.get(conn, made[1]["id"])["status"] != "done" and time.time() < deadline:
+        time.sleep(0.02)
+    first = tasks.get(conn, made[0]["id"])
+    assert (first["status"], first["attempts"]) == ("queued", 0)
+    assert (first["rest_until"], first["rest_for"]) == (reset, "window")
+    assert first["note"] == "5-hour budget spent"
+    r.wait(30)
+    assert [Path(c["cwd"]).name for c in calls()] == ["one", "two", "one"]
+    assert calls()[2]["start"] >= reset
+    assert resumed(calls()[2]) == "s-1", "the same session goes on after the reset"
+    first = tasks.get(conn, made[0]["id"])
+    assert first["status"] == "done" and first["rest_for"] is None
 
 
 def test_the_run_waits_for_a_resting_task(conn, plain_dir, plan, calls, make_runner):
@@ -697,6 +737,7 @@ def session_rows(conn, task_id):
 @pytest.mark.parametrize("first", [
     {"exit": 4},  # windows per attempt used up (-w)
     {"exit": 7},  # weekly budget spent
+    {"exit": 8},  # 5-hour budget spent
     {"exit": 3},  # weekly limit
     {"exit": 130},  # stopped
 ])
@@ -805,7 +846,7 @@ def test_a_task_set_to_yes_continues_with_the_setting_off(conn, plain_dir, plan,
     assert session_rows(conn, task["id"])[1] == ("continued", "own-1")
 
 
-@pytest.mark.parametrize("protocol", ["none", "1", "3"])
+@pytest.mark.parametrize("protocol", ["none", "2", "4"])
 def test_a_nightshift_of_another_protocol_runs_nothing(conn, plain_dir, plan, calls,
                                                        make_runner, monkeypatch,
                                                        protocol):

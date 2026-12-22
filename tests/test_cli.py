@@ -158,3 +158,13 @@ def test_add_with_an_agent(conn, plain_dir, capsys):
     assert cli.main(["add", "-C", str(plain_dir), "--agent", "codex", "do it"]) == 0
     assert "agent: codex" in capsys.readouterr().out
     assert tasks.list_tasks(conn)[0]["agent"] == "codex"
+
+
+def test_add_with_budgets(conn, plain_dir):
+    assert cli.main(["add", "-C", str(plain_dir), "--budget", "20", "--window-budget", "40",
+                     "--no-use-leftover", "do it"]) == 0
+    t = tasks.list_tasks(conn)[0]
+    assert (t["budget"], t["window_budget"], t["use_leftover"]) == (20, 40, 0)
+    assert cli.main(["add", "-C", str(plain_dir), "and this"]) == 0
+    t = next(t for t in tasks.list_tasks(conn) if t["prompt"] == "and this")
+    assert (t["budget"], t["window_budget"], t["use_leftover"]) == (None, None, 1)

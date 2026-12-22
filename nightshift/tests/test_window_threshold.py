@@ -106,11 +106,18 @@ def test_the_watcher_stops_a_session_at_the_window_limit(monkeypatch):
     ledger.session(True)
     ledger.observe(usage(five=30.0))
     budget = Budget(95, ledger=ledger, window_threshold=50)
-    sleeps = iter([False, False, True])
-    monkeypatch.setattr(control, "interruptible_sleep", lambda secs: next(sleeps))
+    # A pending stop wakes the watcher's sleep, as in control.interruptible_sleep.
+    monkeypatch.setattr(control, "interruptible_sleep", lambda secs: control.should_stop())
+    monkeypatch.setattr(runner.time, "sleep", lambda secs: None)
     monkeypatch.setattr(control, "get_current_process", lambda: object())
     killed = []
-    monkeypatch.setattr(control, "terminate_process", lambda proc: killed.append(proc))
+
+    def terminate(proc):
+        killed.append(control.stop_kind())
+        if len(killed) == 2:
+            control.set_stop("the user stops the run")
+
+    monkeypatch.setattr(control, "terminate_process", terminate)
     monkeypatch.setattr(runner, "fetch_usage", lambda *a, **k: usage(five=51.0))
     with open(ledger_path()) as f:
         data = json.load(f)
@@ -118,8 +125,7 @@ def test_the_watcher_stops_a_session_at_the_window_limit(monkeypatch):
     with open(ledger_path(), "w") as f:
         json.dump(data, f)
     spend_watch_thread(budget, 60)
-    assert len(killed) == 2, "the watcher goes on for the next window"
-    assert control.stop_kind() == "window_limit"
+    assert killed == ["window_limit"] * 2, "the watcher goes on for the next window"
 
 
 def test_a_run_waits_for_the_reset_and_resumes(monkeypatch):

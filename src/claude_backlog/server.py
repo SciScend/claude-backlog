@@ -340,6 +340,9 @@ def _runner_status(svc: Service) -> dict:
             task["week_spent"] = (round(sum(r.get("week_spent") or 0 for r in own), 2)
                                   if own else None)
             task["budget"] = run.get("budget")
+            task["window_spent"] = (round(sum(r.get("window_spent") or 0
+                                              for r in own), 2) if own else None)
+            task["window_budget"] = run.get("window_budget")
             task["agent"] = run.get("agent")
     now = time.time()
     for task in status["tasks"]:
@@ -459,7 +462,7 @@ def get_state(request, _):
 def create_task(request, data):
     svc = _svc(request)
     allowed = {"prompt", "project_dir", "title", "priority", "status", "model", "effort",
-               "max_windows", "budget", "use_leftover", "window_limit", "max_attempts",
+               "max_windows", "budget", "use_leftover", "window_budget", "max_attempts",
                "resume_session", "base_branch",
                "after_task", "description", "agent"}
     task = tasks.create(svc.conn(), **{k: v for k, v in data.items() if k in allowed})
@@ -474,7 +477,7 @@ def get_task(request, _):
 
 def _rewrite_limits(conn) -> None:
     """Write the limits files of the running tasks again, so nightshift picks
-    up a changed budget or setting (design section 4, "Budgets")."""
+    up a changed budget or setting (design section 4, "Ceilings and budgets")."""
     conf = settings.get_all(conn)
     for row in conn.execute("SELECT * FROM tasks WHERE status = 'running'"):
         write_limits(conf, tasks.to_dict(row))
@@ -627,13 +630,19 @@ def stop_run(request, data):
 
 def put_settings(request, data):
     conn = _svc(request).conn()
+    before = settings.get_all(conn)
     try:
         result = settings.update(conn, data)
     except ValueError as exc:
         raise tasks.TaskError(str(exc)) from None
-    if {"threshold", "reserve", "budget", "window_limit", "codex_threshold",
-            "codex_reserve", "default_agent"} & set(data):
+    if {"threshold", "reserve", "budget", "window_limit", "window_budget",
+            "week_margin", "window_margin", "codex_threshold", "codex_reserve",
+            "default_agent"} & set(data):
         _rewrite_limits(conn)
+    changed = [key for key in ("budget", "window_budget")
+               if key in data and result[key] != before[key]]
+    if changed:
+        tasks.wake_resting(conn, changed)
     return {"settings": result}
 
 

@@ -73,7 +73,7 @@ def post(client, path, body=None, **headers):
 def test_state(client):
     data = client.get("/api/state").json()
     assert data["tasks"] == []
-    assert data["settings"]["threshold"] == 95.0
+    assert data["settings"]["threshold"] == 90.0
     assert data["settings"]["prompt_template"].startswith("## Goal\n<")
     assert data["default_prompt_template"] == settings.PROMPT_TEMPLATE
     assert data["usage"]["usage"]["weekly_pct"] == 20.0
@@ -626,16 +626,39 @@ def test_a_changed_budget_reaches_a_running_task(client, plain_dir):
     assert r.status_code == 200
     limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
     assert limits["task_budget"] == 40 and limits["use_leftover"] is True
-    client.put("/api/settings", json={"threshold": 90})
+    client.put("/api/settings", json={"threshold": 70})
     limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
-    assert limits["threshold"] == 90
-    client.patch(f"/api/tasks/{t['id']}", json={"window_limit": 50})
+    assert limits["threshold"] == 70
+    client.patch(f"/api/tasks/{t['id']}", json={"window_budget": 50})
     limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
-    assert limits["window_threshold"] == 50
-    client.patch(f"/api/tasks/{t['id']}", json={"window_limit": None})
-    client.put("/api/settings", json={"window_limit": 60})
+    assert limits["window_budget"] == 50 and limits["window_threshold"] == 80
+    client.patch(f"/api/tasks/{t['id']}", json={"window_budget": None})
+    client.put("/api/settings", json={"window_limit": 60, "window_budget": 30,
+                                      "window_margin": 5, "week_margin": 2})
     limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
-    assert limits["window_threshold"] == 60
+    assert (limits["window_threshold"], limits["window_budget"]) == (60, 30)
+    assert (limits["window_margin"], limits["week_margin"]) == (5, 2)
+
+
+def test_a_new_default_budget_wakes_the_tasks_that_rest_for_it(client, plain_dir):
+    conn = client.service.conn()
+    later = time.time() + 3600
+    made = {}
+    for name, rest_for, own in (("week", "week", {}), ("window", "window", {}),
+                                ("own", "window", {"window_budget": 20})):
+        t = tasks.create(conn, name, plain_dir, **own)
+        tasks.set_status(conn, t["id"], "queued", rest_until=later, rest_for=rest_for)
+        made[name] = t["id"]
+
+    def resting():
+        return {n for n, i in made.items() if tasks.get(conn, i)["rest_until"]}
+
+    client.put("/api/settings", json={"budget": 15, "window_budget": 0})
+    assert resting() == {"week", "window", "own"}, "nothing changed"
+    client.put("/api/settings", json={"window_budget": 50})
+    assert resting() == {"week", "own"}
+    client.put("/api/settings", json={"budget": 30})
+    assert resting() == {"own"}
 
 
 def test_a_running_task_says_until_when_nightshift_waits(client, plain_dir, backlog_home):

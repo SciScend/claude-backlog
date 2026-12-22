@@ -16,7 +16,7 @@ from claude_backlog import paths
 
 __all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 MIGRATIONS = {
     1: """
@@ -115,7 +115,7 @@ MIGRATIONS = {
     ALTER TABLE tasks ADD COLUMN use_leftover INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE tasks ADD COLUMN rest_until REAL;
     """,
-    # The 5-hour window limit (design section 4, "Budgets").
+    # The 5-hour window limit (design section 4, "Ceilings and budgets").
     10: """
     ALTER TABLE tasks ADD COLUMN window_limit REAL;
     """,
@@ -143,6 +143,15 @@ MIGRATIONS = {
     # its time is the time it worked; NULL for older attempts: none known.
     14: """
     ALTER TABLE runs ADD COLUMN waited REAL;
+    """,
+    # Ceilings and budgets (design section 4): a task's 5-hour budget ("how
+    # much"), and which budget a resting task waits for: "week" or "window".
+    # tasks.window_limit ("up to where") is no longer used and is not carried
+    # over; the setting window_limit is now the common 5-hour ceiling.
+    15: """
+    ALTER TABLE tasks ADD COLUMN window_budget REAL;
+    ALTER TABLE tasks ADD COLUMN rest_for TEXT;
+    UPDATE tasks SET rest_for = 'week' WHERE rest_until IS NOT NULL;
     """,
 }
 
