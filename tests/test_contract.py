@@ -54,6 +54,40 @@ def test_the_board_reads_the_windows_a_run_counted(monkeypatch, tmp_path):
     assert usage.read_runs()["t-1"]["windows"] == 2
 
 
+def test_the_board_reads_what_a_run_used(monkeypatch, tmp_path):
+    """--runs-json of the real nightshift gives what the history keeps, and
+    --usage-request never its last reading, with the time it was read."""
+    monkeypatch.setenv("NIGHTSHIFT_LEDGER_PATH", str(tmp_path / "ledger.json"))
+    monkeypatch.setenv("CLAUDE_BACKLOG_NIGHTSHIFT",
+                       f"{sys.executable} -m claude_nightshift")
+    now = time.time()
+    clock = [now - 4000]
+    run = ledger.Ledger("t-1", key="t", clock=lambda: clock[0])
+    run.start()
+    run.set_model("claude-x")
+    run.session(True)
+
+    def read(five, resets):
+        run.observe(Usage(weekly_pct=20.0, weekly_resets=now + 86400,
+                          five_hour_pct=five, five_hour_resets=resets, source="test"))
+
+    read(40, now - 3000)
+    read(60, now - 3000)
+    clock[0] = now - 100
+    read(1, now + 200)
+    read(16, now + 200)
+    run.result({"total_cost_usd": 2.5})
+    run.session(False)
+    run.finish()
+    used = usage.read_runs()["t-1"]
+    assert (used["weight"], used["window_total"], used["model"]) == (2.5, 35.0, "claude-x")
+    last = usage.ask_usage(["-t", "100", "--reserve", "50", "--usage-request", "never"])
+    assert last["requested"] is False
+    assert last["five_hour_pct"] == 16 and last["five_hour_resets"] == now + 200
+    assert last["five_hour_at"] == last["weekly_at"] == pytest.approx(now - 100)
+    assert last["shares"]["ceiling"] < 100 and last["window_cost"] > 0
+
+
 def test_the_real_nightshift_reads_every_limit(conn, plain_dir, tmp_path):
     limits = runner.limits_of(settings.get_all(conn), tasks.create(conn, "x", plain_dir))
     assert set(limits) <= set(budget.Budget.LIMITS)

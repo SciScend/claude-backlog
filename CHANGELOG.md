@@ -4,6 +4,18 @@
 
 First version.
 
+- The database keeps a history of the usage (design section 5, "The history of
+  the usage"). Nothing is decided from it and the board does not show it.
+  - Per attempt: its weight (tokens in US dollars), its percent of all the
+    5-hour windows it worked in, its working time without waits, and the model
+    and effort it had. Older attempts get a working time only when their waits
+    were recorded.
+  - Per 5-hour window in which the queue ran, for Claude and Codex apart: the
+    last usage before the reset with the week's figures and the limits that
+    held, the minutes in which tasks worked, waited or did not run, and whether
+    one more task could have run. When no run read the usage in the last 5
+    minutes, the service asks once.
+  - Database schema 18, nightshift protocol 5.
 - **Run now** on a task starts it at once, next to the running tasks, also when
   all "Parallel tasks" places are taken: at most 2 above that setting (design
   section 14, item 20). Before, it only went to the top of the queue. The queue

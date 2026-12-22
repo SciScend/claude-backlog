@@ -42,6 +42,7 @@ from claude_backlog import (
     settings,
     tasks,
 )
+from claude_backlog.history import Recorder
 from claude_backlog.presence import Watcher
 from claude_backlog.prompt import decisions_count
 from claude_backlog.runner import WEEK_LIMIT, Runner, write_limits
@@ -87,6 +88,7 @@ class Service:
         self._drafts: list[threading.Thread] = []
         self._closing = threading.Event()
         self._retries = None
+        self._recorder = None
 
     def _share_args(self) -> list[str]:
         conf = settings.get_all(self.conn())
@@ -152,6 +154,16 @@ class Service:
         self._retries = threading.Thread(target=loop, name="draft-retries", daemon=True)
         self._retries.start()
 
+    def start_recorder(self) -> None:
+        """Keep the history of the usage (design section 5) in the background,
+        until close()."""
+        args = {"claude": self._share_args, "codex": self._codex_share_args}
+        read = {"claude": self.usage, "codex": self.codex_usage}
+        self._recorder = Recorder(self.conn, self.runner, lambda agent: args[agent](),
+                                  lambda agent: getattr(read[agent], "value", None))
+        self.runner.on_change = self._recorder.wake
+        self._recorder.start()
+
     def wait_drafts(self, timeout=60) -> None:
         with self._conns_lock:
             threads = list(self._drafts)
@@ -183,6 +195,8 @@ class Service:
         self._closing.set()
         if self._retries:
             self._retries.join(5)
+        if self._recorder:
+            self._recorder.stop()
         with self._conns_lock:
             for conn in self._conns:
                 conn.close()
@@ -1008,6 +1022,7 @@ def serve(port=None, db_path=None) -> None:
     service.resume_drafts()
     service.retry_drafts()
     service.start_draft_retries()
+    service.start_recorder()
     service.watcher = Watcher(service.runner, db_path)
     service.watcher.start()
     def shutdown():

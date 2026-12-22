@@ -7,7 +7,9 @@ object keeps a list of steps per task id, for tasks that run at the same time.
 board needs); ``none`` plays a nightshift too old to know the option.
 Waits and failed resumes go to the events file, like the real one's. The
 5-hour windows a run counted go to its entry in --runs-json: ``windows`` of the
-step, or, with exit 4, all that -w left.
+step, or, with exit 4, all that -w left; so do the fields of its ``ledger``.
+--usage-json with --usage-request answers from usage.json next to the plan
+({"never": ..., "shared": ...}) and notes the call in usage-calls.jsonl.
 """
 
 import fcntl
@@ -42,6 +44,15 @@ def main():
                           "agents": {"claude": {"cli": True, "usage": "oauth/usage"},
                                      "codex": {"cli": codex, "usage": "cclimits"}}}))
         return 0
+    if "--usage-request" in args:
+        mode = args[args.index("--usage-request") + 1]
+        folder = Path(os.environ["FAKE_NS_PLAN"]).parent
+        with (folder / "usage-calls.jsonl").open("a") as f:
+            f.write(json.dumps(args) + "\n")
+        answers = folder / "usage.json"
+        found = json.loads(answers.read_text()).get(mode) if answers.exists() else None
+        print(json.dumps(found or {"error": "none", "requested": mode == "shared"}))
+        return 0 if found else 5
     if "--usage-json" in args:
         agent = args[args.index("--agent") + 1] if "--agent" in args else "claude"
         if agent == "codex":
@@ -76,12 +87,15 @@ def main():
     windows = step.get("windows")
     if windows is None and step.get("exit") == 4:
         windows = int(option("-w")) - int(option("--windows-used", 0))
-    if windows is not None and not step.get("no_ledger"):
+    used = dict(step.get("ledger", {}))
+    if windows is not None:
+        used["windows"] = windows
+    if used and not step.get("no_ledger"):
         with open(str(plan_path) + ".lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             runs_path = plan_path.with_name("runs.json")
             runs = json.loads(runs_path.read_text()) if runs_path.exists() else {}
-            runs.setdefault(option("--run-id"), {})["windows"] = windows
+            runs.setdefault(option("--run-id"), {}).update(used)
             runs_path.write_text(json.dumps(runs))
     if step.get("rejected"):
         # argparse's way: the error goes to stderr before any log is opened.
