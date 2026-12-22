@@ -341,5 +341,5 @@ class Recorder:
         conn.execute(
             "UPDATE windows SET minutes_worked = ?, minutes_waited = ?, "
             "minutes_idle = ?, minutes_unknown = ?, closed_at = ? WHERE id = ?",
-            (*(round(s / 60, 1) for s in (spent["work"], spent["wait"], rest,
+            (*(round(s / 60, 2) for s in (spent["work"], spent["wait"], rest,
                                           spent["slept"])), now, row["id"]))
