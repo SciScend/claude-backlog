@@ -4,8 +4,8 @@
 
 First version.
 
-- The New task and Settings dialogs can be resized by dragging their corner,
-  and the task details panel by dragging its left edge.
+- The New task and Settings dialogs can be resized by dragging any edge
+  or corner, and the task details panel by dragging its left edge.
 - A Claude session interrupted from outside no longer counts as a finished
   task: nightshift continues the same session, at most twice in a row, and
   then fails (Needs attention). The unattended preamble tells Claude not to

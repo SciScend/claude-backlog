@@ -1111,23 +1111,45 @@ dialog.sheet form {
   fieldset { padding: 14px; }
 }
 
-/* --- resizing by a grip (setupResizing in app.js) -------------------------- */
+/* --- resizing by the edges (setupResizing in app.js) ---------------------- */
 
-.grip { display: none; }
+.resize-handle { display: none; }
 @media (min-width: 861px) {
-  .grip { display: block; position: absolute; z-index: 4; touch-action: none; }
-  dialog .grip {
-    right: 0;
-    bottom: 0;
-    width: 18px;
-    height: 18px;
-    color: var(--muted);
-    background: linear-gradient(135deg, transparent 9px, currentColor 9px 10px, transparent 10px 13px, currentColor 13px 14px, transparent 14px) 0 0 / 14px 14px no-repeat;
-    cursor: nwse-resize;
+  .resize-handle { display: block; position: absolute; z-index: 4; touch-action: none; }
+  .resize-handle.n, .resize-handle.s { cursor: ns-resize; }
+  .resize-handle.w, .resize-handle.e { cursor: ew-resize; }
+  .resize-handle.nw, .resize-handle.se { cursor: nwse-resize; }
+  .resize-handle.ne, .resize-handle.sw { cursor: nesw-resize; }
+
+  .panel .resize-handle { top: 0; bottom: 0; left: 0; width: 8px; }
+  .panel .resize-handle:hover, .panel .resize-handle:active { box-shadow: inset 3px 0 var(--line-strong); }
+
+  /* The handles of a dialog lie on its border and 8px outside it, clear of the
+     scrollbar and the fields. So the form clips the content, not the dialog. */
+  dialog.sheet { overflow: visible; }
+  dialog.sheet form { max-height: calc(100dvh - 34px); overflow: hidden; border-radius: 13px; }
+  dialog .resize-handle { width: 9px; height: 9px; }
+  dialog .resize-handle.n, dialog .resize-handle.s { left: 0; right: 0; width: auto; }
+  dialog .resize-handle.w, dialog .resize-handle.e { top: 0; bottom: 0; height: auto; }
+  dialog .resize-handle.n, dialog .resize-handle.nw, dialog .resize-handle.ne { top: -9px; }
+  dialog .resize-handle.s, dialog .resize-handle.sw, dialog .resize-handle.se { bottom: -9px; }
+  dialog .resize-handle.w, dialog .resize-handle.nw, dialog .resize-handle.sw { left: -9px; }
+  dialog .resize-handle.e, dialog .resize-handle.ne, dialog .resize-handle.se { right: -9px; }
+  /* The corners reach inside, over the padding of the head and the foot. */
+  dialog .resize-handle.nw, dialog .resize-handle.ne, dialog .resize-handle.sw { width: 21px; height: 21px; }
+  dialog .resize-handle.se { width: 31px; height: 31px; }
+  /* The only visible one: the grip in the bottom right corner. */
+  dialog .resize-handle.se::after {
+    content: "";
+    position: absolute;
+    right: 13px;
+    bottom: 13px;
+    width: 16px;
+    height: 16px;
+    color: var(--ink-2);
+    background: linear-gradient(135deg, transparent 50%, currentColor 50% calc(50% + 2px), transparent calc(50% + 2px) calc(50% + 5px), currentColor calc(50% + 5px) calc(50% + 7px), transparent calc(50% + 7px));
   }
-  dialog .grip:hover { color: var(--ink); }
-  .panel .grip { top: 0; bottom: 0; left: 0; width: 8px; cursor: ew-resize; }
-  .panel .grip:hover, .panel .grip:active { box-shadow: inset 3px 0 var(--line-strong); }
+  dialog .resize-handle.se:hover::after, dialog .resize-handle.se:active::after { color: var(--accent); }
 
   .panel.resized { width: var(--w); min-width: 440px; max-width: 100%; }
   .panel.resized .summary { max-width: none; }

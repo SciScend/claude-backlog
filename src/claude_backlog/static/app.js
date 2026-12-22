@@ -774,37 +774,50 @@ function modelPicker(input, defaultLabel) {
 
 // --- resizing the dialogs and the panel -------------------------------------
 
-// Each dialog gets a grip in its corner, the panel one along its left edge.
+// The dialogs are dragged by any edge or corner, the panel by its left edge.
 // The size is kept in --w and --h, so the limits and the phone layout stay in
 // the style sheet. A dialog is centered: it grows on both sides, by twice the
-// drag, and so its corner follows the pointer.
+// drag, and so the dragged edge follows the pointer.
 function setupResizing() {
-  for (const box of [...$$("dialog"), $("#panel")]) {
-    const form = box.matches("dialog") && box.querySelector("form");
-    const grip = document.createElement("div");
-    grip.className = "grip";
-    grip.setAttribute("aria-hidden", "true");
-    box.append(grip);
-    let start = null;
-    // Keep the focus and the selection where they are.
-    grip.addEventListener("mousedown", (e) => e.preventDefault());
-    grip.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
-      grip.setPointerCapture(e.pointerId);
-      start = { x: e.clientX, y: e.clientY, w: box.offsetWidth, h: form && form.offsetHeight };
-    });
-    grip.addEventListener("pointermove", (e) => {
-      if (!start) return;
-      const dx = e.clientX - start.x;
-      const dy = e.clientY - start.y;
-      if (!dx && !dy) return;
-      // CSS ignores a negative size.
-      box.style.setProperty("--w", `${Math.max(0, start.w + (form ? 2 * dx : -dx))}px`);
-      if (form) box.style.setProperty("--h", `${Math.max(0, start.h + 2 * dy)}px`);
-      box.classList.add("resized");
-    });
-    grip.addEventListener("lostpointercapture", () => { start = null; });
+  for (const box of $$("dialog")) {
+    for (const edge of ["n", "s", "w", "e", "nw", "ne", "sw", "se"]) addResizeHandle(box, edge, 2);
   }
+  addResizeHandle($("#panel"), "w", 1);
+}
+
+// `edge` names the sides the handle moves, as in the CSS cursors.
+function addResizeHandle(box, edge, factor) {
+  const signX = edge.includes("e") ? 1 : edge.includes("w") ? -1 : 0;
+  const signY = edge.includes("s") ? 1 : edge.includes("n") ? -1 : 0;
+  const sized = box.querySelector(":scope > form") || box;  // what --h applies to
+  const handle = document.createElement("div");
+  handle.className = `resize-handle ${edge}`;
+  handle.setAttribute("aria-hidden", "true");
+  box.append(handle);
+  let start = null;
+  // Keep the focus and the selection where they are.
+  handle.addEventListener("mousedown", (e) => e.preventDefault());
+  handle.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    handle.setPointerCapture(e.pointerId);
+    start = {
+      x: e.clientX, y: e.clientY, moved: false,
+      w: box.getBoundingClientRect().width, h: sized.getBoundingClientRect().height,
+    };
+  });
+  handle.addEventListener("pointermove", (e) => {
+    if (!start) return;
+    const dw = signX * factor * (e.clientX - start.x);
+    const dh = signY * factor * (e.clientY - start.y);
+    if (!dw && !dh && !start.moved) return;
+    start.moved = true;
+    // Both are set, so an edge keeps the other dimension as it was. CSS
+    // ignores a negative size.
+    box.style.setProperty("--w", `${Math.max(0, start.w + dw)}px`);
+    box.style.setProperty("--h", `${Math.max(0, start.h + dh)}px`);
+    box.classList.add("resized");
+  });
+  handle.addEventListener("lostpointercapture", () => { start = null; });
 }
 
 // --- the detail panel -------------------------------------------------------
