@@ -380,6 +380,29 @@ def test_leftover_does_not_go_past_the_ceilings_or_what_is_kept(week, five, kind
     assert (stop and stop[0]) == kind
 
 
+def test_leftover_starts_no_session_above_what_is_kept():
+    other = Ledger("o-1", key="o", clock=lambda: NOW)
+    other.start()
+    other.session(True)
+    other.observe(reading(week=0.0, five=0.0, week_left=DAY))
+    other.observe(reading(week=45.0, five=5.0, week_left=DAY))
+    other.finish()
+    ledger = Ledger("t-1", key="t", clock=lambda: NOW)
+    ledger.start()
+    ledger.session(True)
+    budget = Budget(90, ledger=ledger, reserve=50, task_budget=15, use_leftover=True,
+                    window_threshold=80, week_margin=1, min_week_left=2,
+                    clock=lambda: NOW)
+    below = reading(week=78.0, five=10.0, week_left=DAY)
+    ledger.observe(below)
+    assert budget.task_spent() == 33 > 15
+    assert budget.check(below)[0], "released usage is left for it"
+    above = reading(week=81.0, five=10.0, week_left=DAY)
+    ledger.observe(above)
+    assert not budget.check(above)[0], "the line is 82.9, less 1 to stop early"
+    assert budget.stop_kind == "wait_reserve"
+
+
 def test_leftover_does_not_go_past_the_tasks_own_5_hour_budget():
     ledger = Ledger("t-1", key="t", clock=lambda: NOW)
     ledger.start()
