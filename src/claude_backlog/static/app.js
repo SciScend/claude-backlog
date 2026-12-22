@@ -747,7 +747,22 @@ function renderBoard() {
   }
   $("#queue-empty").hidden = counts.queue > 0;
   $(".col-queue").classList.toggle("is-empty", counts.queue === 0);
+  placeGroupLabels();
   for (const t of running) pollTail(t.id);
+}
+
+// On the desktop the name of the first priority group that has cards stands on
+// the line of the column's name, so its first card is as high as those of the
+// other columns. The empty groups before it show only during a drag, over that line.
+function placeGroupLabels() {
+  const groups = $$(".col-queue .group");
+  const first = groups.findIndex((g) => $(".ticket", g));
+  groups.forEach((g, i) => {
+    g.classList.toggle("first", i === first);
+    g.classList.toggle("ahead", i < first);
+  });
+  $(".col-queue").classList.toggle("two-ahead", first === 2);
+  $("#first-group").textContent = first < 0 ? "" : $("h3", groups[first]).textContent;
 }
 
 const tailBusy = new Set();
