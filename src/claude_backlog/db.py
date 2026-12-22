@@ -7,6 +7,7 @@ connection. WAL mode lets them read and write side by side. Each write bumps
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -16,7 +17,36 @@ from claude_backlog import paths
 
 __all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
+
+
+def _one_limit(conn) -> None:
+    """Schema 17: "Max 5-hour windows" is the total for a task (design section
+    4, "How long a task may work"). It was per attempt, next to a number of
+    attempts (max_attempts, no longer used): their product is the total. A
+    missing one counts with its default then; "auto" (and an empty setting,
+    no limit) becomes the default. windows_used: what the attempts used since
+    the count began, NULL for a new count, as for the tasks from before."""
+    conn.execute("ALTER TABLE tasks ADD COLUMN windows_used INTEGER")
+    saved = {key: json.loads(value) for key, value in conn.execute(
+        "SELECT key, value FROM settings WHERE key IN ('max_windows', 'max_attempts')")}
+    windows, attempts = saved.get("max_windows", "2"), saved.get("max_attempts", 3)
+
+    def total(windows, attempts):
+        windows = str(windows)
+        return int(windows) * int(attempts) if windows.isdigit() and int(windows) else None
+
+    for row in conn.execute("SELECT id, max_windows, max_attempts FROM tasks WHERE "
+                            "max_windows IS NOT NULL OR max_attempts IS NOT NULL"
+                            ).fetchall():
+        conn.execute("UPDATE tasks SET max_windows = ? WHERE id = ?",
+                     (total(row[1] or windows, row[2] or attempts), row[0]))
+    conn.execute("DELETE FROM settings WHERE key IN ('max_windows', 'max_attempts')")
+    both = total(windows, attempts)
+    if saved and both:
+        conn.execute("INSERT INTO settings (key, value) VALUES ('max_windows', ?)",
+                     (json.dumps(both),))
+
 
 MIGRATIONS = {
     1: """
@@ -166,11 +196,26 @@ MIGRATIONS = {
         '5-hour budget spent; ', ''), '5-hour budget spent', ''), '')
         WHERE note LIKE '5-hour budget spent%';
     """,
+    17: _one_limit,
 }
 
 
 def now() -> float:
     return time.time()
+
+
+def _migrate_once(conn: sqlite3.Connection, version: int) -> None:
+    """Run a migration that must not run twice: in one transaction, unless
+    another process was faster."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        if conn.execute("SELECT schema_version FROM meta").fetchone()[0] < version:
+            MIGRATIONS[version](conn)
+            conn.execute("UPDATE meta SET schema_version = ?", (version,))
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
@@ -186,6 +231,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
             f"of claude-backlog understands ({SCHEMA_VERSION}); upgrade claude-backlog"
         )
     for version in range(current + 1, SCHEMA_VERSION + 1):
+        if callable(MIGRATIONS[version]):
+            _migrate_once(conn, version)
+            continue
         with conn:
             conn.executescript(MIGRATIONS[version])
             conn.execute("UPDATE meta SET schema_version = ?", (version,))

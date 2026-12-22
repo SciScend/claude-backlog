@@ -12,7 +12,9 @@ shared ledger file:
 - its *spent* share of the weekly pool, in weekly percent, and the part of
   it spent since the last weekly reset (*week_spent*), and
 - its *window_spent* share of the current 5-hour window, in percent of the
-  window, split the same way and counted from 0 after every reset.
+  window, split the same way and counted from 0 after every reset, and
+- the 5-hour *windows* it counted against ``-w``, with the state of the one
+  it is in (:mod:`claude_nightshift.windows`).
 
 Runs can share a *key* (``--task-key``): the runs of one task, whose
 ``--task-budget`` counts what all of them spent this week and whose
@@ -284,8 +286,9 @@ def week_summary(data, now=None) -> dict:
 
 def read_runs(path=None, agent=None) -> dict:
     """The runs in the ledger: ``{run_id: {spent, week_spent, window_spent,
-    cap, key, budget, window_budget, use_leftover, retry_at, active, finished,
-    agent}}``.
+    windows, cap, key, budget, window_budget, use_leftover, retry_at, active,
+    finished, agent}}``; ``windows`` are the 5-hour windows the run counted
+    (None for a run from before they were recorded).
 
     Without ``path`` or ``agent``: the runs of every agent's pool together;
     ``agent`` says which pool a run's figures belong to (runs from before
@@ -309,6 +312,7 @@ def read_runs(path=None, agent=None) -> dict:
             "week_spent": round(run.get("week_spent", 0.0), 2),
             "window_spent": (round(run.get("window_spent", 0.0), 2) if window_open
                              else 0.0),
+            "windows": run.get("windows"),
             "cap": run.get("cap"),
             "key": run.get("key") or rid,
             "budget": run.get("budget"),
@@ -358,6 +362,10 @@ class Ledger:
         self.window_budget = None  # its 5-hour budget, in percent of the window
         self.use_leftover = False
         self.retry_at = None
+        # The 5-hour windows this run counted, and what the task's next run
+        # needs to go on with the count (windows.WindowCount).
+        self.windows = 0
+        self.window_state = None
         self.path = path or ledger_path()
         self.clock = clock
         self._lock = threading.Lock()
@@ -388,6 +396,8 @@ class Ledger:
             run["window_budget"] = self.window_budget
             run["use_leftover"] = self.use_leftover
             run["retry_at"] = self.retry_at
+            run["windows"] = self.windows
+            run["window_state"] = self.window_state
             change(data, run)
             _prune(data, now)
             _save(self.path, data)
@@ -425,6 +435,21 @@ class Ledger:
         """When this run's task may try again (its budget is spent)."""
         self.retry_at = when
         self._safe_update(lambda data, run: None)
+
+    def set_windows(self, counted, state) -> None:
+        """Record the 5-hour windows this run counted and the state of the
+        unfinished one."""
+        self.windows = counted
+        self.window_state = state
+        self._safe_update(lambda data, run: None)
+
+    def last_windows(self):
+        """The ``window_state`` that the key's last run left, or None."""
+        runs = [run for rid, run in _load(self.path)["runs"].items()
+                if rid != self.run_id and (run.get("key") or rid) == self.key]
+        if not runs:
+            return None
+        return max(runs, key=lambda run: run.get("updated", 0)).get("window_state")
 
     def week(self) -> dict:
         """:func:`week_summary` of the ledger as it is now."""

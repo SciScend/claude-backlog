@@ -93,7 +93,7 @@ script (a queue, a cron job) why the run stopped:
 | Flag | Answers | Default |
 |---|---|---|
 | `-t, --threshold` | *Am I out of weekly budget?* Never start a session at or above this weekly percentage. | `70` |
-| `-w, --max-windows N` | *What is this one task worth?* Stop after N five-hour windows. | no cap |
+| `-w, --max-windows N` | *What is this one task worth?* Stop after N five-hour windows. A window counts when the run got at least half of it; smaller parts add up. `--windows-used` goes on with the count of the task's earlier runs. | no cap |
 | `-w auto --horizon 20h` | *What share of the week does an unattended 20h stretch deserve?* | — |
 
 `auto` gives this run an even spread of what is left over the time that is left:
@@ -223,7 +223,7 @@ that a full one does.
 
 `--limits-file FILE` (JSON with any of `threshold`, `reserve`, `task_budget`,
 `use_leftover`, `window_threshold`, `window_budget`, `window_margin`,
-`week_margin`) is read again before every session,
+`week_margin`, `max_windows`) is read again before every session,
 during one and during a wait for the window limit or the reserve (a changed
 limit ends that wait at once), so a wrapper can change the limits of a run that is already
 going.

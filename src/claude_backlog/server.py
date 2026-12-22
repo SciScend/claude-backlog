@@ -461,7 +461,7 @@ def get_state(request, _):
 def create_task(request, data):
     svc = _svc(request)
     allowed = {"prompt", "project_dir", "title", "priority", "status", "model", "effort",
-               "max_windows", "budget", "use_leftover", "max_attempts",
+               "max_windows", "budget", "use_leftover",
                "resume_session", "base_branch", "after_task",
                "description", "agent"}
     task = tasks.create(svc.conn(), **{k: v for k, v in data.items() if k in allowed})
@@ -561,7 +561,8 @@ def task_action(request, data):
         if task["branch"] and task["repo_root"]:
             gitops.delete_branch(task["repo_root"], task["branch"])
         tasks.set_status(conn, task_id, task["status"], worktree=None, branch=None,
-                         base_commit=None, base_ref=None, attempts=0)
+                         base_commit=None, base_ref=None, attempts=0,
+                         windows_used=None)
     elif action == "delete":
         if task["worktree"] and task["repo_root"]:
             gitops.remove_worktree(task["repo_root"], task["worktree"])
@@ -644,7 +645,7 @@ def put_settings(request, data):
     except ValueError as exc:
         raise tasks.TaskError(str(exc)) from None
     if {"threshold", "reserve", "budget", "window_limit", "week_margin",
-            "window_margin", "codex_threshold", "codex_reserve",
+            "window_margin", "max_windows", "codex_threshold", "codex_reserve",
             "default_agent"} & set(data):
         _rewrite_limits(conn)
     if result["budget"] != before["budget"]:

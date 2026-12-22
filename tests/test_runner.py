@@ -36,13 +36,18 @@ def make_runner():
     return make
 
 
+# An attempt that ends unfinished and is followed by another one in the same run:
+# I raised the number of windows just as it ended.
+UNFINISHED = {"exit": 4, "windows": 1}
+
+
 def run_queue(r, trigger="run-now", until=None):
     assert r.start(trigger, until)
     r.wait(30)
     assert r.state == "idle"
 
 
-@pytest.mark.parametrize("code, summary, attempts, expected", [
+@pytest.mark.parametrize("code, summary, windows, expected", [
     (0, True, 1, ("done", "done", True, False)),
     (0, False, 1, ("attention", "attention", True, False)),
     (1, False, 1, ("attention", "attention", True, False)),
@@ -58,8 +63,8 @@ def run_queue(r, trigger="run-now", until=None):
     (runner.PAUSED, False, 1, ("paused", "hold", False, False)),
     (-9, False, 1, ("attention", "attention", True, False)),
 ])
-def test_map_exit(code, summary, attempts, expected):
-    m = map_exit(code, summary, attempts, 3)
+def test_map_exit(code, summary, windows, expected):
+    m = map_exit(code, summary, windows, 3)
     assert (m.result, m.status, m.counted, m.stop_queue) == expected
 
 
@@ -83,7 +88,7 @@ def test_a_task_runs_on_its_own_branch(conn, repo, plan, calls, make_runner):
     assert call["cwd"] == str(paths.worktree_dir(task["id"]))
     args = call["args"]
     assert args[args.index("-t") + 1] == "90"
-    assert args[args.index("-w") + 1] == "2"
+    assert args[args.index("-w") + 1] == "6"
     assert args[args.index("--status-file") + 1].endswith("nightshift-status.md")
     prompt = (paths.task_dir(task["id"]) / "prompt.md").read_text()
     assert "on the branch backlog/" in prompt
@@ -95,7 +100,7 @@ def test_a_task_runs_on_its_own_branch(conn, repo, plan, calls, make_runner):
 
 def test_leftover_changes_are_committed(conn, repo, plan, make_runner):
     task = tasks.create(conn, "x", repo)
-    plan({"exit": 4, "dirty": True}, {"exit": 3})
+    plan({**UNFINISHED, "dirty": True}, {"exit": 3})
     run_queue(make_runner())
     subjects = git(repo, "log", "--format=%s", "main..backlog/" + task["id"])
     assert "left uncommitted" in subjects
@@ -110,7 +115,7 @@ def test_scratch_and_big_files_stay_out_of_the_branch(conn, repo, plan, make_run
     # .tmp-* folders into a task's branch.
     monkeypatch.setattr(runner.gitops, "MAX_LEFTOVER_BYTES", 100)
     task = tasks.create(conn, "x", repo)
-    plan({"exit": 4, "dirty": True, "write": {
+    plan({**UNFINISHED, "dirty": True, "write": {
         "ai/case/judge/.tmp-laws/npk.txt": "law\n",
         "notes/tmp/scratch.md": "scratch\n",
         "video.bin": "x" * 500,
@@ -128,7 +133,7 @@ def test_scratch_and_big_files_stay_out_of_the_branch(conn, repo, plan, make_run
 
 def test_only_scratch_left_makes_no_commit(conn, repo, plan, make_runner):
     task = tasks.create(conn, "x", repo)
-    plan({"exit": 4, "commit": True, "write": {".tmp-agent/x.txt": "x\n"}}, {"exit": 3})
+    plan({**UNFINISHED, "commit": True, "write": {".tmp-agent/x.txt": "x\n"}}, {"exit": 3})
     run_queue(make_runner())
     subjects = git(repo, "log", "--format=%s", "main..backlog/" + task["id"])
     assert subjects == "fake work"
@@ -137,23 +142,13 @@ def test_only_scratch_left_makes_no_commit(conn, repo, plan, make_runner):
 
 def test_a_later_attempt_reuses_the_branch(conn, repo, plan, make_runner):
     task = tasks.create(conn, "x", repo)
-    plan({"exit": 4, "commit": True}, {"exit": 0, "summary": True, "commit": True})
+    plan({**UNFINISHED, "commit": True}, {"exit": 0, "summary": True, "commit": True})
     run_queue(make_runner())
     t = tasks.get(conn, task["id"])
     assert t["status"] == "done"
     assert t["attempts"] == 2
     log = git(repo, "log", "--format=%s", "main..backlog/" + task["id"]).splitlines()
     assert log == ["fake work", "fake work"]
-
-
-def test_too_many_attempts_need_attention(conn, plain_dir, plan, make_runner):
-    settings.update(conn, {"max_attempts": 2})
-    task = tasks.create(conn, "x", plain_dir)
-    plan({"exit": 4}, {"exit": 4})
-    run_queue(make_runner())
-    t = tasks.get(conn, task["id"])
-    assert t["status"] == "attention"
-    assert "2 attempt" in t["note"]
 
 
 def test_weekly_limit_stops_the_queue(conn, plain_dir, plan, calls, make_runner):
@@ -278,14 +273,13 @@ def test_stop_now_ends_the_wait_for_usage(conn, plain_dir, plan, calls, make_run
     assert len(calls()) == 1
 
 
-def test_each_task_gets_a_turn_before_a_second_one(conn, plain_dir, plan, calls,
-                                                    make_runner):
+def test_an_unfinished_task_keeps_its_place(conn, plain_dir, plan, calls, make_runner):
     big = tasks.create(conn, "big", plain_dir, priority="high")
     small = tasks.create(conn, "small", plain_dir)
-    plan({"exit": 4}, {"exit": 0, "summary": True}, {"exit": 0, "summary": True})
+    plan(UNFINISHED, {"exit": 0, "summary": True}, {"exit": 0, "summary": True})
     run_queue(make_runner())
     order = [c["args"][c["args"].index("-f") + 1].split("/")[-2] for c in calls()]
-    assert order == [big["id"], small["id"], big["id"]]
+    assert order == [big["id"], big["id"], small["id"]]
 
 
 def test_failures_move_on_to_the_next_task(conn, plain_dir, plan, make_runner):
@@ -566,7 +560,7 @@ def test_the_budget_is_passed_to_nightshift(conn, plain_dir, calls, make_runner,
     assert limits == {"threshold": 90.0, "reserve": 50.0,
                       "task_budget": float(expected_budget), "use_leftover": leftover,
                       "window_threshold": 80.0,
-                      "window_margin": 3.0, "week_margin": 1.0}
+                      "max_windows": 6, "window_margin": 3.0, "week_margin": 1.0}
 
 
 def test_a_spent_budget_rests_the_task_and_the_queue_goes_on(conn, tmp_path, task_plans,
@@ -695,7 +689,7 @@ def test_pause_puts_one_task_on_hold_and_the_queue_goes_on(conn, tmp_path, task_
     assert r.last_stop["reason"] == "the queue is empty"
 
 
-def test_a_resumed_task_goes_before_those_that_had_no_turn_yet(conn, tmp_path,
+def test_a_resumed_task_goes_to_the_top(conn, tmp_path,
                                                               task_plans, calls,
                                                               make_runner):
     made = []
@@ -735,7 +729,7 @@ def session_rows(conn, task_id):
 
 
 @pytest.mark.parametrize("first", [
-    {"exit": 4},  # windows per attempt used up (-w)
+    {"exit": 4, "windows": 1},  # windows used up (-w), and raised meanwhile
     {"exit": 7},  # weekly budget spent
     {"exit": 3},  # weekly limit
     {"exit": 130},  # stopped
@@ -806,9 +800,8 @@ def test_a_finished_attempt_is_not_continued(conn, plain_dir, plan, calls, make_
         "fresh", f"the previous attempt's result was {status}")
 
 
-def test_run_again_after_the_last_attempt_continues(conn, plain_dir, plan, calls,
+def test_run_again_after_the_last_window_continues(conn, plain_dir, plan, calls,
                                                   make_runner):
-    settings.update(conn, {"max_attempts": 1})
     task = tasks.create(conn, "x", plain_dir)
     plan({"exit": 4, "session_id": "long-1"}, {"exit": 0, "summary": True})
     run_queue(make_runner())
@@ -832,7 +825,7 @@ def test_an_edited_prompt_starts_fresh(conn, plain_dir, plan, calls, make_runner
 def test_the_setting_off_starts_fresh(conn, plain_dir, plan, calls, make_runner):
     settings.update(conn, {"resume_session": False})
     task = tasks.create(conn, "x", plain_dir)
-    plan({"exit": 4}, {"exit": 0, "summary": True})
+    plan(UNFINISHED, {"exit": 0, "summary": True})
     run_queue(make_runner())
     assert [resumed(c) for c in calls()] == [None, None]
     assert session_rows(conn, task["id"])[1][0] == "fresh"
@@ -840,7 +833,7 @@ def test_the_setting_off_starts_fresh(conn, plain_dir, plan, calls, make_runner)
 
 def test_a_task_set_to_no_starts_fresh(conn, plain_dir, plan, calls, make_runner):
     task = tasks.create(conn, "x", plain_dir, resume_session="no")
-    plan({"exit": 4}, {"exit": 0, "summary": True})
+    plan(UNFINISHED, {"exit": 0, "summary": True})
     run_queue(make_runner())
     assert [resumed(c) for c in calls()] == [None, None]
     assert session_rows(conn, task["id"])[1] == (
@@ -851,13 +844,13 @@ def test_a_task_set_to_yes_continues_with_the_setting_off(conn, plain_dir, plan,
                                                          calls, make_runner):
     settings.update(conn, {"resume_session": False})
     task = tasks.create(conn, "x", plain_dir, resume_session="yes")
-    plan({"exit": 4, "session_id": "own-1"}, {"exit": 0, "summary": True})
+    plan({**UNFINISHED, "session_id": "own-1"}, {"exit": 0, "summary": True})
     run_queue(make_runner())
     assert [resumed(c) for c in calls()] == [None, "own-1"]
     assert session_rows(conn, task["id"])[1] == ("continued", "own-1")
 
 
-@pytest.mark.parametrize("protocol", ["none", "2", "4"])
+@pytest.mark.parametrize("protocol", ["none", "2", "3"])
 def test_a_nightshift_of_another_protocol_runs_nothing(conn, plain_dir, plan, calls,
                                                        make_runner, monkeypatch,
                                                        protocol):
@@ -899,7 +892,7 @@ def test_a_fresh_start_forgets_the_old_session(conn, plain_dir, plan, calls,
 def test_a_session_nightshift_could_not_resume_is_recorded(conn, plain_dir, plan, calls,
                                                            make_runner):
     task = tasks.create(conn, "x", plain_dir)
-    plan({"exit": 4, "session_id": "gone"},
+    plan({**UNFINISHED, "session_id": "gone"},
          {"exit": 0, "summary": True, "resume_fails": True})
     run_queue(make_runner())
     assert [resumed(c) for c in calls()] == [None, "gone"]

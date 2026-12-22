@@ -937,3 +937,25 @@ def test_run_now_with_the_wrong_nightshift_is_refused(live, conn, make_task,
     assert r.status_code == 400 and "protocol" in r.json()["error"]
     assert tasks.get(conn, task_id)["priority_name"] == "normal"
     assert live.runner.state == "idle"
+
+
+def test_the_forms_have_one_field_for_a_tasks_length():
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert page.count("Max 5-hour windows <input") == 2  # New task and Settings
+    assert script.count("Max 5-hour windows <input") == 1  # Prompt and settings
+    for text in (page, script):
+        assert "max_attempts" not in text and "windows per attempt" not in text
+
+
+def test_a_changed_number_of_windows_reaches_the_running_task(client, repo):
+    task = client.post("/api/tasks", json={"prompt": "x", "project_dir": str(repo)}
+                       ).json()["task"]
+    conn = client.app.state.service.conn()
+    tasks.set_status(conn, task["id"], "running")
+    limits = paths.task_dir(task["id"]) / "limits.json"
+    assert client.put("/api/settings", json={"max_windows": 4}).status_code == 200
+    assert json.loads(limits.read_text())["max_windows"] == 4
+    assert client.patch(f"/api/tasks/{task['id']}",
+                        json={"max_windows": "9"}).status_code == 200
+    assert json.loads(limits.read_text())["max_windows"] == 9

@@ -62,8 +62,9 @@ DEFAULTS = {
     # Task defaults; empty means Claude's own default.
     "model": "",
     "effort": "",
-    "max_windows": "2",
-    "max_attempts": 3,
+    # How many 5-hour windows a task may use in all (-w; design section 4, "How
+    # long a task may work").
+    "max_windows": 6,
     # How many tasks run at the same time.
     "parallel": 1,
     # An attempt of an unfinished task continues the Claude session the
@@ -113,7 +114,7 @@ def _validate(key, value):
             raise ValueError(f"{key} must be between 0 and 50")
         if key == "window_limit" and not 0 < value <= 100:
             raise ValueError("window_limit must be more than 0 and at most 100")
-        if key in ("away_minutes", "max_attempts", "parallel") and value < 1:
+        if key in ("away_minutes", "max_windows", "parallel") and value < 1:
             raise ValueError(f"{key} must be at least 1")
         value = type(default)(value)
     elif isinstance(default, list):
@@ -123,8 +124,6 @@ def _validate(key, value):
         if not isinstance(value, str):
             raise ValueError(f"{key} must be text")
         value = value.strip()
-        if key == "max_windows" and value and value != "auto" and not value.isdigit():
-            raise ValueError("max_windows must be a number or 'auto'")
     if key in CHOICES and value not in CHOICES[key]:
         raise ValueError(f"{key} must be one of {sorted(CHOICES[key])}")
     return value

@@ -4,6 +4,21 @@
 
 First version.
 
+- One limit for a task's length, "Max 5-hour windows" (default 6), instead
+  of "5-hour windows per attempt" and "Attempts" (design section 4, "How long
+  a task may work"). It is the total for the task: the task works, waits for
+  the reset and goes on in the next window, and the other tasks wait for it.
+  After its last window it goes to Needs attention, and Run again continues
+  it with a new count.
+  - A window counts only when the task got at least half of it; smaller parts
+    add up. The windows of all attempts are added up, also over Pause, Stop
+    and the weekly limits.
+  - The number can change while the task runs or waits.
+  - The queue has no turns any more: an unfinished task keeps its place.
+  - Existing tasks and saved settings get the product of their two old values
+    (2 windows and 3 attempts become 6; "auto" becomes the default), and so
+    do older task files with `max-attempts`. Tasks in the queue start with a
+    new count. Database schema 17, nightshift protocol 4.
 - A task works until it is finished or a common ceiling stops it (design
   section 14, item 16). The weekly budget of a task is a safety net against
   one that goes round in circles: its default is 25% (was 15%; a value you
@@ -89,8 +104,8 @@ First version.
   attempt's Claude session (claude-nightshift `--resume-session` and
   `--session-file`), so agents it started can be continued. A first
   attempt, an attempt after done or attention, after a prompt edit or after
-  "Start fresh" in the task's panel starts a new session; after "not
-  finished after N attempt(s)", Run again continues the session. Setting
+  "Start fresh" in the task's panel starts a new session; after a
+  task used up its 5-hour windows, Run again continues the session. Setting
   `resume_session` (Settings, Queue, on by default); the Attempts table
   shows whether an attempt continued a session or started fresh. A task can
   override the setting with its own "Continue the previous session"
@@ -127,8 +142,7 @@ First version.
 - Phone layout with tabs and move buttons; phone access through
   `tailscale serve`, limited to one Tailscale login.
 - Runner: one task at a time through claude-nightshift, each in its own git
-  worktree on `backlog/<id>`; exit code mapping, attempts, a fair turn for
-  every queued task within a run, recovery after a crash, `systemd-inhibit`
+  worktree on `backlog/<id>`; exit code mapping, attempts, recovery after a crash, `systemd-inhibit`
   while the queue runs.
 - Starts on Run now, or when the screensaver has been on for a set time
   (Cinnamon, GNOME, freedesktop screensavers, logind fallback); stops when you

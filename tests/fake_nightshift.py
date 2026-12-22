@@ -5,7 +5,9 @@ its arguments and working directory in $FAKE_NS_CALLS. A plan that is an
 object keeps a list of steps per task id, for tasks that run at the same time.
 ``--capabilities`` reports protocol $FAKE_NS_PROTOCOL (default: the one the
 board needs); ``none`` plays a nightshift too old to know the option.
-Waits and failed resumes go to the events file, like the real one's.
+Waits and failed resumes go to the events file, like the real one's. The
+5-hour windows a run counted go to its entry in --runs-json: ``windows`` of the
+step, or, with exit 4, all that -w left.
 """
 
 import fcntl
@@ -68,6 +70,19 @@ def main():
         step = steps.pop(0) if steps else {"exit": 0, "summary": True}
         plan_path.write_text(json.dumps(plan))
 
+    def option(name, default=None):
+        return args[args.index(name) + 1] if name in args else default
+
+    windows = step.get("windows")
+    if windows is None and step.get("exit") == 4:
+        windows = int(option("-w")) - int(option("--windows-used", 0))
+    if windows is not None and not step.get("no_ledger"):
+        with open(str(plan_path) + ".lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            runs_path = plan_path.with_name("runs.json")
+            runs = json.loads(runs_path.read_text()) if runs_path.exists() else {}
+            runs.setdefault(option("--run-id"), {})["windows"] = windows
+            runs_path.write_text(json.dumps(runs))
     if step.get("rejected"):
         # argparse's way: the error goes to stderr before any log is opened.
         print(f"claude-nightshift: error: {step['rejected']}", file=sys.stderr)

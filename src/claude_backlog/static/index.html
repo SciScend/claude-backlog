@@ -212,8 +212,7 @@
             <select name="effort"><option value="">Default</option><option>low</option>
               <option>medium</option><option>high</option><option>xhigh</option>
               <option>max</option></select></label>
-          <label>5-hour windows per attempt <input name="max_windows" placeholder="Default" title="How many 5-hour windows a task works in a row before the other tasks get a turn and its attempt is counted"></label>
-          <label>Attempts <input name="max_attempts" type="number" min="1" placeholder="Default"></label>
+          <label>Max 5-hour windows <input name="max_windows" type="number" min="1" placeholder="Default" title="How many 5-hour windows the task may use in all. If it is not finished after the last one, it goes to Needs attention and the next task starts."></label>
           <label>Continue the previous session
             <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is the setting in Settings, Queue"><option value="">Default</option>
               <option value="yes">Yes</option><option value="no">No</option></select></label>
@@ -320,7 +319,7 @@
         no longer holds up the others. Each keeps to its own weekly budget.</small>
     </fieldset>
     <fieldset data-stab-page="queue" hidden>
-      <legend>Attempts</legend>
+      <legend>Unfinished tasks</legend>
       <label class="inline"><input name="resume_session" type="checkbox"> Continue the previous session</label>
       <small class="hint">An attempt of a task that did not finish (a limit, its windows or
         budget used up, paused or stopped) continues the Claude session the previous attempt
@@ -336,8 +335,7 @@
           <select name="effort"><option value="">Claude's default</option><option>low</option>
             <option>medium</option><option>high</option><option>xhigh</option>
             <option>max</option></select></label>
-        <label>5-hour windows per attempt <input name="max_windows" title="How many 5-hour windows a task works in a row before the other tasks get a turn and its attempt is counted"></label>
-        <label>Attempts <input name="max_attempts" type="number" min="1"></label>
+        <label>Max 5-hour windows <input name="max_windows" type="number" min="1" required title="How many 5-hour windows the task may use in all. If it is not finished after the last one, it goes to Needs attention and the next task starts."></label>
       </div>
       <small class="hint">The weekly budget of a task is in Usage.</small>
     </fieldset>

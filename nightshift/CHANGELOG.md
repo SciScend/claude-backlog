@@ -2,6 +2,21 @@
 
 ## 1.1.0 - unreleased
 
+- Protocol 4: a fair count of 5-hour windows for `-w`, also over several
+  runs of one task.
+  - A window counts when the run got at least half of it: of the usage the
+    window allows, or of its 5 hours. Before, a run that started shortly
+    before the limit was charged a whole window, and a slow run that never
+    reached a limit none. Smaller parts are added up and count as one window
+    when they make a whole one.
+  - `--windows-used N`: the windows that earlier runs of the same
+    `--task-key` used. The run goes on with that count and with the window
+    the last run left unfinished, which the ledger keeps.
+  - `--runs-json` gives `windows`, what each run counted. `--limits-file`
+    takes `max_windows`.
+  - When the last window is used up the run exits `4` at once, also at
+    Claude's own limit; it used to wait for the reset first.
+  - With `-w`, a wait for the 5-hour reset uses up no `--max-retries`.
 - A session that was interrupted or broke off no longer counts as a
   completed task: a structured result that is not a success is not made one
   by exit code 0. A session interrupted from outside (the result

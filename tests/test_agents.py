@@ -194,7 +194,7 @@ def test_a_chosen_agent_is_kept_when_its_budget_is_spent(conn, plain_dir, plan, 
 
 def test_changing_the_agent_starts_a_fresh_session(conn, plain_dir, plan, calls,
                                                    make_runner):
-    task = tasks.create(conn, "x", plain_dir, max_attempts=1)
+    task = tasks.create(conn, "x", plain_dir)
     plan({"exit": 4, "session_id": "s-1"})
     run_queue(make_runner())
     assert tasks.get(conn, task["id"])["status"] == "attention"

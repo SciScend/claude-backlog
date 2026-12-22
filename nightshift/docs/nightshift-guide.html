@@ -484,6 +484,7 @@
       <h3><code>-w N</code> — the boring, predictable cap</h3>
       <pre><code>claude-nightshift <span class="flg">-w</span> 2 <span class="cmt">"big refactor"</span></code></pre>
       <p>At most two 5-hour windows, then stop, even if the threshold is nowhere near. Use it when you know what a task is worth.</p>
+      <p>A window counts when the run got a fair part of it, at least half: of the usage the window allows, or of its 5 hours. Smaller parts are added up, each as at least a tenth, and count as one when they make a whole one. <code>--windows-used N</code> goes on with the count of earlier runs of the same <code>--task-key</code>.</p>
 
       <h3><code>-w auto</code> — spread what's left over the time that's left</h3>
       <pre><code>claude-nightshift <span class="flg">-w</span> auto <span class="flg">--horizon</span> 20h <span class="cmt">"big refactor"</span></code></pre>
@@ -573,7 +574,7 @@ claude-nightshift <span class="flg">-t</span> 100 <span class="flg">--week-of</s
       <p><code>--usage-json -t 95 --reserve 50</code> prints the shares (<code>kept</code>, <code>released</code>, <code>leftover</code>, <code>max_by_reset</code>) next to the usage.</p>
 
       <h3><code>--limits-file</code>: changing the limits of a running run</h3>
-      <p>A JSON file with any of <code>threshold</code>, <code>reserve</code>, <code>task_budget</code>, <code>use_leftover</code> and <code>window_threshold</code>. It is read again before every session and during one, so a wrapper (such as claude-backlog) can change the limits of a run that is already going.</p>
+      <p>A JSON file with any of <code>threshold</code>, <code>reserve</code>, <code>task_budget</code>, <code>use_leftover</code>, <code>window_threshold</code>, <code>window_budget</code>, <code>window_margin</code>, <code>week_margin</code> and <code>max_windows</code>. It is read again before every session and during one, so a wrapper (such as claude-backlog) can change the limits of a run that is already going.</p>
     </section>
 
     <section id="cost">
@@ -609,7 +610,7 @@ Gate open: 7-day usage 22.0%, run ceiling 39.3%, window 1/2</code></pre>
           </thead>
           <tbody>
             <tr data-sev="budget">
-              <td>window budget spent — 2 of 2 five-hour window(s) used</td>
+              <td>window budget spent - 2 of 2 five-hour window(s) used</td>
               <td><span class="sev sev-budget">budget</span></td>
               <td>Your <code>-w</code> count is exhausted.</td>
             </tr>
@@ -725,6 +726,7 @@ claude-nightshift <span class="flg">-w</span> 1 <span class="flg">--session-file
             <tr><td><code>-f, --task-file</code></td><td>-</td><td>Read the task prompt from a file, <code>-</code> for stdin.</td></tr>
             <tr><td><code>-t, --threshold</code></td><td>70</td><td>Weekly % at or above which no new session starts.</td></tr>
             <tr><td><code>-w, --max-windows</code></td><td>none</td><td><code>N</code> or <code>auto</code>. Caps what one run may spend.</td></tr>
+            <tr><td><code>--windows-used</code></td><td>new count</td><td>With <code>-w N</code> and <code>--run-id</code>: the windows that earlier runs of the task used.</td></tr>
             <tr><td><code>--horizon</code></td><td>12h</td><td>How long the run is left unattended. Feeds <code>auto</code>.</td></tr>
             <tr><td><code>--no-overshoot</code></td><td>off</td><td>Don't start a window predicted to cross the ceiling.</td></tr>
             <tr><td><code>--min-window-left</code></td><td>5</td><td>Minimum % of the 5-hour window left before a session may start. <code>0</code> disables.</td></tr>
@@ -742,7 +744,7 @@ claude-nightshift <span class="flg">-w</span> 1 <span class="flg">--session-file
             <tr><td><code>--limits-file</code></td><td>-</td><td>JSON with limits that are read again before and during sessions.</td></tr>
             <tr><td><code>-m, --model</code></td><td>—</td><td><code>opus</code>, <code>sonnet</code>, <code>haiku</code>, <code>fable</code>, or a full model id.</td></tr>
             <tr><td><code>-e, --effort</code></td><td>—</td><td><code>low</code> … <code>max</code>. Lower fits more work in a window.</td></tr>
-            <tr><td><code>-r, --max-retries</code></td><td>10</td><td>Resume attempts across limits and turn caps.</td></tr>
+            <tr><td><code>-r, --max-retries</code></td><td>10</td><td>Resume attempts across limits and turn caps. With <code>-w</code>, waits for a reset do not count.</td></tr>
             <tr><td><code>--max-turns</code></td><td>—</td><td>Turn cap per session. Resumable, not an error.</td></tr>
             <tr><td><code>--compress-after</code></td><td>3</td><td>Resumes before switching to compressed context.</td></tr>
             <tr><td><code>--usage-max-age</code></td><td>120</td><td>Seconds a stream usage reading stays fresh.</td></tr>
