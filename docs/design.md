@@ -152,7 +152,8 @@ files, never in its log text:
   file (`--events-file`, below).
 - JSON on stdout: `--usage-json` (the usage bars), `--runs-json` (what each
   run spent of the week and, `window_spent`, of the current 5-hour window,
-  from the ledger) and `--capabilities`.
+  and `windows`, the 5-hour windows it counted, from the ledger) and
+  `--capabilities`.
 - The events file: one JSON object per line, appended as things happen,
   each with `time` (epoch seconds) and `event`:
   - `wait`: nightshift sleeps; `reason` is `5-hour`, `window-limit`,
@@ -224,6 +225,14 @@ Changes backlog needed from nightshift so far, all made in nightshift:
    not known, the run fails (exit `1`) and the log names the interruption.
    A stop by nightshift itself (Stop, Pause, a ceiling, a budget) is
    handled as that stop, whatever result the session ends with.
+10. The windows of a task over several runs (protocol 4; section 4, "How
+   long a task may work"): `--windows-used N` says how many of the `-w`
+   windows the task's earlier runs used, `windows` in `--runs-json` how
+   many this run added, and `max_windows` in the limits file changes `-w`
+   during the run. A window counts only when the run got a fair part of it.
+   When the last one is used up the run exits `4` at once, without waiting
+   for the reset, and with `-w N` a wait for a reset uses up none of
+   `--max-retries`.
 
 ## 3. The board
 
@@ -295,8 +304,9 @@ time and keeps every group's label above its cards.
   looked carry a "new" mark. The card shows the number of commits on the
   task's branch and how many decisions Claude left for me (from
   `SUMMARY.md`).
-- **Needs attention**: failed tasks, and tasks deferred more often than
-  their limit allows.
+- **Needs attention**: failed tasks, and tasks that used up their 5-hour
+  windows ("Not finished after 6 five-hour windows. Run again to
+  continue.").
 
 A task whose prompt Claude is still writing shows in the column it will
 go to, marked "drafting"; it cannot be dragged until the draft is done
@@ -336,7 +346,8 @@ Clicking a card opens a side panel:
   field each; after a failed draft, the error with "Retry the draft" and
   "Write it myself";
 - the prompt and all settings, editable while the task is not running
-  (its weekly budget and "use what I leave unused" also while it runs);
+  (its weekly budget, "use what I leave unused" and "Max 5-hour windows"
+  also while it runs);
 - in the overview, one line: what the task has used of the week against
   its weekly budget, and **Change**, which opens the budget for editing in
   place (also while the task runs):
@@ -382,10 +393,9 @@ what the task is, then the task's settings:
 | Put in | Queue | Queue or On hold: where the task goes once its prompt is written |
 | Start from | the project's current branch | a branch (the task's branch starts from its latest commit), or "after" another task of the same repository (section 6, "Tasks on the same project") |
 | Model, effort | from Settings | folded away; the model is chosen from a list: Opus, Sonnet, Haiku, Fable (the aliases `claude --model` takes, each the latest version; Fable notes that some plans need usage credits for it), or Other for a full model name |
-| Windows per attempt | from Settings (2) | folded away; how many 5-hour windows one attempt may use before the task gives other tasks a turn and its attempt is counted (nightshift `-w`); a turn length, not a spending limit |
+| Max 5-hour windows | from Settings (6) | folded away; how many 5-hour windows the task may use in all before it goes to Needs attention (section 4, "How long a task may work") |
 | Weekly budget | from Settings (25) | how much of the week the task may spend, over all its attempts: a safety net (section 4, "Ceilings and budgets") |
 | Use what I leave unused | on | the task may go past its own weekly budget with the part of my share I did not use; never past a common ceiling or what is kept for me |
-| Attempts | 3 | folded away; how many times a deferred task is retried before it needs attention |
 
 Then either **Add** or **Write it myself**. Add creates the task at once,
 in the "drafting" state, and closes the form; Claude writes the prompt in
@@ -612,8 +622,9 @@ saves all tabs; a field that is not valid opens its tab.
   screensaver (default 15).
 - When I come back to a run that started by itself: stop now (default) or
   let the current task finish.
-- Defaults for model (the same list as in the new task form), effort,
-  windows per attempt, attempts.
+- Defaults for model (the same list as in the new task form), effort, and
+  "Max 5-hour windows" (`max_windows`, default 6; section 4, "How long a
+  task may work").
 - Parallel tasks: how many tasks run at the same time (default 1).
 - Continue the previous session (setting `resume_session`, default on):
   an attempt of an unfinished task continues the Claude session the
@@ -696,7 +707,7 @@ stops when:
 - the queue is empty, or the tasks left in it all wait for other tasks
   (a task that rests until its budget allows it again is waited for);
 - the "until HH:MM" time has passed (the running task is not cut short;
-  its windows-per-attempt limit bounds it);
+  its "Max 5-hour windows" bounds it);
 - I press Stop after this task, or Stop now;
 - I come back, if the run started because I was away (below).
 
@@ -708,8 +719,7 @@ the top of the queue with High priority, as with Run next, and:
 - when the queue is idle, the queue starts with it, and goes on with the
   other tasks after it, as after Run now in the header;
 - when the queue runs, nothing is stopped. The task starts at once if a
-  slot is free, or else at the next free slot, before the tasks that have
-  not had their turn in this run. A run that started because I was away
+  slot is free, or else at the next free slot. A run that started because I was away
   becomes mine, as with Run now in the header.
 
 The message after the click says which of these happened. It also says when
@@ -736,8 +746,7 @@ session (section 6, "Continuing the session").
 `claude-backlog resume <id>`) puts the task at the top of its priority
 group in the queue and, when the queue is idle, starts it as Run now
 does. When the queue runs and every slot is taken, the task starts at
-the next free slot, before the tasks that have not had their turn in
-this run. "Add to the queue" puts a paused task back without starting
+the next free slot. "Add to the queue" puts a paused task back without starting
 anything.
 
 ### Away and back
@@ -832,9 +841,8 @@ and one that starts at 80% stops near 90% (the ceiling).
 **All of them stop a running task too.** nightshift looks at the usage
 while a session runs, ends the session, and later goes on with the same
 one; the files stay, at most the last step is done again. The attempt is
-not counted for it. (A window stopped at the 5-hour ceiling is still one
-of the attempt's windows, `-w`: that is the length of a turn, not a
-limit.)
+not counted for it. (A window stopped at the 5-hour ceiling is one of the
+task's windows: "How long a task may work", below.)
 
 **What the ceilings guarantee** is that tasks do not work while the usage
 is above them. They cannot guarantee that the usage stays below: I spend
@@ -930,6 +938,62 @@ is asked of Anthropic at most every two minutes for all runs together
 (more often gets HTTP 429): the runs share each reading through the
 ledger.
 
+### How long a task may work
+
+**Max 5-hour windows** (`max_windows`, default 6) is the one setting for a
+task's length, and it is a total: the number of 5-hour windows the task may
+use from its first attempt on. A task with 2 works until the window is used
+up, waits in its slot for the reset, goes on in the next window with the
+same session, and no other task starts in its slot meanwhile. If it is not
+finished after its last window, it goes to Needs attention ("Not finished
+after 2 five-hour windows. Run again to continue.") and the next task
+starts at once.
+
+The weekly budget of a task protects against spending too much; the number
+of windows protects against a task that never ends. It is not there to give
+other tasks a turn: a long task keeps its place until it is done, and I can
+pause it or put it on hold.
+
+**Which windows count.** A window counts when the task got a fair part of
+it, at least half. The part is the larger of two figures:
+
+- *usage*: how far the usage of the window rose while the task was in a
+  session, of what the common ceiling allows (77 points with a ceiling of
+  80 and a margin of 3). For a task that works in a window until its end,
+  this says: a window that it entered with less than half left does not
+  count;
+- *time*: the session time in the window, of 5 hours. So a slow task that
+  never reaches the ceiling uses up its windows too. In a pool without a
+  5-hour window (some Codex plans) this is the only figure: every 5 hours
+  of session time are one window.
+
+A smaller part is not lost, or a task that never gets a fair part would go
+on forever: the small parts are added up, each as at least a tenth, and
+count as one window when they make a whole one. A stay of less than 15
+minutes is always such a smallest part. Without a 5-hour percentage, a
+window that ended on a limit counts in full.
+
+A window is judged when it is over for the task: at the ceiling or Claude's
+limit, or when the task goes on in a later window. Pause, Stop and the
+weekly limits do not end a window: a task that goes on in the same window
+adds to the same part, and one that goes on in a later window counts the
+earlier one if it got at least half of it. The windows used before stay
+counted.
+
+**Who counts.** nightshift counts, and keeps the unfinished window of a
+task in its ledger, by task key. Backlog passes the total (`-w`) and what
+the earlier attempts used (`--windows-used`), and adds the number that
+nightshift reports for each attempt (`windows` in `--runs-json`) to
+`tasks.windows_used`; also for an attempt that was running when the service
+died. The first attempt of a count has no `--windows-used`: nightshift then
+starts at 0 and ignores the window that an earlier run left unfinished.
+
+**Run again** starts a new count and continues the same session (section 6,
+"Continuing the session"). A changed number takes effect at once, also for a
+task that is running or waits for a reset (`max_windows` in the limits
+file), and for all tasks without a number of their own when the setting
+changes.
+
 ### Several tasks at once
 
 The setting "Parallel tasks" (default 1) says how many tasks run at the
@@ -995,14 +1059,16 @@ be changed by dragging without rewriting files.
 | `questions` | Claude's questions from the draft (JSON: question, assumption, blocking, answer) |
 | `priority` | 1 high, 2 normal, 3 low |
 | `position` | order within the priority group (a float, so a drop between two cards only changes the dropped one) |
-| `model`, `effort`, `max_windows`, `budget`, `max_attempts` | settings; empty means "use the default" |
+| `model`, `effort`, `max_windows`, `budget` | settings; empty means "use the default" |
+| `windows_used` | the 5-hour windows used since the count began (section 4, "How long a task may work"); empty before the first attempt and after Run again |
 | `use_leftover` | 1 when the task may use what I leave unused (section 4, "Ceilings and budgets") |
 | `resume_session` | 1 or 0: the task's own "Continue the previous session"; empty means "use the setting" (section 6, "Continuing the session") |
 | `rest_until` | when a task whose weekly budget is spent may try again, or empty |
 | `spend`, `threshold`, `next_threshold` | from before budgets (2026-12-01); no longer used |
 | `window_limit` | from before the common 5-hour ceiling (2026-12-22), when a task had one of its own ("up to where"); no longer used |
 | `window_budget`, `rest_for` | from when a task could have a 5-hour budget (until 2026-12-22): the budget, and which budget a resting task waited for; no longer used. Schema 16 ends the rest of a task that waited for its 5-hour budget, or for a default weekly budget I had not changed (it rose from 15% to 25%) |
-| `attempts` | attempts counted so far |
+| `max_attempts` | from when a task had a number of attempts and `max_windows` was per attempt (until 2026-12-22); no longer used. Schema 17 multiplies the two into `max_windows`, for the tasks and for saved settings (a missing one counts with its default then, 2 windows and 3 attempts; "auto" becomes the default) |
+| `attempts` | attempts counted so far; history, not a limit |
 | `created_at`, `updated_at`, `finished_at`, `seen_at` | `seen_at` drives the "new" mark |
 
 **runs**: one row per attempt: `task_id`, `started_at`, `ended_at`,
@@ -1016,15 +1082,14 @@ An attempt from when a task could have a 5-hour budget may have the result
 continues its session.
 
 **settings**: key/value. A saved key that is no longer a setting
-(`window_budget`) is ignored.
+(`window_budget`, `max_attempts`) is ignored.
 
 Queue order: `status = queued`, then `priority`, then `position`. Tasks
-that wait for another task are skipped until that task is done. A
-deferred task keeps its place, so an unfinished high-priority task is picked
-up again first next time. Within one run, every queued task gets a turn
-before any task gets a second one; otherwise a task that used up its
-windows per attempt would start again at once and the others would wait.
-When all have had a turn, a new round begins.
+that wait for another task are skipped until that task is done. An
+unfinished task keeps its place, so a high-priority one is picked up again
+first, in the same run too (when its rest is over, for example). There are
+no turns: a task works until it is done or its windows are used up (section
+4, "How long a task may work").
 
 ### Task files (import and export)
 
@@ -1048,7 +1113,9 @@ Migrate every call in src/api/ from the v1 client to the v2 client. ...
 ```
 
 Fields of older task files (`window-budget`, `window-limit`, `spend`,
-`threshold`, `next-threshold`) are read and ignored.
+`threshold`, `next-threshold`) are read and ignored. In a file with
+`max-attempts`, `max-windows` is per attempt (2 when it is missing), and
+the product of the two is the total. `max-windows: auto` means the default.
 
 `claude-backlog add task.md` imports it; `claude-backlog export ID` writes
 one. The database is the only source of truth; files are not watched.
@@ -1077,7 +1144,8 @@ one. The database is the only source of truth; files are not watched.
      -t <never above> --week-margin <n> --min-week-left 2 --hard-stop \
      --window-threshold <5-hour ceiling> --window-margin <n> \
      --min-window-left 2 --reserve <keep for me> \
-     -w <max-windows> [-m <model>] [-e <effort>] \
+     -w <max-windows> [--windows-used <n>] --compress-after 1000 \
+     [-m <model>] [-e <effort>] \
      --run-id <id>-<run> --task-key <id> --task-budget <budget> \
      [--use-leftover] \
      --limits-file ~/.local/share/claude-backlog/tasks/<id>/limits.json \
@@ -1089,7 +1157,9 @@ one. The database is the only source of truth; files are not watched.
    ```
 
    See "Continuing the session" below for `--session-file` and
-   `--resume-session`.
+   `--resume-session`, and section 4, "How long a task may work", for `-w`
+   and `--windows-used`. `--compress-after` is so high that a task goes on
+   with the same session in every window.
 
    (The whole run is already under `systemd-inhibit`, section 4.)
 
@@ -1102,7 +1172,7 @@ one. The database is the only source of truth; files are not watched.
 | `1` | failure: Claude error, retries used up, session interrupted from outside again and again (section 2, change 9) | attention | next task |
 | `2` | bad arguments | attention | next task |
 | `3` | the week's usage reached the weekly ceiling, "never above" | queued (deferred, keeps its place) | **stop** |
-| `4` | windows or budget for this attempt used up, unfinished | queued (attempt +1) | next task |
+| `4` | the task's 5-hour windows are used up, unfinished | attention, "Not finished after N five-hour windows. Run again to continue." | next task |
 | `5` | usage unreadable (new in nightshift) | queued (not counted) | **pause** 30 minutes and go on; **stop** after 3 in a row |
 | `6` | the weekly limit reset since `--week-of` (backlog no longer passes it) | queued (not counted) | **stop** |
 | `7` | the task's weekly budget is spent (and no released usage for it) | queued (not counted), rests until the time nightshift gives | next task |
@@ -1110,8 +1180,8 @@ one. The database is the only source of truth; files are not watched.
 | `130` after Pause | I paused this task | hold, "paused by you" (not counted) | next task |
 | other | killed or crashed (or `8`, a 5-hour budget, which backlog never passes) | attention | next task |
 
-A task that reaches `max_attempts` goes to `attention` instead of back to
-the queue. A task found `running` when the service starts means the
+If the number of windows was raised just as the run ended with `4`, the
+task goes back to the queue instead and goes on. A task found `running` when the service starts means the
 service died; it goes back to the queue and the report says so.
 
 "Stop now" sends SIGINT to nightshift, which passes it on to Claude and
@@ -1149,11 +1219,9 @@ An attempt continues the previous session only when all of these hold:
   yes or no) says so, or, when the task has none, the setting of the same
   name (`resume_session`) is on;
 - the previous attempt of the task ended unfinished: weekly limit (`3`),
-  windows used up (`4`), usage unreadable (`5`), week ended (`6`), budget
-  spent (`7`), stopped (`130`), paused, or the service stopped while it
-  ran; or it was the task's last allowed attempt and used up its windows
-  (`4`, "not finished after N attempt(s)"), so **Run again** goes on with
-  the same session. Other reasons for Needs attention (no `SUMMARY.md`,
+  windows used up (`4`, so **Run again** goes on with the same session),
+  usage unreadable (`5`), week ended (`6`), budget spent (`7`), stopped
+  (`130`), paused, or the service stopped while it ran. Other reasons for Needs attention (no `SUMMARY.md`,
   nightshift failed) start fresh;
 - the prompt it builds (`prompt.md`) is the same as the previous
   attempt's: an edit of the task's prompt starts fresh, as Claude would
@@ -1517,7 +1585,8 @@ Decided in review (2026-10-18):
    outage stopped an overnight run, so nightshift waits up to an hour and
    backlog pauses 30 minutes, 3 times, before the queue stops.)
 3. **Windows per attempt**: default 2, so one big task cannot take the
-   whole run while others wait; it can be raised per task.
+   whole run while others wait; it can be raised per task. (Replaced by
+   item 18: one limit for the whole task, and no turns.)
 4. **GitHub owner**: the SciScend organization, where claude-nightshift
    was published first. The git identity for this folder follows from
    that.
@@ -1637,6 +1706,16 @@ Decided in review (2026-10-18):
     "Header"). A lower ceiling can stop a running session, so a drag only
     proposes a value, and Save confirms it. "Keep for me", the margins and
     Codex's limits have no handle.
+18. **One limit for a task's length** (2026-12-22), replacing "windows per
+    attempt" (default 2) and a number of attempts (default 3) of item 3 and
+    the turn that items 3 and 12 describe. The two could not be told apart,
+    and I run one task at a time to use as much of my usage as possible.
+    "Max 5-hour windows" is the total for the task (section 4, "How long a
+    task may work"), 6 by default, as much as before. Giving other tasks a
+    turn after some windows is dropped on purpose. nightshift counts, since
+    it sees the windows, and only the fair ones: before, a task that started
+    shortly before the limit was charged a whole window for a small part of
+    one.
 
 ## 15. Other agents (Codex)
 
@@ -1779,8 +1858,8 @@ one the **weekly** window.
 - **Plans without a short window**: Codex plans change; in 2026 the
   5-hour limit was removed for some plans and restored for others. When
   there is no short window, the 5-hour ceiling does not apply, and
-  windows per attempt count 5-hour blocks of the attempt's time instead
-  of limit hits, so an attempt still ends and other tasks get a turn.
+  the task's windows are 5-hour blocks of its session time instead (section
+  4, "How long a task may work"), so a task still ends.
 - **Credits**: a ChatGPT plan can buy credits past a limit. nightshift
   never spends them: at a limit it waits for the reset, as for Claude.
 
@@ -1818,7 +1897,7 @@ it acts on exit codes only:
   (the task's weekly budget in that pool is spent) or `5` (that pool's usage cannot
   be read) for it, the task's current agent becomes the other one, and
   the task goes back to the queue without counting an attempt. It starts
-  again at its turn, with the other agent. A task that must rest (exit
+  again at its place in the queue, with the other agent. A task that must rest (exit
   `7`) does not rest when the other agent may still take it.
 - Once a pool has given exit `3` or `5` in this run, an `either` task
   starts with the other agent directly, without trying that pool first.
