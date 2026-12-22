@@ -506,14 +506,17 @@ def task_action(request, data):
     if action == "run-next":
         tasks.move(conn, task_id, "queued", 1, 0)
     elif action == "run-now":
-        # Like Run next, and the queue starts with it, or it gets the next slot.
+        # Like Run next, and the queue starts with it, or it starts next to the
+        # running tasks. "confirmed": the ids of the running tasks that I agreed
+        # to run it next to, although they may change the same files.
         problem = tasks.run_now_problem(conn, task) or protocol_problem()
         if problem:
             raise tasks.TaskError(problem)
-        tasks.move(conn, task_id, "queued", 1, 0)
-        started, message = svc.runner.run_now(conn, task_id)
-        return {"task": tasks.get(conn, task_id), "started": started,
-                "message": message}
+        confirmed = data.get("confirmed") or []
+        if not isinstance(confirmed, list):
+            raise tasks.TaskError("confirmed must be a list of task ids")
+        result = svc.runner.run_now(conn, task_id, [str(c) for c in confirmed])
+        return {"task": tasks.get(conn, task_id), **result}
     elif action == "hold":
         tasks.move(conn, task_id, "hold")
     elif action == "pause":

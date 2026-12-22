@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from claude_backlog import db, gitops, paths, report, settings, tasks
+from claude_backlog import conflicts, db, gitops, paths, report, settings, tasks
 from claude_backlog.prompt import build_prompt
 from claude_backlog.system import Inhibitor, notify
 from claude_backlog.usage import (
@@ -79,6 +79,16 @@ USAGE_RETRIES = 3
 # After I came back to a run that finishes its current tasks: how often the
 # log of a running task is read to see whether it only waits.
 WAIT_CHECK_SECONDS = 10
+# How many tasks Run now starts above "Parallel tasks" (design section 4).
+EXTRA_BY_HAND = 2
+# How long what is known of the running tasks' files is used again, while it
+# keeps other tasks of their repository from starting. Before a start it is
+# always read anew.
+FILES_SECONDS = 10
+# The waits of nightshift (its events file) at a limit that all tasks of an
+# agent share, in words.
+SHARED_WAITS = {"5-hour": "the 5-hour reset", "window-limit": "the 5-hour ceiling",
+                "weekly": "the weekly reset", "reserve": "the tasks' weekly line"}
 
 
 @dataclass
@@ -275,7 +285,8 @@ class Runner:
     """Runs the queue in a background thread. One instance per service.
 
     Up to the "parallel" setting, tasks run at the same time, each in a
-    worker thread of its own with its own nightshift.
+    worker thread of its own with its own nightshift. Run now on a task goes
+    up to EXTRA_BY_HAND above it. Only the thread of the loop starts tasks.
     """
 
     def __init__(self, db_path=None, inhibitor=None, notifier=notify, on_change=None):
@@ -309,6 +320,14 @@ class Runner:
         self.pools = {}
         # "either" tasks: the agents that gave a SWITCH_RESULTS exit this run.
         self._either_tried = {}
+        # Run now on a task while others run: the loop starts these next,
+        # above "parallel" too. Task id -> {"confirmed": the running tasks
+        # I agreed to run it next to, "folder": whether it waits for its folder}.
+        self._wishes = {}
+        # Queued task id -> the running tasks of its repository that it waits
+        # for (conflicts.Running.overlaps).
+        self._held = {}
+        self._files = None  # (ids, read at, conflicts.Running)
         self.version = 0
 
     # --- control ----------------------------------------------------------
@@ -346,6 +365,9 @@ class Runner:
             self.paused_until = None
             self.pools = {}
             self._either_tried = {}
+            self._wishes = {}
+            self._held = {}
+            self._files = None
             self._finished = queue.Queue()
             self._thread = threading.Thread(target=self._loop, name="backlog-runner",
                                             daemon=True)
@@ -385,51 +407,128 @@ class Runner:
         start the queue when it is idle. True when the queue was started."""
         return self.start("run-now")
 
-    def run_now(self, conn, task_id) -> tuple[bool, str]:
-        """Run now on one task, which is at the top of the queue already:
-        start the queue with it, or let it have the next free slot (design
-        section 4, "Run now on a task"). Returns whether the queue was
-        started, and what happens to the task, in words."""
+    def run_now(self, conn, task_id, confirmed=()) -> dict:
+        """Run now on one task: start the queue with it, or start it next to
+        the running tasks (design section 4, "Run now on a task"). The loop
+        does the starting; this decides, moves the task to the top of the
+        queue and records the wish.
+
+        Returns ``started`` (whether the queue was started) and ``message``,
+        what happens to the task. With ``overlap`` nothing has changed: these
+        running tasks (conflicts.Running.overlaps) may change the same files,
+        and ``confirmed`` must name them for the task to start.
+        """
         with self._lock:
-            if self.state == "idle":
-                if self.start("run-now"):
-                    return True, "The queue started with this task."
-                return False, ("The task is at the top of the queue, but the queue "
-                               "could not start.")
-            self.start("run-now")  # a run that started while I was away is mine now
-            if self._halted or self._halt_reason():
-                return False, ("The task is at the top of the queue, but the queue is "
-                               "stopping: press Run now again when it has stopped.")
-            if task_id in self.slots:
-                return False, "The task is starting already."
             task = tasks.get(conn, task_id)
-            if self._agent_for(conn, task) is None:
-                conf = settings.get_all(conn)
-                agents = [tasks.agent_of(task, conf["default_agent"])]
-                if (task["agent"] or conf["default_agent"]) == "either":
-                    agents.append(tasks.other_agent(agents[0]))
-                pools = [self.pools[agent] for agent in agents]
-                waits = [p["until"] for p in pools if not p["blocked"]]
-                if not waits:
-                    return False, ("The task is at the top of the queue, but it cannot "
-                                   f"start in this run: {pools[0]['blocked']}.")
-                again = datetime.datetime.fromtimestamp(min(waits))
-                return False, ("The task is at the top of the queue. The usage could "
-                               f"not be read; it is tried again at {again:%H:%M}.")
-            busy = [tasks.get(conn, other) for other in self.slots]
-            clash = next((t for t in busy if _clash(task, t)), None)
-            if clash:
-                return False, ("The task is at the top of the queue: it starts after "
-                               f"\"{clash['title']}\", which runs in the same folder.")
-            if len(busy) < settings.get(conn, "parallel"):
-                return False, ("The queue is running and has room: the task starts in "
-                               "a moment.")
-            before = ""
-            if self.until:
-                until = datetime.datetime.fromtimestamp(self.until)
-                before = f", if that is before {until:%H:%M}"
-            return False, ("The task is at the top of the queue: it starts when a "
-                           f"running task makes room{before}.")
+            problem = tasks.run_now_problem(conn, task)
+            if problem:
+                raise tasks.TaskError(problem)
+            if task_id in self.slots:
+                return {"started": False, "message": "The task is starting already."}
+            if self.state == "idle":
+                tasks.move(conn, task_id, "queued", 1, 0)
+                if self.start("run-now"):
+                    return {"started": True, "message": "The queue started with this task."}
+                return {"started": False, "message": "The task is at the top of the "
+                        "queue, but the queue could not start."}
+            self.start("run-now")  # a run that started while I was away is mine now
+            wish = {"confirmed": set(confirmed) | self._wishes.get(task_id, {}).get(
+                "confirmed", set()), "folder": False}
+            message, overlap = self._cannot_start(conn, task, wish)
+            if overlap:
+                return {"started": False, "overlap": overlap}
+            tasks.move(conn, task_id, "queued", 1, 0)
+            if message is None or wish["folder"]:
+                self._wishes[task_id] = wish
+                self._finished.put(None)  # wakes the loop
+            return {"started": False,
+                    "message": message or self._start_message(conn, task)}
+
+    def _cannot_start(self, conn, task, wish) -> tuple[str | None, list]:
+        """Why Run now does not start ``task`` next to the running tasks, in
+        words, or the overlaps I must confirm first; (None, []) when it starts.
+        Sets ``wish["folder"]`` when the task waits for its folder."""
+        top = "The task is at the top of the queue"
+        if self._halted or self._halt_reason():
+            return (f"{top}, but the queue is stopping: press Run now again when it "
+                    "has stopped."), []
+        agent = self._agent_for(conn, task)
+        if agent is None:
+            return self._no_pool_message(conn, task), []
+        # Those that the loop is about to start count as well.
+        ids = [*self.slots, *(other for other, w in self._wishes.items()
+                              if other != task["id"] and not w["folder"])]
+        busy = self._tasks(conn, ids)
+        clash = next((t for t in busy if _clash(task, t)), None)
+        if clash:
+            wish["folder"] = True
+            return (f"{top}: it starts as soon as \"{clash['title']}\" has ended, "
+                    "which runs in the same folder."), []
+        overlaps = conflicts.Running(busy).overlaps(task)
+        parallel = settings.get(conn, "parallel")
+        if overlaps or len(ids) >= parallel:  # the queue itself would not start it now
+            wait = self._shared_wait(agent)
+            if wait:
+                other = tasks.get(conn, wait["task_id"])
+                until = datetime.datetime.fromtimestamp(wait["until"])
+                return (f"{top}. It does not start now, because it would only wait too: "
+                        f"\"{other['title']}\" waits for {SHARED_WAITS[wait['reason']]} "
+                        f"until {until:%a %H:%M}."), []
+            if len(ids) >= parallel + EXTRA_BY_HAND:
+                before = ""
+                if self.until:
+                    until = datetime.datetime.fromtimestamp(self.until)
+                    before = f", if that is before {until:%H:%M}"
+                return (f"{top}: it starts when the queue has room{before}. "
+                        f"{len(ids)} tasks run already, the most that Run now allows "
+                        f"({EXTRA_BY_HAND} above \"Parallel tasks\")."), []
+        return None, [o for o in overlaps if o["task_id"] not in wish["confirmed"]]
+
+    def _no_pool_message(self, conn, task) -> str:
+        """Why no pool that ``task`` may use can start it now."""
+        conf = settings.get_all(conn)
+        agents = [tasks.agent_of(task, conf["default_agent"])]
+        if (task["agent"] or conf["default_agent"]) == "either":
+            agents.append(tasks.other_agent(agents[0]))
+        pools = [self.pools[agent] for agent in agents]
+        waits = [p["until"] for p in pools if not p["blocked"]]
+        if not waits:
+            return ("The task is at the top of the queue, but it cannot start in this "
+                    f"run: {pools[0]['blocked']}.")
+        again = datetime.datetime.fromtimestamp(min(waits))
+        return ("The task is at the top of the queue. The usage could not be read; it "
+                f"is tried again at {again:%H:%M}.")
+
+    def _start_message(self, conn, task) -> str:
+        others = [t for t in self._tasks(conn, self.slots) if t["id"] != task["id"]]
+        if not others:
+            return "The task starts in a moment."
+        beside = (f"\"{others[0]['title']}\"" if len(others) == 1
+                  else f"{len(others)} running tasks")
+        message = f"The task starts in a moment, next to {beside}."
+        agent = self._agent_for(conn, task)
+        if any(slot.get("agent") == agent for slot in self.slots.values()):
+            message += " They share the same 5-hour window, so it fills faster."
+        return message
+
+    def _shared_wait(self, agent) -> dict | None:
+        """The wait of a running task of ``agent`` at a limit that holds for
+        all its tasks, as nightshift reports it: its events file."""
+        for task_id, slot in list(self.slots.items()):
+            if slot.get("agent") != agent:
+                continue
+            wait = read_wait(slot.get("log_path"))
+            if wait and wait["reason"] in SHARED_WAITS:
+                return dict(wait, task_id=task_id)
+        return None
+
+    @staticmethod
+    def _tasks(conn, ids) -> list[dict]:
+        found = []
+        for task_id in list(ids):
+            with contextlib.suppress(tasks.TaskError):
+                found.append(tasks.get(conn, task_id))
+        return found
 
     @staticmethod
     def _interrupt(proc) -> None:
@@ -475,6 +574,10 @@ class Runner:
                 "paused_until": self.paused_until,
                 "pause_reason": self.pause_reason,
                 "pools": {agent: dict(pool) for agent, pool in self.pools.items()},
+                # Queued tasks left out because of a running task of their
+                # repository: {task id: [{"with", "task_id", "files"}]}.
+                "held": {task_id: still for task_id, found in self._held.items()
+                         if (still := [o for o in found if o["task_id"] in self.slots])},
                 "inhibit": self.inhibitor.available,
             }
 
@@ -513,8 +616,11 @@ class Runner:
                     self._fill(conn)
                     if not self.slots:
                         halt = self._rest_or_halt(conn)
-                        if halt is None:
-                            continue
+                        with self._lock:
+                            if halt is None or self._wishes:
+                                halt = None  # Run now came in just before the end
+                                continue
+                            self._halted = halt
                 self._halted = halt
                 if halt and not self.slots:
                     break
@@ -522,6 +628,8 @@ class Runner:
                     attempt = self._finished.get(timeout=0.5)
                 except queue.Empty:
                     continue
+                if attempt is None:
+                    continue  # Run now on a task woke the loop
                 attempts.append(attempt)
                 with self._lock:
                     self.slots.pop(attempt.task_id, None)
@@ -576,6 +684,8 @@ class Runner:
         while self.slots and time.time() < deadline:
             with contextlib.suppress(queue.Empty):
                 attempt = self._finished.get(timeout=0.5)
+                if attempt is None:
+                    continue
                 attempts.append(attempt)
                 with self._lock:
                     self.slots.pop(attempt.task_id, None)
@@ -597,6 +707,8 @@ class Runner:
         with self._lock:
             self.state = "idle"
             self.slots = {}
+            self._wishes = {}
+            self._held = {}
             self.paused_until = None
             self.last_stop = {"reason": reason, "at": ended, "trigger": trigger,
                               "tasks": len(attempts)}
@@ -671,22 +783,45 @@ class Runner:
         return None
 
     def _fill(self, conn) -> None:
-        """Start tasks until every parallel slot is taken or none can start."""
+        """Start the tasks I pressed Run now on, then others from the queue
+        until every parallel slot is taken or none can start."""
         parallel = settings.get(conn, "parallel")
+        self._start_wishes(conn, parallel + EXTRA_BY_HAND)
         while len(self.slots) < parallel:
-            busy = []
-            for task_id in list(self.slots):
-                with contextlib.suppress(tasks.TaskError):
-                    busy.append(tasks.get(conn, task_id))
-            task = self._pick(conn, busy, self._agent_for)
+            task = self._pick(conn, self._tasks(conn, self.slots))
             if task is None:
                 return
-            with self._lock:
-                self.slots[task["id"]] = {"proc": None, "started_at": time.time(),
-                                          "run_key": None}
-                self._changed()
-            threading.Thread(target=self._work, args=(task, self._finished),
-                             name=f"backlog-{task['id']}", daemon=True).start()
+            self._start_task(conn, task)
+
+    def _start_wishes(self, conn, most) -> None:
+        with self._lock:
+            wishes = list(self._wishes.items())
+        for task_id, wish in wishes:
+            task = next((t for t in tasks.runnable(conn) if t["id"] == task_id), None)
+            agent = task and self._agent_for(conn, task)
+            if agent is None:
+                # Put on hold since, or its pool has no room any more: from
+                # here on it is a queued task like the others.
+                with self._lock:
+                    self._wishes.pop(task_id, None)
+                continue
+            busy = self._tasks(conn, self.slots)
+            if (len(busy) < most and not any(_clash(task, t) for t in busy)
+                    and not self._shared_wait(agent)
+                    and all(o["task_id"] in wish["confirmed"]
+                            for o in self._overlaps(task, busy))):
+                self._start_task(conn, task)
+
+    def _start_task(self, conn, task) -> None:
+        with self._lock:
+            self._wishes.pop(task["id"], None)
+            self._held.pop(task["id"], None)
+            self.slots[task["id"]] = {"proc": None, "started_at": time.time(),
+                                      "run_key": None,
+                                      "agent": self._agent_for(conn, task)}
+            self._changed()
+        threading.Thread(target=self._work, args=(task, self._finished),
+                         name=f"backlog-{task['id']}", daemon=True).start()
 
     def _work(self, task, finished) -> None:
         """One attempt, in a worker thread with its own database connection."""
@@ -705,16 +840,45 @@ class Runner:
             conn.close()
         finished.put(attempt)
 
-    @staticmethod
-    def _pick(conn, busy=(), agent_for=None):
+    def _pick(self, conn, busy):
         """The next task: the first in the queue that can start now. An
         unfinished task keeps its place, so there are no turns (design section
-        5). Tasks that are running (``busy``), and tasks in a folder outside
-        git that a running task works in, are left out.
+        5). Left out are tasks that are running (``busy``), tasks in a folder
+        outside git that a running task works in, and tasks that may change
+        the same files as a running task of their repository.
         """
-        return next((t for t in tasks.runnable(conn)
-                     if not any(_clash(t, other) for other in busy)
-                     and (agent_for is None or agent_for(conn, t))), None)
+        held = dict(self._held)
+        chosen = None
+        for task in tasks.runnable(conn):
+            held.pop(task["id"], None)
+            if (any(_clash(task, other) for other in busy)
+                    or not self._agent_for(conn, task)):
+                continue
+            overlaps = self._overlaps(task, busy)
+            if not overlaps:
+                chosen = task
+                break
+            held[task["id"]] = overlaps
+        with self._lock:
+            if held != self._held:
+                self._held = held
+                self._changed()
+        return chosen
+
+    def _overlaps(self, task, busy) -> list[dict]:
+        """conflicts.Running.overlaps, for the loop, which asks twice a second:
+        what is known of the running tasks' files is used again for a while,
+        but a task only starts on a new look."""
+        if not any(task["repo_root"] and t["repo_root"] == task["repo_root"] for t in busy):
+            return []
+        ids = {t["id"] for t in busy}
+        if (self._files and self._files[0] == ids
+                and time.time() - self._files[1] < FILES_SECONDS):
+            overlaps = self._files[2].overlaps(task)
+            if overlaps:
+                return overlaps
+        self._files = (ids, time.time(), conflicts.Running(busy))
+        return self._files[2].overlaps(task)
 
     def _repo_lock(self, repo_root):
         """Serializes git commands on one repository between the workers."""
@@ -805,7 +969,7 @@ class Runner:
         if task["worktree"]:
             env.update(gitops.identity_env(cwd))
         with self._lock:
-            self.slots[task_id].update(started_at=started, run_key=run_key,
+            self.slots[task_id].update(started_at=started, run_key=run_key, agent=agent,
                                        log_path=str(log_path))
             self._changed()
         console = tdir / "logs" / f"{run_id}.console.log"

@@ -475,8 +475,12 @@ def test_tasks_in_the_same_plain_folder_never_overlap(conn, tmp_path, plain_dir,
 def test_tasks_of_one_repository_run_together_on_their_own_branches(
         conn, tmp_path, repo, task_plans, make_runner):
     settings.update(conn, {"parallel": 2})
-    a = tasks.create(conn, "a", repo)
-    b = tasks.create(conn, "b", repo)
+    for name in ("a.txt", "b.txt"):
+        (repo / name).write_text("old\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "files")
+    a = tasks.create(conn, "Change a.txt.", repo)
+    b = tasks.create(conn, "Change b.txt.", repo)
     step = dict(SLOW_DONE, commit=True, dirty=True)
     task_plans({a["id"]: [dict(step, file="a.txt")], b["id"]: [dict(step, file="b.txt")]})
     run_queue(make_runner())
