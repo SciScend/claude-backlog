@@ -126,6 +126,8 @@ function render() {
   if (openTaskId) renderPanel();
 }
 
+// Percentages. One that comes from splitting the usage between the user and the
+// tasks is an estimate: a "~" goes before it (design section 3, "Header").
 const pct1 = (v) => `${Math.round(Number(v) * 10) / 10}%`;
 
 // A percentage for the header and the overview: whole points.
@@ -200,9 +202,11 @@ function renderUsage() {
     s.window_limit >= 100 ? "Never above 100%: no ceiling."
       : `Never above ${pct1(s.window_limit)}: the tasks begin to stop at ${pct1(from5)}.`);
   const line = Math.max(0, (sh ? sh.ceiling : s.threshold) - (s.threshold < 100 || (sh && sh.kept > 0) ? s.week_margin : 0));
-  const kept = sh && sh.kept >= 0.5 ? `, because ${pct0(sh.kept)} is kept for you` : "";
+  // The line depends on the split while something is kept.
+  const lineText = `${sh && sh.kept > 0 ? "~" : ""}${pct1(line)}`;
+  const kept = sh && sh.kept >= 0.5 ? `, because ~${pct0(sh.kept)} is kept for you` : "";
   renderBar("week", u ? u.weekly_pct : null, u && u.weekly_resets, "threshold", weekHover(u, s.threshold),
-    `Never above ${pct1(s.threshold)}: the tasks begin to stop at ${pct1(line)} now${kept}.`);
+    `Never above ${pct1(s.threshold)}: the tasks begin to stop at ${lineText} now${kept}.`);
   const problem = $("#meter-problem");
   problem.hidden = Boolean(u);
   problem.textContent = usage.error ? `Usage unknown: ${usage.error}` : "Reading usage...";
@@ -210,7 +214,7 @@ function renderUsage() {
   $('[data-limit-open="threshold"] strong').textContent = pct1(s.threshold);
   $('[data-limit-open="reserve"] strong').textContent = pct1(s.reserve);
   $("#reserve-left").textContent = !sh || !(s.reserve > 0) ? ""
-    : sh.kept >= 0.5 ? `, ${pct0(sh.kept)} left` : ", used up";
+    : sh.kept >= 0.5 ? `, ~${pct0(sh.kept)} left` : ", used up";
   renderMarksForm();
   renderLimitWarning();
 }

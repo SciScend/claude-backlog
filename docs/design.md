@@ -231,7 +231,7 @@ Changes backlog needed from nightshift so far, all made in nightshift:
 +------------------------------------------------------------------------------+
 | Claude Backlog  5 hours   12% [##-------|--]  resets in 2h 5m   [New task]    |
 |                 This week 38% [####------|-]  resets in 3d 19h  [Run now v]   |
-| [Never above 90%] [Keep for me 50%, 21% left]                   [Settings]    |
+| [Never above 90%] [Keep for me 50%, ~21% left]                  [Settings]    |
 | Idle. Starts when away: ON (15 min)                                           |
 +------------------+----------------------+-------------------+-----------------+
 | ON HOLD          | QUEUE                | RUNNING           | DONE            |
@@ -537,6 +537,11 @@ the `/backlog` skill follows it (`claude-backlog template` prints it).
 
 ### Header
 
+A percentage that comes from splitting the usage between me and the tasks
+is an estimate and has a tilde directly before it, here and everywhere
+else ("~20% left", "~4% of 25%"). What Anthropic or Codex reports and what
+I set are exact and have none.
+
 - **New task** opens the new task form (on the phone, the button at the
   bottom of the screen).
 - **Two usage bars** with names, "5 hours" and "This week": the
@@ -561,7 +566,7 @@ the `/backlog` skill follows it (`claude-backlog template` prints it).
   100 (no ceiling) stays visible at the end of the bar, so it can be
   dragged back. On the phone the rows are higher, so a finger can take
   the mark.
-- **Never above 90%** and **Keep for me 50%, 20% left** ("used up" when
+- **Never above 90%** and **Keep for me 50%, ~20% left** ("used up" when
   nothing is left): two settings that look the same; a click opens an
   input in place (Enter saves, Esc leaves it). The 5-hour ceiling has no
   such button: it is changed with its mark or in Settings. While they are
