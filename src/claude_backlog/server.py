@@ -411,6 +411,8 @@ def _detail(svc: Service, task_id) -> dict:
         # A session the next attempt would continue (design section 6,
         # "Continuing the session"); Start fresh forgets it.
         "session_kept": (paths.task_dir(task_id) / runner.SESSION_FILE).exists(),
+        # Why Run now cannot start the task (its button is disabled), or None.
+        "run_now_problem": tasks.run_now_problem(conn, task),
     }
     if task["status"] == "running" and runs and runs[0]["ended_at"] is None:
         detail["waiting"] = read_wait(runs[0]["log_path"])
@@ -503,6 +505,15 @@ def task_action(request, data):
     task = tasks.get(conn, task_id)
     if action == "run-next":
         tasks.move(conn, task_id, "queued", 1, 0)
+    elif action == "run-now":
+        # Like Run next, and the queue starts with it, or it gets the next slot.
+        problem = tasks.run_now_problem(conn, task) or protocol_problem()
+        if problem:
+            raise tasks.TaskError(problem)
+        tasks.move(conn, task_id, "queued", 1, 0)
+        started, message = svc.runner.run_now(conn, task_id)
+        return {"task": tasks.get(conn, task_id), "started": started,
+                "message": message}
     elif action == "hold":
         tasks.move(conn, task_id, "hold")
     elif action == "pause":

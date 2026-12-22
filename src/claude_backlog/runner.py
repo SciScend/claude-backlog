@@ -282,6 +282,7 @@ class Runner:
         self.stop_cause = None  # "you", "back", "service"
         self.stop_requested_at = None
         self.last_stop = None  # {"reason", "at", "trigger"}
+        self._halted = None  # why this run starts no new task any more
         # Set while no new task starts because the weekly usage could not be
         # read: when to try again.
         self.paused_until = None
@@ -326,6 +327,7 @@ class Runner:
             self.stop_mode = None
             self.stop_cause = None
             self.stop_requested_at = None
+            self._halted = None
             self.paused_until = None
             self.pools = {}
             self._either_tried = {}
@@ -370,6 +372,53 @@ class Runner:
         with self._lock:
             self._resumed.add(task_id)
         return self.start("run-now")
+
+    def run_now(self, conn, task_id) -> tuple[bool, str]:
+        """Run now on one task, which is at the top of the queue already:
+        start the queue with it, or let it have the next free slot (design
+        section 4, "Run now on a task"). Returns whether the queue was
+        started, and what happens to the task, in words."""
+        with self._lock:
+            if self.state == "idle":
+                if self.start("run-now"):
+                    return True, "The queue started with this task."
+                return False, ("The task is at the top of the queue, but the queue "
+                               "could not start.")
+            self.start("run-now")  # a run that started while I was away is mine now
+            if self._halted or self._halt_reason():
+                return False, ("The task is at the top of the queue, but the queue is "
+                               "stopping: press Run now again when it has stopped.")
+            if task_id in self.slots:
+                return False, "The task is starting already."
+            self._resumed.add(task_id)
+            task = tasks.get(conn, task_id)
+            if self._agent_for(conn, task) is None:
+                conf = settings.get_all(conn)
+                agents = [tasks.agent_of(task, conf["default_agent"])]
+                if (task["agent"] or conf["default_agent"]) == "either":
+                    agents.append(tasks.other_agent(agents[0]))
+                pools = [self.pools[agent] for agent in agents]
+                waits = [p["until"] for p in pools if not p["blocked"]]
+                if not waits:
+                    return False, ("The task is at the top of the queue, but it cannot "
+                                   f"start in this run: {pools[0]['blocked']}.")
+                again = datetime.datetime.fromtimestamp(min(waits))
+                return False, ("The task is at the top of the queue. The usage could "
+                               f"not be read; it is tried again at {again:%H:%M}.")
+            busy = [tasks.get(conn, other) for other in self.slots]
+            clash = next((t for t in busy if _clash(task, t)), None)
+            if clash:
+                return False, ("The task is at the top of the queue: it starts after "
+                               f"\"{clash['title']}\", which runs in the same folder.")
+            if len(busy) < settings.get(conn, "parallel"):
+                return False, ("The queue is running and has room: the task starts in "
+                               "a moment.")
+            before = ""
+            if self.until:
+                until = datetime.datetime.fromtimestamp(self.until)
+                before = f", if that is before {until:%H:%M}"
+            return False, ("The task is at the top of the queue: it starts when a "
+                           f"running task makes room{before}.")
 
     @staticmethod
     def _interrupt(proc) -> None:
@@ -456,6 +505,7 @@ class Runner:
                         halt = self._rest_or_halt(conn)
                         if halt is None:
                             continue
+                self._halted = halt
                 if halt and not self.slots:
                     break
                 try:

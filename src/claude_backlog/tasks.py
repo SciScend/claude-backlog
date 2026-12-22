@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
@@ -28,6 +29,7 @@ __all__ = [
     "runnable",
     "next_queued",
     "waits_for",
+    "run_now_problem",
     "update",
     "move",
     "set_status",
@@ -221,6 +223,23 @@ def waits_for(conn, task) -> dict | None:
 def resting(task, now=None) -> bool:
     """Does the task rest until its weekly budget allows it again?"""
     return bool(task.get("rest_until")) and task["rest_until"] > (now or time.time())
+
+
+def run_now_problem(conn, task) -> str | None:
+    """Why Run now cannot start this task (design section 4, "Run now on a
+    task"), or None when it can."""
+    if task["status"] == "running":
+        return "the task is running already"
+    if task["status"] != "queued":
+        return "the task is not in the queue"
+    before = waits_for(conn, task)
+    if before:
+        return f"the task waits for \"{before['title']}\" to finish first"
+    if resting(task):
+        ends = datetime.datetime.fromtimestamp(task["rest_until"])
+        return ("the task has spent its weekly budget and rests until "
+                f"{ends:%a %d %b %H:%M}; raise its budget to run it now")
+    return None
 
 
 def runnable(conn) -> list[dict]:
