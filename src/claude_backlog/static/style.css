@@ -656,7 +656,7 @@ body.dragging .col-queue.is-empty .empty { display: none; }
 .panel-tabs button.active, .tabs button.active { color: var(--ink); border-bottom-color: var(--accent); }
 .panel-tabs button:focus-visible, .tabs button:focus-visible { outline-offset: -2px; }
 .panel-body { flex: 1; overflow: auto; padding: var(--s5) var(--s5) 40px; }
-.panel-body section + section { margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line); }
+.panel-body section + section, .panel-body section + form.budgets, .panel-body form.budgets + section { margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line); }
 .panel-body section > p { margin: 0 0 var(--s2); }
 .panel-body section > p:last-child { margin-bottom: 0; }
 .panel-body h3 { margin-bottom: var(--s3); font-size: var(--t-sm); color: var(--muted); }

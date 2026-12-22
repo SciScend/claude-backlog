@@ -224,7 +224,7 @@ async function saveLimit(key) {
   if (value !== before) {
     const waits = state.runner.state === "idle" && state.tasks.some((t) => t.status === "queued")
       && (key === "threshold" ? value > before : value < before);
-    const done = key === "threshold" ? `Tasks never take the week above ${pct1(value)}.` : `${pct1(value)} of the week is kept for you.`;
+    const done = key === "threshold" ? `No task works with the week above ${pct1(value)}.` : `${pct1(value)} of the week is kept for you.`;
     if (!(await act(api("PUT", "/api/settings", { [key]: value }), done + (waits ? " Press Run now to go on with the queue." : "")))) return;
   }
   editLimit(key, false);
