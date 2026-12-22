@@ -11,6 +11,9 @@ First version.
   tilde ("~4% of 25%"), because it is an estimate. A task has no 5-hour
   budget: one set in an older database or task file (`window-budget`) is
   ignored, and a task that rested for it may run again. Database schema 16.
+- Every other estimated percentage on the board has a tilde too: what is left
+  of "Keep for me" ("~20% left") and where the tasks begin to stop now while
+  something is kept. Measured usage and settings have none.
 - The marks on the usage bars are handles: drag one, or move it with the
   arrow keys, to change the common 5-hour or weekly ceiling. Save (Enter)
   confirms the new value; Cancel (Escape) puts the mark back.
