@@ -32,7 +32,7 @@ logger = get_logger(__name__)
 
 # The version of what a wrapper relies on: options, exit codes, the files and
 # the JSON outputs. claude-backlog checks it through --capabilities.
-PROTOCOL = 4
+PROTOCOL = 5
 
 WAIT_REASONS = ("5-hour", "window-limit", "weekly", "reserve", "usage-endpoint")
 

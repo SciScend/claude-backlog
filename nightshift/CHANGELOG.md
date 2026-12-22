@@ -2,6 +2,16 @@
 
 ## 1.1.0 - unreleased
 
+- Protocol 5: figures for a wrapper that keeps a history.
+  - `--runs-json` gives per run `weight` (its tokens priced in US dollars),
+    `window_total` (its percent of all the 5-hour windows it worked in;
+    `window_spent` is the current one only) and `model` (what its sessions
+    reported).
+  - `--usage-json` gives `weekly_at` and `five_hour_at` (when each figure was
+    read) and `requested` (whether this call asked for the usage).
+  - `--usage-request never|shared|always`: `never` prints only the ledger's
+    last reading, `shared` asks at most as often as the runs do and leaves the
+    answer in the ledger for them. The default is as before.
 - Protocol 4: a fair count of 5-hour windows for `-w`, also over several
   runs of one task.
   - A window counts when the run got at least half of it: of the usage the

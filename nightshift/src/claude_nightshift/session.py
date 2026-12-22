@@ -351,6 +351,9 @@ def run_session(cmd, structured=True, ledger=None) -> SessionResult:
                     ledger.observe(usage)
             continue
 
+        if etype == "system" and event.get("subtype") == "init" and ledger:
+            ledger.set_model(event.get("model"))
+
         if etype == "result":
             session.result = event
             if ledger:

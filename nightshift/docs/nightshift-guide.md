@@ -241,6 +241,17 @@ come in whole percent, and your own use of Claude during a session is
 charged to the runs that are in one. `--runs-json` prints the runs with what
 each spent and its budget.
 
+A finished run is forgotten after 7 days. For a history of your own,
+`--runs-json` gives per run:
+
+| Field | Meaning |
+|---|---|
+| `spent`, `week_spent` | Percent of the week: in all, and since the last weekly reset. |
+| `window_total`, `window_spent` | Percent of the 5-hour windows: added up over all the run worked in, and in the current one. `window_total` is `null` for a run from before it was kept. |
+| `weight` | Its tokens priced in US dollars, Claude's exact cost for sessions that ended by themselves. For Codex it only compares Codex runs with each other. |
+| `model` | The model its sessions reported, or `null` (always for Codex). |
+| `windows` | The 5-hour windows it counted (`-w`). |
+
 ### `--week-of` and `--next-threshold` - staying in one week
 
 The weekly figure drops to about zero when the weekly limit resets, so a run
@@ -282,6 +293,18 @@ claude-nightshift -t 95 --reserve 50 --run-id api-1 --task-key api \
 
 `--usage-json -t 95 --reserve 50` prints the shares (`kept`, `released`,
 `leftover`, `max_by_reset`) next to the usage.
+
+`--usage-json` also says when each figure was read (`weekly_at`,
+`five_hour_at`) and whether this call asked for the usage (`requested`, also in
+the answer of a failed call). `--usage-request` says whether it may ask:
+
+- `always` (default): yes, unless a run read it within `--usage-max-age`.
+- `shared`: like a run. A reading younger than `--usage-max-age` will do;
+  otherwise it asks only when nobody has within `--spend-interval`, and the
+  answer goes into the ledger for the runs. Exit `5` when it may not ask yet.
+- `never`: prints the last reading in the ledger, however old, as long as its
+  window and week are open (a figure whose window is over is `null`). Exit `5`
+  when there is none.
 
 ### `--limits-file` - changing the limits of a running run
 
@@ -501,6 +524,7 @@ Everything after `--` is passed to `claude` verbatim; nightshift only adds
 | `--session-file FILE` | - | Write the id of the run's Claude session to FILE as soon as it is known. |
 | `--status-file FILE` | `.nightshift-status.md` | Where the progress summary between sessions goes. |
 | `--usage-json` | off | Print the current usage (and the shares, with `--reserve`) as JSON, then exit. |
+| `--usage-request` | always | With `--usage-json`: may it ask for the usage (`always`, `shared`, `never`)? |
 | `--runs-json` | off | Print the runs in the ledger as JSON, then exit. |
 | `--usage-max-age` | 120 | How long a usage reading from the stream stays fresh before re-querying. |
 | `--allow-unknown-usage` | off | Run even when usage can't be read. |

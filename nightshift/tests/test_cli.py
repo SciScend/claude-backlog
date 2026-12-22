@@ -173,6 +173,9 @@ def test_usage_json_prints_both_windows(monkeypatch, capsys):
         "five_hour_resets": 1700000000,
         "source": "test",
         "observed_at": 1.0,
+        "weekly_at": 1.0,
+        "five_hour_at": 1.0,
+        "requested": True,
         "runs": {},
     }
 

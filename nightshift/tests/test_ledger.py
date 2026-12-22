@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import time
 
 import pytest
 
@@ -137,7 +138,8 @@ def test_finished_runs_take_no_share_and_are_listed_as_finished():
     assert a.spent == pytest.approx(2)
     runs = read_runs()
     assert runs["b"] == {"spent": 0, "week_spent": 0, "cap": 4, "key": "b", "budget": None,
-                         "window_spent": 0, "window_budget": None, "use_leftover": False, "retry_at": None, "active": False,
+                         "window_spent": 0, "window_total": 0, "weight": 0,
+                         "model": None, "window_budget": None, "use_leftover": False, "retry_at": None, "active": False,
                          "windows": 0,
                          "finished": True, "agent": "claude"}
     assert runs["a"]["active"] and not runs["a"]["finished"]
@@ -329,3 +331,118 @@ def test_the_retry_time_is_in_the_ledger():
     a.start()
     a.set_retry_at(1234.0)
     assert read_runs()["a"]["retry_at"] == 1234.0
+
+
+# --- what a wrapper keeps: all windows, the weight, the model -----------------------
+
+
+def window(five, resets, weekly=10.0):
+    return Usage(weekly_pct=weekly, weekly_resets=RESETS, five_hour_pct=five,
+                 five_hour_resets=resets, source="test")
+
+
+def test_a_run_over_two_windows_keeps_the_percent_of_both():
+    clock = Clock()
+    a = Ledger("a", clock=clock)
+    a.start()
+    a.session(True)
+    a.observe(window(10, clock.now + 5000))
+    a.observe(window(50, clock.now + 5000))
+    clock.now += 6000
+    a.observe(window(5, clock.now + 18000))
+    a.observe(window(30, clock.now + 18000))
+    entry = load()["runs"]["a"]
+    assert entry["window_spent"] == pytest.approx(25)
+    assert read_runs()["a"]["window_total"] == pytest.approx(65)
+
+
+def test_a_run_from_before_the_total_was_kept_has_none():
+    a = Ledger("a")
+    a.start()
+    a.session(True)
+    data = load()
+    del data["runs"]["a"]["window_total"]
+    with open(ledger_path(), "w") as f:
+        json.dump(data, f)
+    a.observe(window(10, RESETS))
+    a.observe(window(20, RESETS))
+    assert read_runs()["a"]["window_total"] is None
+
+
+def test_the_runs_give_the_weight_and_the_model():
+    a = Ledger("a")
+    a.start()
+    a.set_model("claude-opus-5-6")
+    a.set_model(None)
+    a.session(True)
+    a.message(message("m1", 1000))
+    a.result({"total_cost_usd": 1.25})
+    a.session(False)
+    a.finish()
+    run = read_runs()["a"]
+    assert run["weight"] == 1.25 and run["model"] == "claude-opus-5-6"
+
+
+# --- --usage-request ----------------------------------------------------------------
+
+
+def ask(capsys, *args):
+    code = cli.main(["--usage-json", *args])
+    return code, json.loads(capsys.readouterr().out)
+
+
+def test_never_prints_the_last_reading_without_a_request(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "fetch_usage", lambda **k: pytest.fail("no request"))
+    code, data = ask(capsys, "--usage-request", "never")
+    assert code == 5 and data["requested"] is False
+    clock = Clock()
+    clock.now = time.time() - 3000  # old, but its windows are open
+    a = Ledger("a", clock=clock)
+    a.start()
+    a.observe(window(30, time.time() + 600, weekly=20))
+    clock.now += 1000
+    a.observe(Usage(five_hour_pct=40.0, five_hour_resets=time.time() + 600,
+                    source="stream"))
+    code, data = ask(capsys, "--usage-request", "never", "--reserve", "50", "-t", "100")
+    assert code == 0 and data["requested"] is False
+    assert (data["weekly_pct"], data["five_hour_pct"]) == (20, 40)
+    assert data["five_hour_at"] == pytest.approx(clock.now)
+    assert data["weekly_at"] == pytest.approx(clock.now - 1000)
+    assert data["shares"]["ceiling"] < 100 and data["window_cost"] > 0
+
+
+def test_never_leaves_a_window_out_that_is_over(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "fetch_usage", lambda **k: pytest.fail("no request"))
+    clock = Clock()
+    clock.now = time.time() - 3000
+    Ledger("a", clock=clock).observe(window(30, time.time() - 5, weekly=20))
+    code, data = ask(capsys, "--usage-request", "never")
+    assert code == 0
+    assert data["five_hour_pct"] is None and data["five_hour_at"] is None
+    assert data["weekly_pct"] == 20
+
+
+def test_shared_asks_once_and_leaves_the_answer_for_the_runs(monkeypatch, capsys):
+    asked = []
+    monkeypatch.setattr(cli, "fetch_usage", lambda attempts=3: (
+        asked.append(1), window(30, time.time() + 600))[1])
+    code, data = ask(capsys, "--usage-request", "shared")
+    assert code == 0 and data["requested"] is True and data["five_hour_pct"] == 30
+    assert ask(capsys, "--usage-request", "shared")[1]["requested"] is False
+    assert len(asked) == 1
+    assert read_runs() == {}, "it is no run"
+    assert Ledger("b").recent_reading(120).five_hour_pct == 30
+    assert not Ledger("b").claim_request(120)
+
+
+def test_shared_does_not_ask_right_after_somebody_else(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "fetch_usage", lambda **k: pytest.fail("no request"))
+    assert Ledger("a").claim_request(120)  # its answer is not there yet, or it failed
+    code, data = ask(capsys, "--usage-request", "shared")
+    assert code == 5 and data["requested"] is False
+
+
+def test_a_failed_shared_request_says_that_it_asked(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "fetch_usage", lambda attempts=3: None)
+    code, data = ask(capsys, "--usage-request", "shared")
+    assert code == 5 and data["requested"] is True

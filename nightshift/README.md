@@ -136,7 +136,23 @@ used since the last rise, priced per model (replaced by Claude's exact cost
 when a session ends). It is an estimate: the figures come in whole percent,
 and your own use of Claude during a session is charged to the runs that are in
 one. `--usage-json` lists the runs with what each spent and its budget, and
-`--runs-json` lists only the runs, without reading usage.
+`--runs-json` lists only the runs, without reading usage. A finished run stays
+in the ledger for 7 days. A script that keeps its own history finds there per
+run:
+
+- `spent`: its percent of the week; `window_total`: its percent of the 5-hour
+  windows, added up over all it worked in (`window_spent` is the current one
+  only);
+- `weight`: its tokens priced in US dollars (for Codex only a measure to
+  compare Codex runs with);
+- `model`: the model its sessions reported, or `null` (always for Codex).
+
+`--usage-json` also says when each figure was read (`weekly_at`,
+`five_hour_at`) and whether this call asked for it (`requested`).
+`--usage-request` says whether it may: `never` prints the last reading in the
+ledger, `shared` asks like a run does, at most once per `--spend-interval` for
+all of them, and leaves the answer in the ledger. The default is `always`,
+unless a run read the usage within `--usage-max-age`.
 
 ### Staying in one week
 

@@ -555,7 +555,7 @@
       <pre><code>claude-nightshift <span class="flg">--run-id</span> docs <span class="flg">--spend</span> 5 <span class="flg">-f</span> docs-task.md
 claude-nightshift <span class="flg">--run-id</span> api  <span class="flg">--spend</span> auto <span class="flg">--spend-share</span> 2 <span class="flg">-f</span> api-task.md</code></pre>
       <p>All runs on one account share the same 5-hour window and weekly pool, and the usage figures only say what the account as a whole has spent. <code>--spend PCT</code> stops the run once its own share of the week reaches PCT; <code>--spend auto</code> gives it an even share of what is left below <code>--threshold</code>, split <code>--spend-share</code> ways. It is also checked during a session, and a session past it is stopped (exit <code>4</code>).</p>
-      <p>The runs keep a shared ledger in <code>~/.claude/nightshift-ledger.json</code>. Each rise of the weekly figure is split between the runs by the tokens each used, priced per model. It is an estimate: the figures come in whole percent, and your own use during a session is charged to the runs in one. <code>--runs-json</code> prints the runs with what each spent.</p>
+      <p>The runs keep a shared ledger in <code>~/.claude/nightshift-ledger.json</code>. Each rise of the weekly figure is split between the runs by the tokens each used, priced per model. It is an estimate: the figures come in whole percent, and your own use during a session is charged to the runs in one. <code>--runs-json</code> prints the runs with what each spent: <code>spent</code> of the week, <code>window_total</code> of all its 5-hour windows, <code>weight</code> (its tokens in US dollars) and the <code>model</code> its sessions reported. A finished run is forgotten after 7 days.</p>
 
       <h3><code>--week-of</code> and <code>--next-threshold</code>: staying in one week</h3>
       <p><code>--week-of EPOCH|now</code> ties the run to the week that was current at that moment: once the weekly limit has reset after it, no session starts and the run exits <code>6</code>. <code>--next-threshold PCT</code> lets it go on into the next week, up to PCT% of it; reaching <code>--threshold</code> before the reset is then a wait, not a stop.</p>
@@ -571,7 +571,7 @@ claude-nightshift <span class="flg">-t</span> 100 <span class="flg">--week-of</s
         <li>What you did not use and no longer need is <em>released</em>. A run with <code>--use-leftover</code> may go past its task budget with it.</li>
         <li><code>-t</code> stays the hard ceiling.</li>
       </ul>
-      <p><code>--usage-json -t 95 --reserve 50</code> prints the shares (<code>kept</code>, <code>released</code>, <code>leftover</code>, <code>max_by_reset</code>) next to the usage.</p>
+      <p><code>--usage-json -t 95 --reserve 50</code> prints the shares (<code>kept</code>, <code>released</code>, <code>leftover</code>, <code>max_by_reset</code>) next to the usage. <code>weekly_at</code> and <code>five_hour_at</code> say when each figure was read, <code>requested</code> whether this call asked for it.</p>
 
       <h3><code>--limits-file</code>: changing the limits of a running run</h3>
       <p>A JSON file with any of <code>threshold</code>, <code>reserve</code>, <code>task_budget</code>, <code>use_leftover</code>, <code>window_threshold</code>, <code>window_budget</code>, <code>window_margin</code>, <code>week_margin</code> and <code>max_windows</code>. It is read again before every session and during one, so a wrapper (such as claude-backlog) can change the limits of a run that is already going.</p>
@@ -756,6 +756,7 @@ claude-nightshift <span class="flg">-w</span> 1 <span class="flg">--session-file
             <tr><td><code>--resume-session ID</code></td><td>-</td><td>Start by continuing Claude session ID; if that fails at once, start the task afresh.</td></tr>
             <tr><td><code>--session-file FILE</code></td><td>-</td><td>Write the id of the run's Claude session to FILE as soon as it is known.</td></tr>
             <tr><td><code>--usage-json</code></td><td>off</td><td>Print current usage (and the shares, with <code>--reserve</code>) as JSON, then exit.</td></tr>
+            <tr><td><code>--usage-request</code></td><td>always</td><td>With <code>--usage-json</code>: <code>never</code> prints the ledger's last reading, <code>shared</code> asks at most as often as the runs do.</td></tr>
             <tr><td><code>--runs-json</code></td><td>off</td><td>Print the runs in the ledger as JSON, then exit.</td></tr>
             <tr><td><code>--dry-run</code></td><td>off</td><td>Print the command that would run, then exit.</td></tr>
             <tr><td><code>--hard-stop</code></td><td>off</td><td>Kill a <em>running</em> session at the threshold.</td></tr>

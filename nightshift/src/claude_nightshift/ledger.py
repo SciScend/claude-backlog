@@ -12,7 +12,9 @@ shared ledger file:
 - its *spent* share of the weekly pool, in weekly percent, and the part of
   it spent since the last weekly reset (*week_spent*), and
 - its *window_spent* share of the current 5-hour window, in percent of the
-  window, split the same way and counted from 0 after every reset, and
+  window, split the same way and counted from 0 after every reset, with
+  *window_total*, the same added up over all the windows it worked in, and
+- the *model* its sessions reported, and
 - the 5-hour *windows* it counted against ``-w``, with the state of the one
   it is in (:mod:`claude_nightshift.windows`).
 
@@ -216,6 +218,8 @@ def _attribute_window(data, five, resets, now) -> None:
     for rid, part in _split_rise(data, "window_attributed_weight").items():
         run = data["runs"][rid]
         run["window_spent"] = run.get("window_spent", 0.0) + (five - old) * part
+        if "window_total" in run:  # not in a run from before it was kept
+            run["window_total"] += (five - old) * part
 
 
 def _attribute(data, pct, resets, now, five=None, five_resets=None, run_id=None,
@@ -286,9 +290,11 @@ def week_summary(data, now=None) -> dict:
 
 def read_runs(path=None, agent=None) -> dict:
     """The runs in the ledger: ``{run_id: {spent, week_spent, window_spent,
-    windows, cap, key, budget, window_budget, use_leftover, retry_at, active,
-    finished, agent}}``; ``windows`` are the 5-hour windows the run counted
-    (None for a run from before they were recorded).
+    window_total, weight, model, windows, cap, key, budget, window_budget,
+    use_leftover, retry_at, active, finished, agent}}``; ``windows`` are the
+    5-hour windows the run counted and ``window_total`` the percent it spent
+    in all of them (None for a run from before they were recorded), ``model``
+    is what its sessions reported, or None.
 
     Without ``path`` or ``agent``: the runs of every agent's pool together;
     ``agent`` says which pool a run's figures belong to (runs from before
@@ -312,6 +318,10 @@ def read_runs(path=None, agent=None) -> dict:
             "week_spent": round(run.get("week_spent", 0.0), 2),
             "window_spent": (round(run.get("window_spent", 0.0), 2) if window_open
                              else 0.0),
+            "window_total": (None if run.get("window_total") is None
+                             else round(run["window_total"], 2)),
+            "weight": round(run.get("weight", 0.0), 4),
+            "model": run.get("model"),
             "windows": run.get("windows"),
             "cap": run.get("cap"),
             "key": run.get("key") or rid,
@@ -353,10 +363,12 @@ def reading_as_usage(last, now, max_age, with_window=False):
 
 
 class Ledger:
-    """This run's entry in the shared ledger."""
+    """This run's entry in the shared ledger. With ``entry=False`` nothing is
+    kept about it: it only reads, asks and records readings for the runs."""
 
-    def __init__(self, run_id, path=None, clock=time.time, key=None):
+    def __init__(self, run_id, path=None, clock=time.time, key=None, entry=True):
         self.run_id = run_id
+        self.entry = entry
         self.key = key or run_id
         self.budget = None  # the key's weekly budget, in weekly percent
         self.window_budget = None  # its 5-hour budget, in percent of the window
@@ -373,6 +385,7 @@ class Ledger:
         self._messages = {}  # message id -> cost, for the session running now
         self._flushed_at = 0.0
         self.cap = None
+        self.model = None  # what the sessions reported
         self.spent = 0.0
 
     @property
@@ -384,7 +397,13 @@ class Ledger:
         with self._lock, _locked(self.path):
             data = _load(self.path)
             now = self.clock()
+            if not self.entry:
+                change(data, {})
+                _prune(data, now)
+                _save(self.path, data)
+                return
             run = data["runs"].setdefault(self.run_id, {"spent": 0.0, "weight": 0.0,
+                                                        "window_total": 0.0,
                                                         "attributed_weight": 0.0,
                                                         "window_attributed_weight": 0.0})
             run["pid"] = os.getpid()
@@ -396,6 +415,7 @@ class Ledger:
             run["window_budget"] = self.window_budget
             run["use_leftover"] = self.use_leftover
             run["retry_at"] = self.retry_at
+            run["model"] = self.model or run.get("model")
             run["windows"] = self.windows
             run["window_state"] = self.window_state
             change(data, run)
@@ -466,6 +486,11 @@ class Ledger:
             run["active"] = active
 
         self._safe_update(change)
+
+    def set_model(self, model) -> None:
+        """The model a session says it runs on; written with the next update."""
+        if isinstance(model, str) and model:
+            self.model = model
 
     def message(self, message) -> None:
         """Count one stream-json assistant message (repeats of an id replace it)."""
