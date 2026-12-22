@@ -234,10 +234,9 @@ Changes backlog needed from nightshift so far, all made in nightshift:
 | [Never above 90%] [Keep for me 50%, ~21% left]                  [Settings]    |
 | Idle. Starts when away: ON (15 min)                                           |
 +------------------+----------------------+-------------------+-----------------+
-| ON HOLD          | QUEUE                | RUNNING           | DONE            |
-|                  | -- High ------------ |                   |  * new          |
+| ON HOLD          | QUEUE 4 ------- High | RUNNING           | DONE            |
 | [Refactor CSS]   | [Migrate API to v2]  | [Course anim. 7]  | [Docs cleanup]  |
-|  site / draft    |  acme-app  opus/high |  teaching         |  done 05:12     |
+|  site / draft    |  acme-app  opus/high |  teaching         |  done 05:12 new |
 |                  | [Fix flaky tests]    |  1h20m, window 1  |  4 commits      |
 |                  | -- Normal ---------- |  > running tests  |  3 decisions    |
 |                  | [Write README]       |                   |                 |
@@ -250,6 +249,14 @@ Changes backlog needed from nightshift so far, all made in nightshift:
 "New task" is in the header (on the phone, a button at the bottom of the
 screen). An empty queue says so and offers the same button. The empty
 drop zones ("Drag a task here") show only while a card is being dragged.
+
+The first card of every column, or the box of an empty one, is at the same
+height. So the label of the first priority group that has cards is on the
+line of the column's name, at its right end; the other groups have theirs
+above their cards. The empty groups before the first one take no room: while
+a card is dragged, their drop zones ("High", "Normal") appear over that line,
+beside the label, and no card moves. The phone layout shows one column at a
+time and keeps every group's label above its cards.
 
 ### Columns
 

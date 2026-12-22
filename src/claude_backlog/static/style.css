@@ -512,6 +512,43 @@ body.dragging .col-queue.is-empty .empty { display: none; }
 }
 .empty p { margin: 0; max-width: 34ch; }
 
+/* Desktop: the first card of every column is at the same height. The label of
+   the first group with cards is on the line of the column's name; the empty
+   groups before it are drop zones over that line, during a drag only, so
+   that no card moves. */
+@media (min-width: 861px) {
+  .col-queue { position: relative; }
+  .col > h2:first-child { height: 24px; }
+  .first-group {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--s2);
+    font-size: var(--t-xs);
+    color: var(--muted);
+  }
+  .first-group:empty { display: none; }
+  .first-group::before { content: ""; flex: 1; height: 1px; background: var(--line); }
+  /* Its own heading stays for screen readers. */
+  .group.first h3 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+  .group.ahead { display: none; }
+  body.dragging .group.ahead {
+    --room: calc(100% - 2 * var(--s3) - 4.5rem); /* what the label leaves free */
+    display: block;
+    position: absolute;
+    z-index: 1;
+    top: var(--s2);
+    left: var(--s3);
+    width: var(--room);
+  }
+  body.dragging .col-queue.two-ahead .group.ahead { width: calc(var(--room) / 2 - var(--s1)); }
+  body.dragging .group.ahead + .group.ahead { left: calc(var(--s3) + var(--room) / 2 + var(--s1)); }
+  .group.ahead h3 { display: none; }
+  .group.ahead .list.drop { height: 42px; background: var(--board); outline-offset: -1.5px; }
+  body.dragging .group.ahead .list.drop:empty::after { content: "High"; }
+  body.dragging .group.ahead .list.drop[data-priority="2"]:empty::after { content: "Normal"; }
+}
+
 /* --- tickets -------------------------------------------------------------- */
 
 .ticket {
