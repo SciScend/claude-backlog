@@ -262,17 +262,17 @@ def test_task_file_errors():
 
 def test_settings_defaults_and_validation(conn):
     conf = settings.get_all(conn)
-    assert (conf["threshold"], conf["reserve"], conf["budget"]) == (90.0, 50.0, 25.0)
+    assert (conf["reserve"], conf["budget"]) == (50.0, 25.0)
     assert conf["away_minutes"] == 15
     assert conf["on_return"] == "stop"
-    conf = settings.update(conn, {"threshold": 60, "away_enabled": False})
-    assert conf["threshold"] == 60.0
+    conf = settings.update(conn, {"reserve": 60, "away_enabled": False})
+    assert conf["reserve"] == 60.0
     assert conf["away_enabled"] is False
     assert settings.update(conn, {"reserve": 0})["reserve"] == 0.0
     assert conf["window_limit"] == 80.0
     assert (conf["window_margin"], conf["week_margin"]) == (3.0, 1.0)
     assert settings.update(conn, {"window_limit": 50})["window_limit"] == 50.0
-    for bad in ({"threshold": 0}, {"threshold": "x"}, {"on_return": "maybe"},
+    for bad in ({"reserve": "x"}, {"on_return": "maybe"},
                 {"nope": 1}, {"max_windows": "many"}, {"max_windows": 0},
                 {"away_enabled": "yes"},
                 {"reserve": 101}, {"budget": 0}, {"budget": "lots"}, {"spend": "auto"},
@@ -323,6 +323,22 @@ def test_a_new_task_may_use_what_i_leave_unused(conn, plain_dir):
     assert again["use_leftover"] == 0
 
 
+def test_a_database_with_a_saved_never_above_for_the_week_opens(tmp_path):
+    path = tmp_path / "backlog.db"
+    conn = db.connect(path)
+    conn.executemany("INSERT INTO settings VALUES (?, ?)",
+                     [("threshold", "60.0"), ("codex_threshold", "70.0"),
+                      ("reserve", "45.0")])
+    conn.commit()
+    conn.close()
+    conn = db.connect(path)
+    conf = settings.get_all(conn)
+    assert not {"threshold", "codex_threshold"} & set(conf)
+    assert (conf["reserve"], conf["codex_reserve"]) == (45, 50)
+    assert settings.update(conn, {"reserve": 40})["reserve"] == 40
+    conn.close()
+
+
 def test_the_migration_keeps_the_settings_and_the_tasks(tmp_path):
     """A database from before the common ceilings (schema 14)."""
     path = tmp_path / "old.db"
@@ -345,7 +361,7 @@ def test_the_migration_keeps_the_settings_and_the_tasks(tmp_path):
     conn = db.connect(path)
     conf = settings.get_all(conn)
     # What I saved stays; window_limit is now the common 5-hour ceiling.
-    assert (conf["threshold"], conf["window_limit"], conf["reserve"]) == (95, 70, 30)
+    assert (conf["window_limit"], conf["reserve"]) == (70, 30)
     # What I never saved gets the new default.
     assert (conf["budget"], conf["window_margin"]) == (25, 3)
     a, b = (tasks.get(conn, name) for name in "ab")

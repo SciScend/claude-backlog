@@ -8,6 +8,7 @@ from starlette.testclient import TestClient
 from claude_backlog import paths, settings, tasks
 from claude_backlog.runner import Runner
 from claude_backlog.server import MAX_CHANGED_FILES, STATIC, Service, create_app
+from claude_backlog.usage import UsageCache
 from conftest import git
 
 LOCAL = "http://127.0.0.1:8765"
@@ -56,6 +57,9 @@ class NoUsage:
     def get(self, force=False):
         return {"usage": {"weekly_pct": 20.0}, "error": None, "read_at": 0}
 
+    def expire(self):
+        pass
+
 
 @pytest.fixture
 def client(backlog_home):
@@ -74,7 +78,8 @@ def post(client, path, body=None, **headers):
 def test_state(client):
     data = client.get("/api/state").json()
     assert data["tasks"] == []
-    assert data["settings"]["threshold"] == 90.0
+    assert data["settings"]["reserve"] == 50.0
+    assert "threshold" not in data["settings"]
     assert data["settings"]["prompt_template"].startswith("## Goal\n<")
     assert data["default_prompt_template"] == settings.PROMPT_TEMPLATE
     assert data["usage"]["usage"]["weekly_pct"] == 20.0
@@ -159,7 +164,7 @@ def test_errors_are_json(client):
     r = post(client, "/api/tasks", {"prompt": "x", "project_dir": "/no/such"})
     assert r.status_code == 400
     assert "does not exist" in r.json()["error"]
-    r = client.put("/api/settings", json={"threshold": 500})
+    r = client.put("/api/settings", json={"reserve": 500})
     assert r.status_code == 400
 
 
@@ -190,8 +195,44 @@ def test_run_and_stop(client):
 
 
 def test_settings(client):
-    r = client.put("/api/settings", json={"threshold": 65, "away_minutes": 10})
-    assert r.json()["settings"]["threshold"] == 65.0
+    r = client.put("/api/settings", json={"reserve": 65, "away_minutes": 10})
+    assert r.json()["settings"]["reserve"] == 65.0
+
+
+def test_an_open_page_of_before_still_sends_never_above_for_the_week(client):
+    """The weekly "never above" is gone: what an old page sends has no effect,
+    and the rest of what it sends is saved."""
+    r = client.put("/api/settings", json={"threshold": 60, "codex_threshold": 70,
+                                          "away_minutes": 10})
+    assert r.status_code == 200
+    assert r.json()["settings"]["away_minutes"] == 10
+    assert client.put("/api/settings", json={"threshold": "x"}).status_code == 200
+    conf = client.get("/api/state").json()["settings"]
+    assert not {"threshold", "codex_threshold"} & set(conf)
+    assert (conf["reserve"], conf["codex_reserve"]) == (50, 50), "not turned into it"
+    saved = client.service.conn().execute("SELECT key FROM settings").fetchall()
+    assert [row["key"] for row in saved] == ["away_minutes"]
+
+
+def test_the_usage_is_read_for_the_whole_week_and_again_for_a_new_share(client,
+                                                                        monkeypatch):
+    client.service.conn().executemany("INSERT INTO settings VALUES (?, '60.0')",
+                                      [("threshold",), ("codex_threshold",)])
+    assert client.service._share_args() == ["-t", "100", "--reserve", "50"]
+    assert client.service._codex_share_args() == ["--agent", "codex", "-t", "100",
+                                                  "--reserve", "50"]
+    read = []
+    cache = UsageCache(extra_args=client.service._share_args)
+    monkeypatch.setattr(cache, "_read", lambda: (
+        read.append(cache.extra_args()), setattr(cache, "read_at", time.time())))
+    client.service.usage = cache
+    client.get("/api/state")
+    client.put("/api/settings", json={"budget": 20})
+    client.get("/api/state")
+    assert len(read) == 1
+    client.put("/api/settings", json={"reserve": 20})
+    client.get("/api/state")
+    assert read[1:] == [["-t", "100", "--reserve", "20"]]
 
 
 def test_guard_refuses_other_hosts(client):
@@ -627,9 +668,9 @@ def test_a_changed_budget_reaches_a_running_task(client, plain_dir):
     assert r.status_code == 200
     limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
     assert limits["task_budget"] == 40 and limits["use_leftover"] is True
-    client.put("/api/settings", json={"threshold": 70})
+    client.put("/api/settings", json={"reserve": 30})
     limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
-    assert limits["threshold"] == 70
+    assert (limits["threshold"], limits["reserve"]) == (100, 30)
     assert limits["window_threshold"] == 80
     client.put("/api/settings", json={"window_limit": 60, "window_margin": 5,
                                       "week_margin": 2})
@@ -904,7 +945,7 @@ def test_run_now_says_when_the_pool_has_no_room(live, conn, make_task, calls,
     assert live.runner.start("run-now")
     wait_for(lambda: (live.runner.pools.get("claude") or {}).get("blocked"))
     message = run_now(live, limited).json()["message"]
-    assert "cannot start in this run: weekly ceiling reached" in message
+    assert "cannot start in this run: the week is used up" in message
 
 
 def test_run_now_refuses_a_task_that_cannot_start(live, conn, make_task, calls):

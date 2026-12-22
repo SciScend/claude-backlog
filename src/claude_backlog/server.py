@@ -44,7 +44,7 @@ from claude_backlog import (
 )
 from claude_backlog.presence import Watcher
 from claude_backlog.prompt import decisions_count
-from claude_backlog.runner import Runner, write_limits
+from claude_backlog.runner import WEEK_LIMIT, Runner, write_limits
 from claude_backlog.usage import (
     RunsCache,
     UsageCache,
@@ -90,11 +90,11 @@ class Service:
 
     def _share_args(self) -> list[str]:
         conf = settings.get_all(self.conn())
-        return ["-t", f"{conf['threshold']:g}", "--reserve", f"{conf['reserve']:g}"]
+        return ["-t", f"{WEEK_LIMIT:g}", "--reserve", f"{conf['reserve']:g}"]
 
     def _codex_share_args(self) -> list[str]:
         conf = settings.get_all(self.conn())
-        return ["--agent", "codex", "-t", f"{conf['codex_threshold']:g}",
+        return ["--agent", "codex", "-t", f"{WEEK_LIMIT:g}",
                 "--reserve", f"{conf['codex_reserve']:g}"]
 
     def codex_usage_state(self, force=False) -> dict | None:
@@ -638,16 +638,19 @@ def stop_run(request, data):
 
 
 def put_settings(request, data):
-    conn = _svc(request).conn()
+    svc = _svc(request)
+    conn = svc.conn()
     before = settings.get_all(conn)
     try:
         result = settings.update(conn, data)
     except ValueError as exc:
         raise tasks.TaskError(str(exc)) from None
-    if {"threshold", "reserve", "budget", "window_limit", "week_margin",
-            "window_margin", "max_windows", "codex_threshold", "codex_reserve",
-            "default_agent"} & set(data):
+    if {"reserve", "budget", "window_limit", "week_margin", "window_margin",
+            "max_windows", "codex_reserve", "default_agent"} & set(data):
         _rewrite_limits(conn)
+    if result["reserve"] != before["reserve"]:
+        # The board shows where the tasks stop now: read the shares again.
+        svc.usage.expire()
     if result["budget"] != before["budget"]:
         tasks.wake_resting(conn)
     return {"settings": result}

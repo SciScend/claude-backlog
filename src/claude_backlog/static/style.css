@@ -197,7 +197,7 @@ svg.icon {
 
 .meter-fill.over { background: var(--alert); }
 
-/* The handle of the common ceiling: dragged, or moved with the arrow keys. */
+/* The handle of the 5-hour ceiling: dragged, or moved with the arrow keys. */
 .meter-mark {
   position: absolute;
   top: -5px;
@@ -223,6 +223,23 @@ svg.icon {
 .meter-mark:hover, .meter-mark.unsaved { box-shadow: 0 0 0 2px var(--header), 0 0 0 4px var(--focus-ring); }
 .meter-mark.unsaved { border-color: var(--focus); }
 
+/* Where the tasks stop in the week now: a thin line, only to look at. */
+.meter-stop {
+  position: absolute;
+  top: -3px;
+  width: 3px;
+  height: 14px;
+  margin-left: -1.5px;
+  background: var(--work);
+  box-shadow: 0 0 0 1px var(--header);
+}
+/* Where pointing at it shows its text: wider than what is drawn. */
+.meter-stop::after {
+  content: "";
+  position: absolute;
+  inset: -4px -8px;
+}
+
 /* The value while the mark is dragged. */
 .meter-value {
   position: absolute;
@@ -245,8 +262,8 @@ svg.icon {
 }
 .meter-text strong { color: var(--ink); }
 
-/* What the marks propose takes the place of the two settings, so the header
-   keeps its height. */
+/* What the mark proposes takes the place of the setting, so the header keeps
+   its height. */
 .limits-place { display: grid; }
 .limits-place > * { grid-area: 1 / 1; }
 .limits-place > form.limit { place-self: start; }
@@ -909,7 +926,7 @@ details .row { margin-top: var(--s3); }
   }
   .top-row { gap: var(--s3); }
   .meter { order: 3; flex-basis: 100%; max-width: none; }
-  /* Room for a finger: the two marks can be taken 44px apart. */
+  /* Room for a finger: the mark can be taken in 44px. */
   .meter-row { min-height: 38px; }
   .meter-mark::after { inset: -14px -17px; }
   .meter-value { top: auto; bottom: 25px; }

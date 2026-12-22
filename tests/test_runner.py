@@ -87,7 +87,7 @@ def test_a_task_runs_on_its_own_branch(conn, repo, plan, calls, make_runner):
     call = calls()[0]
     assert call["cwd"] == str(paths.worktree_dir(task["id"]))
     args = call["args"]
-    assert args[args.index("-t") + 1] == "90"
+    assert args[args.index("-t") + 1] == "100"
     assert args[args.index("-w") + 1] == "6"
     assert args[args.index("--status-file") + 1].endswith("nightshift-status.md")
     prompt = (paths.task_dir(task["id"]) / "prompt.md").read_text()
@@ -161,7 +161,7 @@ def test_weekly_limit_stops_the_queue(conn, plain_dir, plan, calls, make_runner)
     assert tasks.get(conn, first["id"])["status"] == "queued"
     assert tasks.get(conn, first["id"])["attempts"] == 0
     assert tasks.get(conn, second["id"])["status"] == "queued"
-    assert r.last_stop["reason"] == "weekly ceiling reached"
+    assert r.last_stop["reason"] == "the week is used up"
 
 
 @pytest.fixture
@@ -526,7 +526,7 @@ def test_the_weekly_limit_starts_no_new_task(conn, tmp_path, task_plans, calls,
     assert len(calls()) == 2
     assert tasks.get(conn, made[1]["id"])["status"] == "done"
     assert tasks.get(conn, made[2]["id"])["status"] == "queued"
-    assert r.last_stop["reason"] == "weekly ceiling reached"
+    assert r.last_stop["reason"] == "the week is used up"
 
 
 @pytest.mark.parametrize("own, leftover, expected_budget, old_window_budget", [
@@ -557,10 +557,26 @@ def test_the_budget_is_passed_to_nightshift(conn, plain_dir, calls, make_runner,
     assert "--window-budget" not in args
     assert "--spend" not in args and "--week-of" not in args
     limits = json.loads(Path(args[args.index("--limits-file") + 1]).read_text())
-    assert limits == {"threshold": 90.0, "reserve": 50.0,
+    assert limits == {"threshold": 100.0, "reserve": 50.0,
                       "task_budget": float(expected_budget), "use_leftover": leftover,
                       "window_threshold": 80.0,
                       "max_windows": 6, "window_margin": 3.0, "week_margin": 1.0}
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+def test_a_saved_never_above_for_the_week_has_no_effect(conn, plain_dir, calls,
+                                                        make_runner, agent):
+    """The tasks may use all of the week that is not kept for me."""
+    conn.executemany("INSERT INTO settings VALUES (?, '60.0')",
+                     [("threshold",), ("codex_threshold",)])
+    tasks.create(conn, "x", plain_dir, agent=agent)
+    run_queue(make_runner())
+    args = calls()[0]["args"]
+    assert args[args.index("--agent") + 1] == agent
+    assert args[args.index("-t") + 1] == "100"
+    assert args[args.index("--reserve") + 1] == "50"
+    limits = json.loads(Path(args[args.index("--limits-file") + 1]).read_text())
+    assert (limits["threshold"], limits["reserve"]) == (100, 50)
 
 
 def test_a_spent_budget_rests_the_task_and_the_queue_goes_on(conn, tmp_path, task_plans,

@@ -133,58 +133,81 @@ const pct1 = (v) => `${Math.round(Number(v) * 10) / 10}%`;
 // A percentage for the header and the overview: whole points.
 const pct0 = (v) => `${Math.round(Number(v))}%`;
 
-// --- usage: the two bars and the two settings (design section 3, "Header") --
+// --- usage: the two bars and "keep for me" (design section 3, "Header") ------
 
 const isActive = (t) => ["queued", "running", "hold", "drafting"].includes(t.status);
 
-// Below this many points between "never above" and "keep for me", the tasks
+// When "keep for me" leaves less than this many points of the week, the tasks
 // get almost nothing until the user's share shrinks.
 const LITTLE_ROOM = 10;
 
-const littleRoom = (ceiling, reserve) => Number(ceiling) - Number(reserve) < LITTLE_ROOM;
+const littleRoom = (reserve) => 100 - Number(reserve) < LITTLE_ROOM;
 
-// The ceilings the user moved with the marks and has not saved yet, by the
-// name of the setting, and the drag that is going on.
+// The ceiling the user moved with the mark and has not saved yet, by the name
+// of the setting, and the drag that is going on.
 const proposed = {};
 let drag = null; // {key, x, width, from, before}
 
-// The marks' settings, and how a value of each is read out.
-const MARKS = { window_limit: "in 5 hours", threshold: "this week" };
+// The marks that are handles: their settings, and how a value is read out.
+const MARKS = { window_limit: "in 5 hours" };
 
-// One bar: the window's usage, the mark of the setting `key` (the common
-// ceiling), and the reset.
-function renderBar(name, pct, resets, key, hover, markHover) {
-  const ceiling = state.settings[key];
+// One bar: the window's usage, from where it is alarming, and the reset.
+function renderBar(name, pct, resets, limit, hover) {
   const row = $(`.meter-row[data-bar="${name}"]`);
   const known = pct != null;
   $(".meter-pct", row).textContent = known ? pct0(pct) : "-";
   const fill = $(".meter-fill", row);
   fill.style.width = known ? `${Math.min(100, pct)}%` : "0";
-  fill.classList.toggle("over", known && pct >= ceiling);
-  const mark = $(".meter-mark", row);
-  const value = proposed[key] ?? ceiling;
-  const text = `Never above ${pct1(value)}`;
-  mark.hidden = false;
-  mark.style.left = `${value}%`;
-  mark.classList.toggle("unsaved", key in proposed);
-  mark.title = key in proposed ? `${text}: not saved yet.` : markHover;
-  mark.setAttribute("aria-valuenow", value);
-  mark.setAttribute("aria-valuetext", text);
-  const bubble = $(".meter-value", row);
-  bubble.hidden = !(drag && drag.key === key);
-  bubble.style.left = `${value}%`;
-  bubble.textContent = text;
+  fill.classList.toggle("over", known && limit != null && pct >= limit);
   $(".meter-reset", row).textContent = known && resets ? `resets in ${leftLong(resets - nowSeconds())}` : "";
   row.title = hover;
 }
 
+// The handle of the common ceiling `key`, with its value while it is dragged.
+function renderHandle(key, hover) {
+  const mark = $(`[data-mark="${key}"]`);
+  const value = proposed[key] ?? state.settings[key];
+  const text = `Never above ${pct1(value)}`;
+  mark.hidden = false;
+  mark.style.left = `${value}%`;
+  mark.classList.toggle("unsaved", key in proposed);
+  mark.title = key in proposed ? `${text}: not saved yet.` : hover;
+  mark.setAttribute("aria-valuenow", value);
+  mark.setAttribute("aria-valuetext", text);
+  const bubble = $(".meter-value", mark.parentElement);
+  bubble.hidden = !(drag && drag.key === key);
+  bubble.style.left = `${value}%`;
+  bubble.textContent = text;
+}
+
+// Where the tasks stop in the week now, from the shares nightshift reports:
+// all that is not kept for the user, less the margin. Null when not known.
+function weekStop(sh) {
+  return sh ? Math.max(0, sh.ceiling - state.settings.week_margin) : null;
+}
+
+// The mark on the week's bar. It only shows where the tasks stop.
+function renderWeekStop(sh) {
+  const mark = $(".meter-stop");
+  const stop = weekStop(sh);
+  mark.hidden = stop == null;
+  if (mark.hidden) return;
+  // An estimate while something is kept: it depends on the split.
+  const at = sh.kept > 0 ? `~${pct0(stop)}` : pct1(stop);
+  const text = sh.kept >= 0.5 ? `The tasks stop at ${at} now, because ~${pct0(sh.kept)} is kept for you.`
+    : `The tasks stop at ${at} now; nothing more is kept for you.`;
+  mark.style.left = `${stop}%`;
+  mark.title = text;
+  mark.setAttribute("aria-label", text);
+}
+
 // How the week is split, and what time still allows when that is less than
-// what the ceiling does.
-function weekHover(u, ceiling) {
+// the rest of the week.
+function weekHover(u) {
   const sh = u && u.shares;
   if (!sh) return "";
   let text = `You ~${pct0(sh.mine)}, tasks ~${pct0(sh.tasks)}.`;
-  if (sh.max_by_reset != null && sh.max_by_reset < ceiling - u.weekly_pct) {
+  if (sh.max_by_reset != null && sh.max_by_reset < 100 - u.weekly_pct) {
     text += ` At most ~${pct0(sh.max_by_reset)} more can be used before the reset.`;
   }
   return text;
@@ -198,20 +221,16 @@ function renderUsage() {
     if (proposed[key] === s[key] && !(drag && drag.key === key)) delete proposed[key];
   }
   const from5 = Math.max(0, s.window_limit - s.window_margin);
-  renderBar("window", u ? u.five_hour_pct : null, u && u.five_hour_resets, "window_limit", "",
+  renderBar("window", u ? u.five_hour_pct : null, u && u.five_hour_resets, s.window_limit, "");
+  renderHandle("window_limit",
     s.window_limit >= 100 ? "Never above 100%: no ceiling."
       : `Never above ${pct1(s.window_limit)}: the tasks begin to stop at ${pct1(from5)}.`);
-  const line = Math.max(0, (sh ? sh.ceiling : s.threshold) - (s.threshold < 100 || (sh && sh.kept > 0) ? s.week_margin : 0));
-  // The line depends on the split while something is kept.
-  const lineText = `${sh && sh.kept > 0 ? "~" : ""}${pct1(line)}`;
-  const kept = sh && sh.kept >= 0.5 ? `, because ~${pct0(sh.kept)} is kept for you` : "";
-  renderBar("week", u ? u.weekly_pct : null, u && u.weekly_resets, "threshold", weekHover(u, s.threshold),
-    `Never above ${pct1(s.threshold)}: the tasks begin to stop at ${lineText} now${kept}.`);
+  renderBar("week", u ? u.weekly_pct : null, u && u.weekly_resets, weekStop(sh), weekHover(u));
+  renderWeekStop(sh);
   const problem = $("#meter-problem");
   problem.hidden = Boolean(u);
   problem.textContent = usage.error ? `Usage unknown: ${usage.error}` : "Reading usage...";
 
-  $('[data-limit-open="threshold"] strong').textContent = pct1(s.threshold);
   $('[data-limit-open="reserve"] strong').textContent = pct1(s.reserve);
   $("#reserve-left").textContent = !sh || !(s.reserve > 0) ? ""
     : sh.kept >= 0.5 ? `, ~${pct0(sh.kept)} left` : ", used up";
@@ -219,16 +238,12 @@ function renderUsage() {
   renderLimitWarning();
 }
 
-// The warning shows only while one of the two settings is being changed.
+// The warning shows only while "keep for me" is being changed.
 function renderLimitWarning() {
   if (drag) return; // the header keeps its height during a drag
-  const value = (key) => {
-    if (key in proposed) return proposed[key];
-    const form = $(`form[data-limit="${key}"]`);
-    return !form.hidden && form.value.value !== "" ? form.value.value : state.settings[key];
-  };
-  const editing = $$("form[data-limit]").some((form) => !form.hidden) || "threshold" in proposed;
-  $("#limit-warning").hidden = !(editing && littleRoom(value("threshold"), value("reserve")));
+  const form = $('form[data-limit="reserve"]');
+  const value = form.value.value !== "" ? form.value.value : state.settings.reserve;
+  $("#limit-warning").hidden = form.hidden || !littleRoom(value);
 }
 
 function editLimit(key, open, focus = true) {
@@ -250,7 +265,6 @@ function editLimit(key, open, focus = true) {
 // compares the new value with the old one.
 function limitSaved(key, value) {
   if (key === "reserve") return `${pct1(value)} of the week is kept for you.`;
-  if (key === "threshold") return `No task works with the week above ${pct1(value)}.`;
   return value >= 100 ? "The 5 hours have no ceiling." : `No task works with the 5 hours above ${pct1(value)}.`;
 }
 
@@ -289,9 +303,9 @@ function setupLimits() {
   }
 }
 
-// --- the marks on the bars: they propose a ceiling, Save confirms it --------
+// --- the handle on the 5-hour bar: it proposes a ceiling, Save confirms it ---
 
-// The proposal, in the place of the two settings below the bars. It appears
+// The proposal, in the place of the setting below the bars. It appears
 // when the mark is released.
 function renderMarksForm() {
   const form = $("#marks-form");
@@ -473,8 +487,7 @@ function renderCodexUsage() {
     const part = (name, pct, resets) => (pct == null ? ""
       : `${name} <strong>${pct0(pct)}</strong>${resets ? ` (resets in ${leftLong(resets - nowSeconds())})` : ""}`);
     line.innerHTML = `Codex: ${[part("5 hours", u.five_hour_pct, u.five_hour_resets),
-      part("this week", u.weekly_pct, u.weekly_resets),
-      `never above ${esc(pct1(state.settings.codex_threshold))}`].filter(Boolean).join(", ")}`;
+      part("this week", u.weekly_pct, u.weekly_resets)].filter(Boolean).join(", ")}`;
   } else {
     line.textContent = cu.error ? `Codex usage unknown: ${cu.error}` : "Reading Codex usage...";
   }
@@ -627,13 +640,14 @@ function restText(task) {
   if (task.rest_until && task.rest_until > nowSeconds()) {
     return `Weekly budget spent; tries again ${when(task.rest_until)}`;
   }
-  if (/^weekly ceiling reached/.test(task.note || "")) {
-    return `Weekly ceiling reached; goes on with Run now${state.settings.away_enabled ? ", or when you are away" : ""}`;
+  // The second form is from before 2026-12-23, in notes that are kept.
+  if (/^(the week is used up|weekly ceiling reached)/.test(task.note || "")) {
+    return `The week is used up; goes on after the reset with Run now${state.settings.away_enabled ? ", or when you are away" : ""}`;
   }
   return "";
 }
 
-const WAIT_REASONS = { weekly: "for the weekly reset", "5-hour": "for the 5-hour reset", "window-limit": "5-hour ceiling reached", "usage-endpoint": "until the usage can be read again", reserve: "weekly ceiling reached, less what is kept for you" };
+const WAIT_REASONS = { weekly: "for the weekly reset", "5-hour": "for the 5-hour reset", "window-limit": "5-hour ceiling reached", "usage-endpoint": "until the usage can be read again", reserve: "the rest of the week is kept for you now" };
 
 // nightshift sleeping out a limit: "Waiting until Tue 1 Dec 08:00, for the weekly reset".
 function waitText(wait) {
@@ -1981,13 +1995,11 @@ function setupNewTask() {
 async function openSettings() {
   const form = $("#settings-form");
   const s = state.settings;
-  form.threshold.value = s.threshold;
   form.reserve.value = s.reserve;
   form.budget.value = s.budget;
   form.window_limit.value = s.window_limit;
   form.window_margin.value = s.window_margin;
   form.week_margin.value = s.week_margin;
-  form.codex_threshold.value = s.codex_threshold;
   form.codex_reserve.value = s.codex_reserve;
   form.default_agent.value = s.default_agent;
   form.away_enabled.checked = s.away_enabled;
@@ -2030,7 +2042,7 @@ async function openSettings() {
 
 function renderSettingsWarning() {
   const form = $("#settings-form");
-  $("#settings-limit-warning").hidden = !littleRoom(form.threshold.value, form.reserve.value);
+  $("#settings-limit-warning").hidden = !littleRoom(form.reserve.value);
 }
 
 function showSettingsTab(name) {
@@ -2048,7 +2060,7 @@ function setupSettings() {
     if (b) showSettingsTab(b.dataset.stab);
   });
   $("#settings-form").addEventListener("input", (e) => {
-    if (["reserve", "threshold"].includes(e.target.name)) renderSettingsWarning();
+    if (e.target.name === "reserve") renderSettingsWarning();
   });
   $("#settings-save").addEventListener("click", async () => {
     const form = $("#settings-form");
@@ -2057,13 +2069,11 @@ function setupSettings() {
     if (bad) showSettingsTab(bad.closest("[data-stab-page]").dataset.stabPage);
     if (!form.reportValidity()) return;
     const changes = {
-      threshold: Number(form.threshold.value),
       reserve: Number(form.reserve.value),
       budget: Number(form.budget.value),
       window_limit: Number(form.window_limit.value),
       window_margin: Number(form.window_margin.value),
       week_margin: Number(form.week_margin.value),
-      codex_threshold: Number(form.codex_threshold.value),
       codex_reserve: Number(form.codex_reserve.value),
       default_agent: form.default_agent.value,
       away_enabled: form.away_enabled.checked,
