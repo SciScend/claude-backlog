@@ -48,7 +48,8 @@ def write(conn, started, ended, reason, trigger, attempts) -> Path:
     for a in attempts:
         result = a.result + (f" ({a.note})" if a.note and a.result != "done" else "")
         exit_code = "-" if a.exit_code is None else str(a.exit_code)
-        spent = "-" if a.spent is None else f"{a.spent:g}%"
+        # An estimate (design section 4), so with a tilde.
+        spent = "-" if a.spent is None else f"~{a.spent:g}%"
         lines.append(f"| {a.title} (`{a.task_id}`) | {result} | {exit_code} | "
                      f"{fmt_duration(a.worked)} | {spent} | "
                      f"{a.commits} | {a.log_path or '-'} |")

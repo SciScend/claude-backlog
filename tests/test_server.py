@@ -629,34 +629,42 @@ def test_a_changed_budget_reaches_a_running_task(client, plain_dir):
     client.put("/api/settings", json={"threshold": 70})
     limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
     assert limits["threshold"] == 70
-    client.patch(f"/api/tasks/{t['id']}", json={"window_budget": 50})
+    assert limits["window_threshold"] == 80
+    client.put("/api/settings", json={"window_limit": 60, "window_margin": 5,
+                                      "week_margin": 2})
     limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
-    assert limits["window_budget"] == 50 and limits["window_threshold"] == 80
-    client.patch(f"/api/tasks/{t['id']}", json={"window_budget": None})
-    client.put("/api/settings", json={"window_limit": 60, "window_budget": 30,
-                                      "window_margin": 5, "week_margin": 2})
-    limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
-    assert (limits["window_threshold"], limits["window_budget"]) == (60, 30)
+    assert limits["window_threshold"] == 60
     assert (limits["window_margin"], limits["week_margin"]) == (5, 2)
+    assert "window_budget" not in limits
+
+
+def test_a_5_hour_budget_cannot_be_set(client, plain_dir):
+    conn = client.service.conn()
+    t = post(client, "/api/tasks", {"prompt": "x", "project_dir": str(plain_dir),
+                                    "window_budget": 40}).json()["task"]
+    assert t["window_budget"] is None
+    r = client.patch(f"/api/tasks/{t['id']}", json={"window_budget": 40})
+    assert r.status_code == 400
+    assert client.put("/api/settings", json={"window_budget": 40}).status_code == 400
+    # A value saved before does no harm, and is not shown.
+    conn.execute("INSERT INTO settings VALUES ('window_budget', '40.0')")
+    assert "window_budget" not in client.get("/api/state").json()["settings"]
 
 
 def test_a_new_default_budget_wakes_the_tasks_that_rest_for_it(client, plain_dir):
     conn = client.service.conn()
     later = time.time() + 3600
     made = {}
-    for name, rest_for, own in (("week", "week", {}), ("window", "window", {}),
-                                ("own", "window", {"window_budget": 20})):
-        t = tasks.create(conn, name, plain_dir, **own)
-        tasks.set_status(conn, t["id"], "queued", rest_until=later, rest_for=rest_for)
+    for name, own in (("default", None), ("own", 20)):
+        t = tasks.create(conn, name, plain_dir, budget=own)
+        tasks.set_status(conn, t["id"], "queued", rest_until=later)
         made[name] = t["id"]
 
     def resting():
         return {n for n, i in made.items() if tasks.get(conn, i)["rest_until"]}
 
-    client.put("/api/settings", json={"budget": 15, "window_budget": 0})
-    assert resting() == {"week", "window", "own"}, "nothing changed"
-    client.put("/api/settings", json={"window_budget": 50})
-    assert resting() == {"week", "own"}
+    client.put("/api/settings", json={"budget": 25})
+    assert resting() == {"default", "own"}, "nothing changed"
     client.put("/api/settings", json={"budget": 30})
     assert resting() == {"own"}
 

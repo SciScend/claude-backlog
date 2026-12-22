@@ -1,5 +1,6 @@
 import json
 import sqlite3
+import time
 
 import pytest
 
@@ -168,9 +169,8 @@ Then run the tests.
 def test_a_running_task_may_change_only_its_budget(conn, plain_dir):
     t = tasks.create(conn, "x", plain_dir)
     tasks.set_status(conn, t["id"], "running")
-    t = tasks.update(conn, t["id"], {"budget": "30", "use_leftover": True,
-                                     "window_budget": "50"})
-    assert (t["budget"], t["use_leftover"], t["window_budget"]) == (30.0, 1, 50.0)
+    t = tasks.update(conn, t["id"], {"budget": "30", "use_leftover": True})
+    assert (t["budget"], t["use_leftover"]) == (30.0, 1)
     with pytest.raises(TaskError, match="running"):
         tasks.update(conn, t["id"], {"title": "y"})
 
@@ -189,22 +189,21 @@ def test_task_file_errors():
 
 def test_settings_defaults_and_validation(conn):
     conf = settings.get_all(conn)
-    assert (conf["threshold"], conf["reserve"], conf["budget"]) == (90.0, 50.0, 15.0)
+    assert (conf["threshold"], conf["reserve"], conf["budget"]) == (90.0, 50.0, 25.0)
     assert conf["away_minutes"] == 15
     assert conf["on_return"] == "stop"
     conf = settings.update(conn, {"threshold": 60, "away_enabled": False})
     assert conf["threshold"] == 60.0
     assert conf["away_enabled"] is False
     assert settings.update(conn, {"reserve": 0})["reserve"] == 0.0
-    assert (conf["window_limit"], conf["window_budget"]) == (80.0, 0.0)
+    assert conf["window_limit"] == 80.0
     assert (conf["window_margin"], conf["week_margin"]) == (3.0, 1.0)
-    assert settings.update(conn, {"window_budget": 40})["window_budget"] == 40.0
     assert settings.update(conn, {"window_limit": 50})["window_limit"] == 50.0
     for bad in ({"threshold": 0}, {"threshold": "x"}, {"on_return": "maybe"},
                 {"nope": 1}, {"max_windows": "many"}, {"away_enabled": "yes"},
                 {"reserve": 101}, {"budget": 0}, {"budget": "lots"}, {"spend": "auto"},
                 {"next_week_threshold": "50"}, {"window_limit": 0},
-                {"window_limit": 150}, {"window_budget": 101},
+                {"window_limit": 150}, {"window_budget": 40},
                 {"window_margin": -1}, {"week_margin": 51}):
         with pytest.raises(ValueError):
             settings.update(conn, bad)
@@ -220,37 +219,25 @@ def test_a_task_budget_is_a_percentage(conn, plain_dir):
             tasks.update(conn, t["id"], {"budget": bad})
 
 
-def test_a_window_budget_is_a_percentage_or_none(conn, plain_dir):
-    t = tasks.create(conn, "x", plain_dir, window_budget="50%")
-    assert t["window_budget"] == 50.0
-    assert tasks.update(conn, t["id"], {"window_budget": ""})["window_budget"] is None
-    assert tasks.update(conn, t["id"], {"window_budget": "0"})["window_budget"] == 0
-    for bad in ("-1", "101", "half"):
-        with pytest.raises(tasks.TaskError):
-            tasks.update(conn, t["id"], {"window_budget": bad})
-
-
-@pytest.mark.parametrize("rest_for, change, ends", [
-    ("week", {"window_budget": 40}, False),
-    ("week", {"budget": 40}, True),
-    ("window", {"budget": 40}, False),
-    ("window", {"window_budget": 40}, True),
+@pytest.mark.parametrize("change, ends", [
+    ({"budget": 40}, True),
+    ({"use_leftover": True}, True),
+    ({"title": "y"}, False),
 ])
-def test_only_the_budget_it_waits_for_ends_a_rest(conn, plain_dir, rest_for, change, ends):
+def test_only_a_changed_budget_ends_a_rest(conn, plain_dir, change, ends):
     t = tasks.create(conn, "x", plain_dir)
-    tasks.set_status(conn, t["id"], "queued", rest_until=2000000000, rest_for=rest_for)
+    tasks.set_status(conn, t["id"], "queued", rest_until=2000000000)
     assert (tasks.update(conn, t["id"], change)["rest_until"] is None) == ends
 
 
-def test_task_files_carry_the_window_budget(conn, plain_dir):
+@pytest.mark.parametrize("field", ["window-budget", "window-limit"])
+def test_an_old_task_file_is_imported_without_its_5_hour_field(conn, plain_dir, field):
     kwargs = tasks.parse_task_file(
-        f"---\nproject: {plain_dir}\nwindow-budget: 50\n---\nDo it\n")
+        f"---\nproject: {plain_dir}\nbudget: 30\n{field}: 50\n---\nDo it\n")
     t = tasks.create(conn, **kwargs)
-    assert t["window_budget"] == 50.0
-    assert "window-budget: 50\n" in tasks.format_task_file(t)
-    old = tasks.parse_task_file(
-        f"---\nproject: {plain_dir}\nwindow-limit: 50\n---\nDo it\n")
-    assert "window_budget" not in old, "up to where is not how much"
+    assert (t["prompt"], t["budget"]) == ("Do it", 30.0)
+    assert t["window_budget"] is None and t["window_limit"] is None
+    assert field not in tasks.format_task_file(t)
 
 
 def test_a_new_task_may_use_what_i_leave_unused(conn, plain_dir):
@@ -271,7 +258,7 @@ def test_the_migration_keeps_the_settings_and_the_tasks(tmp_path):
     for key, value in (("threshold", 95.0), ("window_limit", 70.0), ("reserve", 30.0)):
         old.execute("INSERT INTO settings VALUES (?, ?)", (key, json.dumps(value)))
     for name, leftover, limit, budget, rest in (("a", 0, 60.0, 20.0, None),
-                                                ("b", 1, None, None, 2000000000.0)):
+                                                ("b", 1, None, 10.0, 2000000000.0)):
         old.execute("INSERT INTO tasks (id, title, prompt, project_dir, created_at, "
                     "updated_at, use_leftover, window_limit, budget, rest_until) "
                     "VALUES (?, ?, 'p', '/', 1, 1, ?, ?, ?, ?)",
@@ -285,16 +272,59 @@ def test_the_migration_keeps_the_settings_and_the_tasks(tmp_path):
     # What I saved stays; window_limit is now the common 5-hour ceiling.
     assert (conf["threshold"], conf["window_limit"], conf["reserve"]) == (95, 70, 30)
     # What I never saved gets the new default.
-    assert (conf["budget"], conf["window_budget"], conf["window_margin"]) == (15, 0, 3)
+    assert (conf["budget"], conf["window_margin"]) == (25, 3)
     a, b = (tasks.get(conn, name) for name in "ab")
     rows = conn.execute("SELECT * FROM tasks ORDER BY id").fetchall()
     assert [tuple(r)[:len(before[0])] for r in rows] == before
     assert (a["use_leftover"], b["use_leftover"]) == (0, 1), "unchanged"
-    # A task's own limit was "up to where": it is no 5-hour budget.
-    assert a["window_budget"] is None and b["window_budget"] is None
+    # A task's own limit has no effect any more.
     assert limits_of(conf, a)["window_threshold"] == 70
-    assert limits_of(conf, a)["window_budget"] is None
-    assert (a["rest_for"], b["rest_for"]) == (None, "week")
+    conn.close()
+
+
+@pytest.mark.parametrize("saved", [None, 15.0])
+def test_the_migration_drops_the_5_hour_budgets(tmp_path, saved):
+    """A database from when a task could have a 5-hour budget (schema 15)."""
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    for version in range(1, 16):
+        old.executescript(db.MIGRATIONS[version])
+    old.execute("UPDATE meta SET schema_version = 15")
+    old.execute("INSERT INTO settings VALUES ('window_budget', '30.0')")
+    if saved:
+        old.execute("INSERT INTO settings VALUES ('budget', ?)", (json.dumps(saved),))
+    later = time.time() + 3600
+    spent = "5-hour budget spent"
+    for name, budget, rest, rest_for, note in (
+            ("window", 20.0, later, "window", spent),
+            ("files", 20.0, later, "window", f"{spent}; left out 2 files"),
+            ("either", 20.0, None, None, f"{spent}; goes on with Codex"),
+            ("own-week", 20.0, later, "week", "weekly budget spent"),
+            ("week", None, later, "week", "weekly budget spent")):
+        old.execute("INSERT INTO tasks (id, title, prompt, project_dir, created_at, "
+                    "updated_at, budget, window_budget, rest_until, rest_for, note) "
+                    "VALUES (?, ?, 'p', '/', 1, 1, ?, 40.0, ?, ?, ?)",
+                    (name, name, budget, rest, rest_for, note))
+    old.execute("INSERT INTO runs (task_id, started_at, ended_at, exit_code, result) "
+                "VALUES ('window', 1, 2, 8, 'window-budget')")
+    old.commit()
+    old.close()
+
+    conn = db.connect(path)
+    conf = settings.get_all(conn)
+    assert "window_budget" not in conf
+    assert conf["budget"] == (saved or 25.0), "a saved value stays"
+    found = {t["id"]: t for t in tasks.list_tasks(conn)}
+    assert found["window"]["note"] is None
+    assert found["files"]["note"] == "left out 2 files"
+    assert found["either"]["note"] == "goes on with Codex"
+    assert "window_budget" not in limits_of(conf, found["window"])
+    # Only a spent weekly budget still rests; the default one is higher now,
+    # unless I had saved it.
+    runnable = {t["id"] for t in tasks.runnable(conn)}
+    assert runnable == {"window", "files", "either"} | (set() if saved else {"week"})
+    run = conn.execute("SELECT exit_code, result FROM runs").fetchone()
+    assert tuple(run) == (8, "window-budget"), "the history stays"
     conn.close()
 
 

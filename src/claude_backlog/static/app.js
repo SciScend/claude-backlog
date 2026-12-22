@@ -250,9 +250,9 @@ function setHeaderHeight() {
   document.documentElement.style.setProperty("--header-height", `${$(".top").offsetHeight}px`);
 }
 
-// --- a task's budgets: two lines in its overview ----------------------------
+// --- a task's weekly budget: a line in its overview --------------------------
 
-// The pool a task's budgets count in: Claude's, or Codex's own.
+// The pool a task's budget counts in: Claude's, or Codex's own.
 function poolOf(task) {
   const chosen = task.agent || state.settings.default_agent || "claude";
   const agent = chosen === "either" ? task.current_agent || "claude" : chosen;
@@ -260,61 +260,48 @@ function poolOf(task) {
   return (cache && cache.usage) || null;
 }
 
-// What a task used of the current 5-hour window and of the week, over all
-// its attempts, or null when that is not known.
+// What a task used of the week, over all its attempts, or null when that is
+// not known.
 function usedBy(task) {
   const live = (state.runner.tasks || []).find((r) => r.task_id === task.id);
-  if (live && live.week_spent != null) return { window: live.window_spent, week: live.week_spent };
+  if (live && live.week_spent != null) return live.week_spent;
   const pool = poolOf(task);
   if (!pool || !pool.runs) return null;
-  const own = Object.values(pool.runs).filter((r) => r && r.key === task.id);
-  const sum = (key) => own.reduce((total, r) => total + (Number(r[key]) || 0), 0);
-  return { window: sum("window_spent"), week: sum("week_spent") };
+  return Object.values(pool.runs).filter((r) => r && r.key === task.id)
+    .reduce((total, r) => total + (Number(r.week_spent) || 0), 0);
 }
 
-const budgetsOf = (task) => ({
-  window: Number(task.window_budget ?? state.settings.window_budget) || 0, // 0: none
-  week: Number(task.budget ?? state.settings.budget),
-});
-
-function ofBudget(used, budget) {
-  const spent = used == null ? "-" : pct1(used);
-  return budget ? `${spent} of ${pct1(budget)}` : spent;
+// "~4% of 25%": what a task used is an estimate (design section 4), its
+// budget is exact.
+function ofBudget(task, used) {
+  return `${used == null ? "-" : `~${pct1(used)}`} of ${pct1(task.budget ?? state.settings.budget)}`;
 }
 
 function budgetsHtml(task) {
   if (task.status === "archived") return "";
-  const used = usedBy(task);
-  const budgets = budgetsOf(task);
   const change = ["hold", "queued", "running", "attention"].includes(task.status);
   return `<section class="budgets" id="budgets">
-    <dl><dt>5 hours</dt><dd>${esc(ofBudget(used && used.window, budgets.window))}</dd>
-      <dt>This week</dt><dd>${esc(ofBudget(used && used.week, budgets.week))}</dd></dl>
+    <dl title="An estimate: it includes what you used while the task worked."><dt>This week</dt><dd>${esc(ofBudget(task, usedBy(task)))}</dd></dl>
     ${change ? '<button class="btn small" type="button" data-budgets="open">Change</button>' : ""}</section>`;
 }
 
-const windowBudgetDefault = () => (state.settings.window_budget ? `Default (${pct1(state.settings.window_budget)})` : "Default (none)");
 const weekBudgetDefault = () => `Default (${pct1(state.settings.budget)})`;
 
 function budgetsFormHtml(task) {
   return `<form class="budgets" id="budgets-form" data-id="${esc(task.id)}" novalidate>
-    <label>5-hour budget, % <input name="window_budget" type="number" min="0" max="100" step="any" value="${esc(task.window_budget ?? "")}" placeholder="${esc(windowBudgetDefault())}"></label>
     <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any" value="${esc(task.budget ?? "")}" placeholder="${esc(weekBudgetDefault())}"></label>
     <div class="budgets-actions"><button class="btn small primary" type="submit">Save</button>
       <button class="btn small ghost" type="button" data-budgets="close">Cancel</button></div>
-    <small class="hint">Empty is the default; a 5-hour budget of 0 is none.</small>
+    <small class="hint">Empty is the default.</small>
   </form>`;
 }
 
 async function saveBudgets(form) {
   if (!form.reportValidity()) return;
   const task = detail.task;
-  const changes = {};
-  for (const key of ["window_budget", "budget"]) {
-    if (String(task[key] ?? "") !== form[key].value) changes[key] = form[key].value;
-  }
-  if (Object.keys(changes).length
-      && !(await act(api("PATCH", `/api/tasks/${encodeURIComponent(task.id)}`, changes), "Budgets saved."))) return;
+  const budget = form.budget.value;
+  if (String(task.budget ?? "") !== budget
+      && !(await act(api("PATCH", `/api/tasks/${encodeURIComponent(task.id)}`, { budget }), "Budget saved."))) return;
   form.remove(); // so that drawing the panel again does not keep it
   await loadDetail();
 }
@@ -475,20 +462,17 @@ function ticket(task) {
   </article>`;
 }
 
-// What a running task has used, against its budgets.
+// What a running task has used, against its budget.
 function spentText(task, run) {
   if (!run || run.week_spent == null) return "";
-  const budgets = budgetsOf(task);
-  const week = `this week ${ofBudget(run.week_spent, budgets.week)}`;
-  return budgets.window ? `5 hours ${ofBudget(run.window_spent, budgets.window)}, ${week}` : week;
+  return `this week ${ofBudget(task, run.week_spent)}`;
 }
 
 // Which limit a queued task waits for, and when it tries again.
 function restText(task) {
   if (task.status !== "queued") return "";
   if (task.rest_until && task.rest_until > nowSeconds()) {
-    const which = task.rest_for === "window" ? "5-hour" : "Weekly";
-    return `${which} budget spent; tries again ${when(task.rest_until)}`;
+    return `Weekly budget spent; tries again ${when(task.rest_until)}`;
   }
   if (/^weekly ceiling reached/.test(task.note || "")) {
     return `Weekly ceiling reached; goes on with Run now${state.settings.away_enabled ? ", or when you are away" : ""}`;
@@ -1065,7 +1049,7 @@ function editHtml() {
   const prompt = t.prompt || (t.description ? templateWith(t.description) : "");
   const opt = (value, label, current) => `<option value="${value}"${String(current ?? "") === value ? " selected" : ""}>${label}</option>`;
   return `<form id="edit-form" data-id="${esc(t.id)}" class="edit">
-    ${locked ? '<p class="note-box">The task is running. Only its budgets can change now; stop it to edit the rest.</p>' : ""}
+    ${locked ? '<p class="note-box">The task is running. Only its weekly budget and "Use what I leave unused" can change now; stop it to edit the rest.</p>' : ""}
     ${drafting ? '<p class="note-box">Claude is writing the prompt. It can be edited once the draft is done.</p>' : ""}
     <label>Title <input name="title" value="${esc(t.title)}" ${locked || drafting ? "disabled" : ""}></label>
     <label>Prompt <textarea name="prompt" rows="16" ${locked || drafting ? "disabled" : ""}>${esc(prompt)}</textarea></label>
@@ -1085,7 +1069,6 @@ function editHtml() {
       <label>Agent <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left. Another agent starts a new session." ${locked ? "disabled" : ""}>${opt("", `Default (${esc(AGENT_NAMES[state.settings.default_agent] || "Claude")})`, t.agent)}${Object.entries(AGENT_NAMES).map(([v, l]) => opt(v, l, t.agent)).join("")}</select></label>
     </div>
     <div class="row">
-      <label>5-hour budget, % <input name="window_budget" type="number" min="0" max="100" step="any" value="${esc(t.window_budget ?? "")}" placeholder="${esc(windowBudgetDefault())}" title="How much the task may raise the 5-hour window before it makes room for the next task until the reset; 0 is none"></label>
       <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any" value="${esc(t.budget ?? "")}" placeholder="${esc(weekBudgetDefault())}" title="How much of the week the task may spend, over all its attempts"></label>
       <label class="inline"><input name="use_leftover" type="checkbox" ${t.use_leftover ? "checked" : ""}> Use what I leave unused</label>
     </div>
@@ -1177,7 +1160,7 @@ function setupPanel() {
     if (budgets) {
       if (budgets.dataset.budgets === "open") {
         $("#budgets").outerHTML = budgetsFormHtml(detail.task);
-        $("#budgets-form").window_budget.focus();
+        $("#budgets-form").budget.focus();
       } else {
         $("#budgets-form").remove();
         renderPanel();
@@ -1233,7 +1216,7 @@ function setupPanel() {
   });
   $("#panel-body").addEventListener("keydown", (e) => {
     if (e.key === "Escape" && e.target.closest("#budgets-form")) {
-      e.stopPropagation(); // only the budgets close, not the panel
+      e.stopPropagation(); // only the budget closes, not the panel
       $("#budgets-form").remove();
       renderPanel();
       return;
@@ -1816,7 +1799,6 @@ async function openSettings() {
   form.reserve.value = s.reserve;
   form.budget.value = s.budget;
   form.window_limit.value = s.window_limit;
-  form.window_budget.value = s.window_budget || "";
   form.window_margin.value = s.window_margin;
   form.week_margin.value = s.week_margin;
   form.codex_threshold.value = s.codex_threshold;
@@ -1894,7 +1876,6 @@ function setupSettings() {
       reserve: Number(form.reserve.value),
       budget: Number(form.budget.value),
       window_limit: Number(form.window_limit.value),
-      window_budget: Number(form.window_budget.value), // empty: none
       window_margin: Number(form.window_margin.value),
       week_margin: Number(form.week_margin.value),
       codex_threshold: Number(form.codex_threshold.value),

@@ -1175,7 +1175,7 @@ dialog.sheet form {
   *, ::before, ::after { animation: none !important; transition: none !important; }
 }
 
-/* --- a task's budgets in its overview ------------------------------------- */
+/* --- a task's weekly budget in its overview ------------------------------- */
 
 .budgets { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2) var(--s4); }
 .budgets dl {

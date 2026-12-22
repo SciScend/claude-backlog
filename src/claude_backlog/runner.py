@@ -38,6 +38,7 @@ logger = logging.getLogger(__name__)
 COMPLETED, FAILED, BAD_ARGS, WEEKLY_LIMIT, RUN_BUDGET, USAGE_UNKNOWN = 0, 1, 2, 3, 4, 5
 WEEK_ENDED = 6
 TASK_BUDGET = 7
+# A task's 5-hour budget: backlog never sets one, so this exit is unexpected.
 WINDOW_BUDGET = 8
 INTERRUPTED = 130
 # Not a nightshift exit code: nightshift exited 130 because I paused this
@@ -47,15 +48,14 @@ KNOWN_EXITS = {COMPLETED, FAILED, BAD_ARGS, WEEKLY_LIMIT, RUN_BUDGET, USAGE_UNKN
                WEEK_ENDED, TASK_BUDGET, WINDOW_BUDGET, INTERRUPTED}
 # The results of an attempt that ended unfinished: the next attempt
 # continues its Claude session (design section 6, "Continuing the session").
+# "window-budget" is only in the history, from when a task could have a
+# 5-hour budget.
 UNFINISHED = {"limit", "deferred", "usage-unknown", "week-ended", "budget",
               "window-budget", "interrupted", "paused"}
-# The results after which a task rests until a budget of its own allows it
-# again, and which budget that is (tasks.rest_for).
-RESTS = {"budget": "week", "window-budget": "window"}
 # The results that move an "either" task to the other agent: that pool
 # reached "never above" (exit 3), its usage could not be read (exit 5), or
-# one of the task's budgets in it is spent (exit 7 or 8). Design section 15.
-SWITCH_RESULTS = {"limit", "usage-unknown", *RESTS}
+# the task's weekly budget in it is spent (exit 7). Design section 15.
+SWITCH_RESULTS = {"limit", "usage-unknown", "budget"}
 # The points that must be free below where the tasks stop, in the week and in
 # the 5-hour window, for a session to start (design section 4).
 ROOM_TO_START = 2
@@ -146,8 +146,6 @@ def map_exit(code, summary_exists, attempts_after, max_attempts) -> Mapping:
                        "the weekly limit reset, the new week is left alone")
     if code == TASK_BUDGET:
         return Mapping("budget", "queued", False, False, "weekly budget spent")
-    if code == WINDOW_BUDGET:
-        return Mapping("window-budget", "queued", False, False, "5-hour budget spent")
     if code == INTERRUPTED:
         return Mapping("interrupted", "queued", False, True, "stopped")
     if code == PAUSED:
@@ -819,15 +817,14 @@ class Runner:
         if switch:
             # The other agent may take it: no rest, and a note that says so.
             fields["current_agent"] = switch
-            fields["rest_until"] = fields["rest_for"] = None
+            fields["rest_until"] = None
             fields["note"] = "; ".join(filter(None, [
                 fields["note"], f"goes on with {switch.capitalize()}"]))
-        elif mapping.result in RESTS:
-            fields["rest_for"] = RESTS[mapping.result]
+        elif mapping.result == "budget":
             fields["rest_until"] = (ledger_run.get("retry_at")
                                     or ended + REST_FALLBACK_SECONDS)
         else:
-            fields["rest_until"] = fields["rest_for"] = None
+            fields["rest_until"] = None
         with db.transaction(conn):
             conn.execute(
                 "UPDATE runs SET ended_at = ?, exit_code = ?, result = ?, spent = ?, "
@@ -842,7 +839,7 @@ class Runner:
     def _switch_either(self, conn, task, agent, result):
         """The agent an "either" task goes on with after an attempt that
         ended with ``result``, or None when it stays with ``agent``. It moves
-        on exit 3, 5, 7 or 8 to the other agent, unless that one gave such an
+        on exit 3, 5 or 7 to the other agent, unless that one gave such an
         exit for it in this run too (design section 15)."""
         if result not in SWITCH_RESULTS:
             return None
@@ -1014,16 +1011,12 @@ def limits_of(conf, task, agent=None) -> dict:
     agent = agent or tasks.agent_of(task, conf.get("default_agent", "claude"))
     prefix = "" if agent == "claude" else f"{agent}_"
     budget = task.get("budget")
-    window = task.get("window_budget")
-    if window is None:
-        window = conf["window_budget"]
     return {
         "threshold": float(conf[f"{prefix}threshold"]),
         "reserve": float(conf[f"{prefix}reserve"]),
         "task_budget": float(budget if budget is not None else conf["budget"]),
         "use_leftover": bool(task.get("use_leftover")),
         "window_threshold": float(conf["window_limit"]),
-        "window_budget": float(window) or None,
         "week_margin": float(conf["week_margin"]),
         "window_margin": float(conf["window_margin"]),
     }
@@ -1042,7 +1035,7 @@ def write_limits(conf, task, agent=None) -> Path:
 
 def budget_args(conf, task, limits_file, agent=None) -> list[str]:
     """nightshift's options for the common ceilings, which hold during a
-    session too, and the task's budgets."""
+    session too, and the task's weekly budget."""
     limits = limits_of(conf, task, agent)
     args = ["--reserve", f"{limits['reserve']:g}", "--task-key", task["id"],
             "--task-budget", f"{limits['task_budget']:g}",
@@ -1052,8 +1045,6 @@ def budget_args(conf, task, limits_file, agent=None) -> list[str]:
             "--window-margin", f"{limits['window_margin']:g}",
             "--min-window-left", str(ROOM_TO_START),
             "--limits-file", str(limits_file)]
-    if limits["window_budget"]:
-        args += ["--window-budget", f"{limits['window_budget']:g}"]
     if limits["use_leftover"]:
         args.append("--use-leftover")
     return args
