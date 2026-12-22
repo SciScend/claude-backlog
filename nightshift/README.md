@@ -79,6 +79,7 @@ script (a queue, a cron job) why the run stopped:
 | `5` | Weekly usage could not be read (a rate-limited or unreachable endpoint after an hour of waiting), so no session was started (see `--allow-unknown-usage`). | Stop; it is an environment problem (login, network), not the task. |
 | `6` | The week ended: the weekly limit reset after `--week-of` (with `--next-threshold`: reset a second time). | Stop; start again when you want to spend the new week. |
 | `7` | The task's weekly budget (`--task-budget`) is spent, and nothing of the `--reserve` is released for it. | Let the task rest until the `retry_at` the ledger gives (`--runs-json`), and run other tasks meanwhile. |
+| `8` | The task's 5-hour budget (`--window-budget`) is spent in this window. | The same: `retry_at` is just after the window's reset. |
 | `130` | Interrupted (Ctrl-C). | Stop. |
 
 > **Heads up:** every session runs with `--dangerously-skip-permissions`, because
@@ -167,11 +168,14 @@ reset after that the run exits `6`. Not together with `--hard-stop`.
 ### Sharing the week with yourself: reserve and task budgets
 
 For a queue of tasks that should work while you are away, but not eat the
-whole week, three numbers do the job:
+limits, a few numbers do the job. Every percentage is the whole account's,
+your own use included:
 
 ```bash
-claude-nightshift -t 95 --reserve 50 --run-id api-1 --task-key api \
-  --task-budget 15 --use-leftover -f api-task.md
+claude-nightshift -t 90 --hard-stop --week-margin 1 --min-week-left 2 \
+  --window-threshold 80 --window-margin 3 --min-window-left 2 \
+  --reserve 50 --run-id api-1 --task-key api \
+  --task-budget 15 --window-budget 40 --use-leftover -f api-task.md
 ```
 
 - `--task-budget PCT` is what the task (all runs with the same `--task-key`)
@@ -188,28 +192,40 @@ claude-nightshift -t 95 --reserve 50 --run-id api-1 --task-key api \
   `released = PCT - what you spent - kept`. A run with `--use-leftover` may go
   past its task budget with it, while the tasks that went past their budgets
   have not used it up.
-- `-t` stays the hard ceiling.
+- `--window-budget PCT` is what the task may spend of each 5-hour window. It
+  counts from 0 after the window's reset; when it is spent the run exits `8`,
+  also during a session.
+- `-t` stays the hard ceiling. With `--hard-stop` (and `--run-id`) it stops a
+  running session too, and so does `--threshold - kept`: the run then waits,
+  or exits `3` when waiting cannot help. `--week-margin PCT` stops that many
+  points early, and `--min-week-left PCT` is what must be free for a session
+  to start, so that a run stopped at the line does not start again within
+  minutes.
 
 One full 5-hour window costs about 7-8% of the week on a busy account,
 whatever the model: heavier work only reaches the 5-hour limit sooner. So
 the account can spend about 1.5% of the week per hour at most, and what is
 released only at the very end could not be spent any more. That is why the
 reserve is released gradually, from the start of the week. `--usage-json -t
-95 --reserve 50` prints the shares (`kept`, `released`, `leftover`,
+90 --reserve 50` prints the shares (`kept`, `released`, `leftover`,
 `max_by_reset`) next to the usage.
 
 `--window-threshold PCT` does the same for the 5-hour window: the run works
 in a window only while the window's usage is below PCT, yours included, so
 the rest of it is left for you. At the limit it waits for the window's
 reset, also stopping a running session (checked every `--spend-interval`
-seconds) and resuming it after the reset. This is not an exit, and such a
+seconds) and resuming it after the reset. `--window-margin PCT` stops it that
+many points early. Without a 5-hour figure no session starts, and when the last
+one is within 10 points of a ceiling and older than 10 minutes, a running
+session stops until there is a newer one. This is not an exit, and such a
 window counts towards `-w`. With 50, a window costs about half of the week
 that a full one does.
 
 `--limits-file FILE` (JSON with any of `threshold`, `reserve`, `task_budget`,
-`use_leftover`, `window_threshold`) is read again before every session,
-during one and during a wait for the window limit (a new `window_threshold`
-ends that wait at once), so a wrapper can change the limits of a run that is already
+`use_leftover`, `window_threshold`, `window_budget`, `window_margin`,
+`week_margin`) is read again before every session,
+during one and during a wait for the window limit or the reserve (a changed
+limit ends that wait at once), so a wrapper can change the limits of a run that is already
 going.
 
 ---

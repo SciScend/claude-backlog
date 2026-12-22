@@ -31,17 +31,25 @@ PROMPT_TEMPLATE = """\
 """
 
 DEFAULTS = {
-    # Budgets (design section 4): never let the week's usage go above this
-    # (nightshift -t), keep this share of the week for me, released as the
-    # week goes by (--reserve), and a new task's weekly budget (--task-budget).
-    "threshold": 95.0,
+    # Ceilings and budgets (design section 4). The common ceilings, for the
+    # whole account's usage: no task works above them. The week's ("never
+    # above", nightshift -t) and the 5-hour window's (--window-threshold; 100
+    # is none).
+    "threshold": 90.0,
+    "window_limit": 80.0,
+    # How many points before each the tasks stop: usage is read with a delay
+    # (--week-margin, --window-margin).
+    "week_margin": 1.0,
+    "window_margin": 3.0,
+    # The share of the week kept for me, released as the week goes by
+    # (--reserve).
     "reserve": 50.0,
+    # What a task may spend of the week (--task-budget) and of each 5-hour
+    # window (--window-budget; 0 is none) when it has no budget of its own.
     "budget": 15.0,
-    # A new task works in a 5-hour window only while the window's usage is
-    # below this (nightshift --window-threshold); 100 is no limit.
-    "window_limit": 100.0,
-    # The same two for Codex's own weekly pool (design section 15).
-    "codex_threshold": 95.0,
+    "window_budget": 0.0,
+    # Never above and keep for me for Codex's own weekly pool (design section 15).
+    "codex_threshold": 90.0,
     "codex_reserve": 50.0,
     # Who does a task whose agent is not set: claude, codex, or either
     # (whichever pool has room).
@@ -102,6 +110,10 @@ def _validate(key, value):
             raise ValueError(f"{key} must be between 0 and 100")
         if key == "budget" and not 0 < value <= 100:
             raise ValueError("budget must be more than 0 and at most 100")
+        if key == "window_budget" and not 0 <= value <= 100:
+            raise ValueError("window_budget must be between 0 (none) and 100")
+        if key in ("window_margin", "week_margin") and not 0 <= value <= 50:
+            raise ValueError(f"{key} must be between 0 and 50")
         if key == "window_limit" and not 0 < value <= 100:
             raise ValueError("window_limit must be more than 0 and at most 100")
         if key in ("away_minutes", "max_attempts", "parallel") and value < 1:

@@ -67,6 +67,10 @@ _rate_limited_retry_after = None
 # problem, not a sign that the budget is spent.
 _usage_unreachable = False
 
+# How long to back off from an endpoint that answers HTTP 429: it does so when
+# asked more often than about every two minutes.
+RATE_LIMITED_BACKOFF = 120
+
 # A token older than this is refreshed before the endpoint is asked.
 TOKEN_MARGIN_SECONDS = 120
 # At most one refresh in this many seconds, so a refresh that does not help
@@ -451,9 +455,11 @@ def fetch_usage(attempts=3):
                 continue
             if e.code == 429:
                 retry_after = _retry_after_seconds(e.headers)
-                logger.warning("[usage] endpoint rate limited — backing off 60s")
-                if interruptible_sleep(60):
-                    return None
+                if attempt < attempts:
+                    logger.warning(f"[usage] endpoint rate limited — backing off "
+                                   f"{RATE_LIMITED_BACKOFF}s")
+                    if interruptible_sleep(RATE_LIMITED_BACKOFF):
+                        return None
                 continue
             unreachable = e.code >= 500
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:

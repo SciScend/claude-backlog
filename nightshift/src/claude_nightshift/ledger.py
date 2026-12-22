@@ -3,17 +3,20 @@
 Several nightshift processes can run at the same time. They all draw on the
 same 5-hour window and the same weekly pool, and the usage figures only ever
 say how much the account as a whole has spent. To give each run its own
-budget (``--spend``), every run with a ``--run-id`` keeps two numbers in a
+budget (``--spend``), every run with a ``--run-id`` keeps these numbers in a
 shared ledger file:
 
 - its *weight*: the tokens it has used, priced per model in approximate
   US dollars (replaced by Claude's exact ``total_cost_usd`` when a session
   ends), and
 - its *spent* share of the weekly pool, in weekly percent, and the part of
-  it spent since the last weekly reset (*week_spent*).
+  it spent since the last weekly reset (*week_spent*), and
+- its *window_spent* share of the current 5-hour window, in percent of the
+  window, split the same way and counted from 0 after every reset.
 
 Runs can share a *key* (``--task-key``): the runs of one task, whose
-``--task-budget`` counts what all of them spent this week.
+``--task-budget`` counts what all of them spent this week and whose
+``--window-budget`` what they spent in this 5-hour window.
 
 Whenever a run sees the weekly figure rise, the rise is split between the
 runs by how much weight each gained since the last split. When no run
@@ -60,6 +63,11 @@ KEEP_FINISHED_SECONDS = 7 * 24 * 3600
 # A weekly figure lower than the last one by more than this means the weekly
 # window has reset; a smaller drop is two sources disagreeing and is ignored.
 RESET_DROP = 5.0
+
+# Reset times of one window differ by seconds between sources; the resets of
+# two windows are hours apart.
+SAME_WINDOW_SECONDS = 1800
+SAME_WEEK_SECONDS = 3600
 
 # Weight is written to the ledger at most this often while tokens stream in.
 FLUSH_SECONDS = 20
@@ -148,41 +156,12 @@ def _save(path, data) -> None:
     os.replace(tmp, path)
 
 
-def _note_five_hour(data, five, five_resets, now) -> None:
-    """Keep the 5-hour figure of a reading with the last one, for
-    ``--window-threshold`` during a session."""
-    last = data.get("last")
-    if five is None or not last:
-        return
-    last["five_hour_pct"] = five
-    last["five_hour_resets"] = five_resets
-    last["five_hour_at"] = now
-
-
-def _attribute(data, pct, resets, now, five=None, five_resets=None) -> None:
-    """Split the rise in weekly usage since the last reading between the runs."""
-    last = data.get("last")
-    if last and pct < last["weekly_pct"] and last["weekly_pct"] - pct <= RESET_DROP:
-        # Two sources disagreeing by a point; keep the higher reading.
-        _note_five_hour(data, five, five_resets, now)
-        return
-    reset = not last or pct < last["weekly_pct"]
-    if (not reset and resets and last.get("weekly_resets")
-            and abs(resets - last["weekly_resets"]) > 3600):
-        reset = True
-    data["last"] = {"weekly_pct": pct, "weekly_resets": resets, "at": now}
-    _note_five_hour(data, five, five_resets, now)
-    if reset:
-        for run in data["runs"].values():
-            run["attributed_weight"] = run.get("weight", 0.0)
-            run["week_spent"] = 0.0
-        return
-
-    delta = pct - last["weekly_pct"]
-    if delta <= 0:
-        return
+def _split_rise(data, attributed) -> dict:
+    """How a rise in usage is split between the runs: ``{run_id: share}``, by
+    the weight each gained since the last split (kept in the run's field
+    ``attributed``, which this brings up to date)."""
     runs = data["runs"]
-    gains = {rid: max(0.0, r.get("weight", 0.0) - r.get("attributed_weight", 0.0))
+    gains = {rid: max(0.0, r.get("weight", 0.0) - r.get(attributed, 0.0))
              for rid, r in runs.items() if not r.get("finished")}
     total = sum(gains.values())
     if total > 0:
@@ -191,11 +170,85 @@ def _attribute(data, pct, resets, now, five=None, five_resets=None) -> None:
         active = [rid for rid, r in runs.items()
                   if r.get("active") and not r.get("finished") and _pid_alive(r.get("pid"))]
         shares = {rid: 1.0 / len(active) for rid in active}
-    for rid, share in shares.items():
-        runs[rid]["spent"] = runs[rid].get("spent", 0.0) + delta * share
-        runs[rid]["week_spent"] = runs[rid].get("week_spent", 0.0) + delta * share
     for rid in gains:
-        runs[rid]["attributed_weight"] = runs[rid].get("weight", 0.0)
+        runs[rid][attributed] = runs[rid].get("weight", 0.0)
+    return shares
+
+
+def _start_over(data, spent, attributed) -> None:
+    """A new week or window: every run's ``spent`` counts from 0 again."""
+    for run in data["runs"].values():
+        run[attributed] = run.get("weight", 0.0)
+        run[spent] = 0.0
+
+
+def _attribute_window(data, five, resets, now) -> None:
+    """Take a 5-hour figure into account: keep it with the last reading and
+    split its rise between the runs (``--window-budget``).
+
+    Within one window the highest reading counts: usage only rises, and
+    Claude's stream can lag the usage endpoint. A reading of a window that is
+    already over says nothing about the current one and is left out.
+    """
+    last = data.get("last")
+    if five is None or not last or (resets and resets <= now):
+        return
+    old, old_resets = last.get("five_hour_pct"), last.get("five_hour_resets")
+    if old is None or (old_resets and old_resets <= now):
+        new_window = True
+    elif old_resets and resets:
+        new_window = abs(resets - old_resets) > SAME_WINDOW_SECONDS
+    elif old_resets:
+        new_window = False  # the old window is still open
+    else:
+        new_window = old - five > RESET_DROP
+    last["five_hour_at"] = now
+    if new_window:
+        last["five_hour_pct"], last["five_hour_resets"] = five, resets
+        _start_over(data, "window_spent", "window_attributed_weight")
+        return
+    last["five_hour_resets"] = resets or old_resets
+    if five <= old:
+        return
+    last["five_hour_pct"] = five
+    for rid, part in _split_rise(data, "window_attributed_weight").items():
+        run = data["runs"][rid]
+        run["window_spent"] = run.get("window_spent", 0.0) + (five - old) * part
+
+
+def _attribute(data, pct, resets, now, five=None, five_resets=None, run_id=None,
+               asked=False) -> None:
+    """Split the rise in usage since the last reading between the runs."""
+    last = data.get("last")
+    both = last and resets and last.get("weekly_resets")
+    new_week = not last or last["weekly_pct"] - pct > RESET_DROP or bool(
+        both and abs(resets - last["weekly_resets"]) > SAME_WEEK_SECONDS)
+    delta = 0.0 if new_week else pct - last["weekly_pct"]
+    reading = dict(last or {})  # keeps the 5-hour figure
+    # Within one week a lower figure is two sources disagreeing by a point:
+    # the higher one counts.
+    reading.update(at=now, run=run_id, weekly_pct=pct if new_week or delta > 0
+                   else last["weekly_pct"],
+                   weekly_resets=resets or (None if new_week else last["weekly_resets"]))
+    if asked:
+        reading["asked_at"] = now
+    data["last"] = reading
+    _attribute_window(data, five, five_resets, now)
+    if new_week:
+        _start_over(data, "week_spent", "attributed_weight")
+        return
+    if delta <= 0:
+        return
+    for rid, part in _split_rise(data, "attributed_weight").items():
+        run = data["runs"][rid]
+        run["spent"] = run.get("spent", 0.0) + delta * part
+        run["week_spent"] = run.get("week_spent", 0.0) + delta * part
+
+
+def _window_open(data, now) -> bool:
+    """Is the 5-hour window of the last reading still the current one?"""
+    resets = (data.get("last") or {}).get("five_hour_resets")
+    return not resets or resets > now
 
 
 def _prune(data, now) -> None:
@@ -205,18 +258,22 @@ def _prune(data, now) -> None:
             del data["runs"][rid]
 
 
-def week_summary(data) -> dict:
+def week_summary(data, now=None) -> dict:
     """What the runs spent this week: in all, per key, and past the keys'
     own budgets.
 
-    ``{"tasks": pct, "overspent": pct, "keys": {key: {"spent", "budget"}}}``;
-    a key's budget is the one its most recently updated run gave.
+    ``{"tasks": pct, "overspent": pct, "keys": {key: {"spent", "window_spent",
+    "budget"}}}``; a key's budget is the one its most recently updated run
+    gave, ``window_spent`` what it spent of the current 5-hour window.
     """
     keys = {}
+    window_open = _window_open(data, time.time() if now is None else now)
     for rid, run in sorted(data["runs"].items(), key=lambda kv: kv[1].get("updated", 0)):
         key = run.get("key") or rid
-        entry = keys.setdefault(key, {"spent": 0.0, "budget": None})
+        entry = keys.setdefault(key, {"spent": 0.0, "window_spent": 0.0, "budget": None})
         entry["spent"] += run.get("week_spent", 0.0)
+        if window_open:
+            entry["window_spent"] += run.get("window_spent", 0.0)
         if "budget" in run:
             entry["budget"] = run.get("budget")
     tasks = sum(k["spent"] for k in keys.values())
@@ -226,8 +283,9 @@ def week_summary(data) -> dict:
 
 
 def read_runs(path=None, agent=None) -> dict:
-    """The runs in the ledger: ``{run_id: {spent, week_spent, cap, key, budget,
-    use_leftover, retry_at, active, finished, agent}}``.
+    """The runs in the ledger: ``{run_id: {spent, week_spent, window_spent,
+    cap, key, budget, window_budget, use_leftover, retry_at, active, finished,
+    agent}}``.
 
     Without ``path`` or ``agent``: the runs of every agent's pool together;
     ``agent`` says which pool a run's figures belong to (runs from before
@@ -242,15 +300,19 @@ def read_runs(path=None, agent=None) -> dict:
                 out.setdefault(rid, run)
         return out
     data = _load(path or ledger_path(agent))
+    window_open = _window_open(data, time.time())
     out = {}
     for rid, run in data["runs"].items():
         alive = not run.get("finished") and _pid_alive(run.get("pid"))
         out[rid] = {
             "spent": round(run.get("spent", 0.0), 2),
             "week_spent": round(run.get("week_spent", 0.0), 2),
+            "window_spent": (round(run.get("window_spent", 0.0), 2) if window_open
+                             else 0.0),
             "cap": run.get("cap"),
             "key": run.get("key") or rid,
             "budget": run.get("budget"),
+            "window_budget": run.get("window_budget"),
             "use_leftover": bool(run.get("use_leftover")),
             "retry_at": run.get("retry_at"),
             "active": bool(run.get("active")) and alive,
@@ -260,6 +322,32 @@ def read_runs(path=None, agent=None) -> dict:
     return out
 
 
+def reading_as_usage(last, now, max_age, with_window=False):
+    """A ledger's last reading as a Usage, or None when it is older than
+    ``max_age`` seconds or about a week or window that is over.
+    ``with_window``: it must have a 5-hour figure as well."""
+    from claude_nightshift.usage import Usage
+
+    if not last or now - last["at"] > max_age:
+        return None
+    five_at = last.get("five_hour_at")
+    five = last.get("five_hour_pct")
+    if five is not None and now - five_at > max_age:
+        five = None
+    for resets in (last.get("weekly_resets"), five is not None
+                   and last.get("five_hour_resets")):
+        if resets and resets <= now:
+            return None
+    if with_window and five is None:
+        return None
+    return Usage(weekly_pct=last["weekly_pct"], weekly_resets=last.get("weekly_resets"),
+                 five_hour_pct=five,
+                 five_hour_resets=last.get("five_hour_resets") if five is not None else None,
+                 source="ledger",
+                 observed_at=time.time() - max(0.0, now - min(last["at"],
+                                                              five_at or last["at"])))
+
+
 class Ledger:
     """This run's entry in the shared ledger."""
 
@@ -267,6 +355,7 @@ class Ledger:
         self.run_id = run_id
         self.key = key or run_id
         self.budget = None  # the key's weekly budget, in weekly percent
+        self.window_budget = None  # its 5-hour budget, in percent of the window
         self.use_leftover = False
         self.retry_at = None
         self.path = path or ledger_path()
@@ -288,13 +377,15 @@ class Ledger:
             data = _load(self.path)
             now = self.clock()
             run = data["runs"].setdefault(self.run_id, {"spent": 0.0, "weight": 0.0,
-                                                        "attributed_weight": 0.0})
+                                                        "attributed_weight": 0.0,
+                                                        "window_attributed_weight": 0.0})
             run["pid"] = os.getpid()
             run["updated"] = now
             run["weight"] = self.weight
             run["cap"] = self.cap
             run["key"] = self.key
             run["budget"] = self.budget
+            run["window_budget"] = self.window_budget
             run["use_leftover"] = self.use_leftover
             run["retry_at"] = self.retry_at
             change(data, run)
@@ -322,10 +413,11 @@ class Ledger:
         self.cap = cap
         self._safe_update(lambda data, run: None)
 
-    def set_task(self, budget, use_leftover) -> None:
-        """Record the key's weekly budget and whether it may use the
-        user's released share, for the other runs' sums."""
+    def set_task(self, budget, use_leftover, window_budget=None) -> None:
+        """Record the key's budgets and whether it may use the user's
+        released share, for the other runs' sums."""
         self.budget = budget
+        self.window_budget = window_budget
         self.use_leftover = bool(use_leftover)
         self._safe_update(lambda data, run: None)
 
@@ -336,7 +428,7 @@ class Ledger:
 
     def week(self) -> dict:
         """:func:`week_summary` of the ledger as it is now."""
-        return week_summary(_load(self.path))
+        return week_summary(_load(self.path), self.clock())
 
     def session(self, active) -> None:
         """Mark the start or the end of a Claude session."""
@@ -379,12 +471,14 @@ class Ledger:
         five_resets = getattr(usage, "five_hour_resets", None)
         if usage.weekly_pct is None:
             if five is not None:
-                self._safe_update(lambda data, run: _note_five_hour(
+                self._safe_update(lambda data, run: _attribute_window(
                     data, five, five_resets, self.clock()))
             return self.spent
+        # Claude's own stream comes for free; anything else was asked for.
+        asked = getattr(usage, "source", None) != "stream"
         self._safe_update(lambda data, run: _attribute(
             data, usage.weekly_pct, usage.weekly_resets, self.clock(),
-            five, five_resets))
+            five, five_resets, self.run_id, asked))
         return self.spent
 
     def refresh(self) -> float:
@@ -399,10 +493,36 @@ class Ledger:
         five_hour_resets, five_hour_at``; or None."""
         return _load(self.path).get("last")
 
-    def last_reading_age(self):
-        """Seconds since any run last recorded a usage reading, or None."""
-        last = _load(self.path).get("last")
-        return self.clock() - last["at"] if last else None
+    def claim_request(self, interval) -> bool:
+        """May this run ask for the usage now? Only one run does per
+        ``interval`` seconds, and only when none got an answer since: more
+        requests are refused (HTTP 429). A reading from Claude's stream alone
+        does not do, as it can lag."""
+        claimed = False
+
+        def change(data, run):
+            nonlocal claimed
+            now = self.clock()
+            last = data.get("last")
+            if last and now - min(last["at"], last.get("asked_at", 0.0)) < interval:
+                return
+            if now - data.get("claimed_at", float("-inf")) < interval:
+                return
+            data["claimed_at"] = now
+            claimed = True
+
+        self._safe_update(change)
+        return claimed
+
+    def recent_reading(self, max_age, with_window=False):
+        """The last reading as a Usage when *another* run got it less than
+        ``max_age`` seconds ago and its windows are still open, else None:
+        runs that start together then ask only once."""
+        last = self.last_reading()
+        now = self.clock()
+        if not last or last.get("run") in (None, self.run_id):
+            return None
+        return reading_as_usage(last, now, max_age, with_window)
 
     def finish(self) -> None:
         def change(data, run):

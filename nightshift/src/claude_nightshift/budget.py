@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import threading
 import time
 
 from claude_nightshift import share
+from claude_nightshift.ledger import SAME_WEEK_SECONDS, SAME_WINDOW_SECONDS
 from claude_nightshift.logsetup import get_logger
 from claude_nightshift.timeutil import fmt_epoch
 
@@ -19,9 +21,12 @@ __all__ = [
     "MAX_COST_SAMPLES",
     "MAX_START_UTIL_FOR_SAMPLE",
     "MIN_WINDOW_SECONDS",
+    "NEAR_CEILING",
+    "STALE_SECONDS",
     "WEEK",
     "Budget",
     "load_cost_samples",
+    "margin_arg",
     "max_windows_arg",
     "median",
     "save_cost_samples",
@@ -29,6 +34,7 @@ __all__ = [
     "state_path",
     "threshold_arg",
     "week_of_arg",
+    "window_budget_arg",
     "window_threshold_arg",
 ]
 
@@ -53,6 +59,15 @@ MAX_START_UTIL_FOR_SAMPLE = 25.0
 
 # How much of the 5-hour window must be left for a session to be worth starting.
 DEFAULT_MIN_WINDOW_LEFT = 5.0
+
+# During a session: a last reading this close to a ceiling (in points) that is
+# older than this is not enough to go on; the session stops until there is a
+# newer one.
+NEAR_CEILING = 10.0
+STALE_SECONDS = 600
+
+# A task whose 5-hour budget is spent tries again this long after the reset.
+WINDOW_RETRY_GRACE = 30
 
 DEFAULT_STATE_PATH = "~/.claude/nightshift-state.json"
 STATE_PATH_ENV = "NIGHTSHIFT_STATE_PATH"
@@ -138,6 +153,33 @@ def window_threshold_arg(value):
     return pct
 
 
+def window_budget_arg(value):
+    """Parse --window-budget: percent of a 5-hour window, above 0."""
+    try:
+        pct = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"--window-budget is a percentage, got {value!r}"
+        ) from None
+    if not 0 < pct <= 100:
+        raise argparse.ArgumentTypeError(
+            "--window-budget must be above 0 and at most 100")
+    return pct
+
+
+def margin_arg(value):
+    """Parse --window-margin, --week-margin and --min-week-left: points, 0 to 50."""
+    try:
+        points = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"a margin is a number of percentage points, got {value!r}"
+        ) from None
+    if not 0 <= points <= 50:
+        raise argparse.ArgumentTypeError("a margin must be from 0 to 50 points")
+    return points
+
+
 def median(values):
     """Median of a list, or None if empty. Robust to the odd runaway session."""
     ordered = sorted(values)
@@ -206,6 +248,10 @@ class Budget:
                         waits for the weekly reset instead of stopping, and
                         the run stops at the second reset.
 
+    The limits a wrapper shares between its tasks (``--window-threshold``,
+    ``--threshold`` with ``--reserve``, and the task's own ``--task-budget``
+    and ``--window-budget``) also hold during a session: :meth:`session_stop`.
+
     Rules 2 and 3 need to know what one full 5-hour window costs in weekly
     percent. That is measured, not guessed: the weekly figure is read before and
     after every window that ends on a limit, and the median of recent samples is
@@ -216,8 +262,19 @@ class Budget:
                  spend=None, spend_share=1, ledger=None, week_of=None,
                  next_threshold=None, reserve=0.0, task_budget=None,
                  use_leftover=False, limits_file=None, window_threshold=100.0,
-                 clock=time.time):
+                 window_budget=None, window_margin=0.0, week_margin=0.0,
+                 min_week_left=0.0, hard_stop=False, clock=time.time):
         self.threshold = threshold
+        # Usage comes in whole percent and with a delay, so a run can stop
+        # this many points before the 5-hour and the weekly ceiling.
+        self.window_margin = float(window_margin or 0.0)
+        self.week_margin = float(week_margin or 0.0)
+        # Points that must be free below the weekly stop for a session to
+        # start: without it a run stopped there would start again within
+        # minutes and stop again.
+        self.min_week_left = float(min_week_left or 0.0)
+        # The weekly ceiling holds during a session too.
+        self.hard_stop = bool(hard_stop)
         # The 5-hour usage at which this run stops working in a window and
         # waits for its reset; 100 is no limit of its own.
         self.window_threshold = float(window_threshold or 100.0)
@@ -225,6 +282,8 @@ class Budget:
         # week goes by, and this task's weekly budget over all its runs.
         self.reserve = float(reserve or 0.0)
         self.task_budget = task_budget
+        # What the task may spend of each 5-hour window, or None.
+        self.window_budget = window_budget or None
         self.use_leftover = bool(use_leftover)
         self.limits_file = limits_file
         self._limits_mtime = None
@@ -235,8 +294,9 @@ class Budget:
         self._resets = None  # the weekly reset of the last reading
         # With stop_kind "wait_reserve": seconds until the gate looks again.
         self.wait_seconds = None
-        if ledger and task_budget is not None:
+        if ledger and (task_budget is not None or self.window_budget is not None):
             ledger.budget = task_budget
+            ledger.window_budget = self.window_budget
             ledger.use_leftover = self.use_leftover
         self.week_of = week_of  # unix epoch seconds, or None
         # The threshold for the week after the one of --week-of, or None.
@@ -261,12 +321,13 @@ class Budget:
         # Tightened by plan() in auto mode; otherwise the threshold is the ceiling.
         self.run_ceiling = threshold
 
-        # Refuse to *start* a window predicted to overshoot, rather than noticing
-        # only once it already has.
-        self.predictive = bool(predictive or max_windows is not None)
+        # --no-overshoot: refuse to *start* a window predicted to overshoot,
+        # rather than noticing only once it already has.
+        self.predictive = bool(predictive)
 
         # Why the last check() refused: "run_budget" (this run's share is spent:
         # --max-windows or the auto run ceiling), "weekly_limit" (--threshold),
+        # "task_budget", "window_budget", "wait_reserve" (--reserve),
         # "week_ended" (--week-of) or "wait_week" (--threshold reached in the
         # first week with --next-threshold: wait for the weekly reset).
         self.stop_kind = None
@@ -450,18 +511,21 @@ class Budget:
         if refused:
             return refused
 
+        why = self.week_refusal(pct, self.threshold, self.min_week_left)
+        if why:
+            self.stop_kind = "weekly_limit"
+            return self._wait_for_reset(usage, f"{why} the threshold "
+                                               f"{self.threshold:.1f}%")
+
         name = "run ceiling" if self.run_ceiling < self.threshold else "threshold"
         refused_kind = "run_budget" if name == "run ceiling" else "weekly_limit"
 
         if pct >= self.run_ceiling:
-            self.stop_kind = "weekly_limit" if pct >= self.threshold else refused_kind
-            reason = (
+            self.stop_kind = refused_kind
+            return False, (
                 f"7-day usage {pct:.1f}% is at or above the {name} "
                 f"{self.run_ceiling:.1f}%"
             )
-            if self.stop_kind == "weekly_limit":
-                return self._wait_for_reset(usage, reason)
-            return False, reason
 
         if self.spend_cap is not None and self.ledger:
             spent = self.ledger.spent
@@ -496,6 +560,9 @@ class Budget:
         if self.task_budget is not None and self.ledger:
             detail += (f", task spent {self.task_spent():.1f}% of "
                        f"{self.task_budget:g}% this week")
+        if self.window_budget is not None and self.ledger:
+            detail += (f", {self.task_window_spent():.0f}% of {self.window_budget:g}% "
+                       f"in this 5-hour window")
         if self.max_windows is not None:
             detail += f", window {self.windows_used + 1}/{self.max_windows}"
         if self.spend_cap is not None and self.ledger:
@@ -506,12 +573,22 @@ class Budget:
 
     @property
     def shares_enabled(self) -> bool:
-        return bool(self.reserve) or self.task_budget is not None or bool(self.limits_file)
+        return (bool(self.reserve) or self.task_budget is not None
+                or self.window_budget is not None or bool(self.limits_file))
+
+    # The limits --limits-file may change.
+    LIMITS = ("threshold", "reserve", "task_budget", "use_leftover",
+              "window_threshold", "window_budget", "window_margin", "week_margin")
+
+    def limits(self) -> tuple:
+        """The limits as they are now, to notice a change."""
+        return tuple(getattr(self, key) for key in self.LIMITS)
 
     def reload_limits(self) -> None:
         """Take changed limits from ``--limits-file`` (JSON with any of
         ``threshold``, ``reserve``, ``task_budget``, ``use_leftover``,
-        ``window_threshold``)."""
+        ``window_threshold``, ``window_budget``, ``window_margin``,
+        ``week_margin``)."""
         if not self.limits_file:
             return
         with self._limits_lock:
@@ -530,8 +607,7 @@ class Budget:
             return
         self._limits_mtime = mtime
         changed = []
-        for key in ("threshold", "reserve", "task_budget", "use_leftover",
-                    "window_threshold"):
+        for key in self.LIMITS:
             if key not in limits:
                 continue
             value = limits[key]
@@ -539,6 +615,8 @@ class Budget:
                 value = bool(value)
             elif key == "window_threshold":
                 value = float(value) if value else 100.0
+            elif key == "window_budget":
+                value = float(value) if value else None
             elif value is not None:
                 value = float(value)
             elif key != "task_budget":
@@ -555,13 +633,22 @@ class Budget:
             logger.info(f"[limits] from {self.limits_file}: {', '.join(changed)}")
         if self.ledger:
             self.ledger.budget = self.task_budget
+            self.ledger.window_budget = self.window_budget
             self.ledger.use_leftover = self.use_leftover
             if changed:
-                self.ledger.set_task(self.task_budget, self.use_leftover)
+                self.ledger.set_task(self.task_budget, self.use_leftover,
+                                     self.window_budget)
 
     @property
     def window_limited(self) -> bool:
         return self.window_threshold < 100
+
+    @property
+    def needs_window_figure(self) -> bool:
+        """Does a rule depend on the 5-hour percentage? Then no session
+        starts without one (except in a pool that has no such window)."""
+        return ((self.window_limited or self.window_budget is not None)
+                and not self.no_short_window)
 
     def window_refusal(self, five_pct, five_resets):
         """Why this run should not work in the current 5-hour window any
@@ -571,17 +658,59 @@ class Budget:
             return None
         if five_resets and five_resets <= self.clock():
             return None
-        if five_pct < self.window_threshold:
+        if five_pct < self.window_threshold - self.window_margin:
             return None
+        early = (f" (stopping {self.window_margin:g} before it)"
+                 if self.window_margin else "")
         return (f"the 5-hour window is {five_pct:.0f}% spent, the window limit "
-                f"is {self.window_threshold:g}%")
+                f"is {self.window_threshold:g}%{early}")
+
+    def week_refusal(self, pct, ceiling, need=0.0):
+        """Why the week's usage ``pct`` leaves no room below ``ceiling`` (less
+        ``--week-margin``), or None. ``need``: the points that must be free.
+        The text ends where the ceiling's name goes."""
+        stop = ceiling - self.week_margin
+        if pct >= stop:
+            early = f"within {self.week_margin:g} of" if self.week_margin else "at"
+            return f"7-day usage {pct:.1f}% is {early} or above"
+        if stop - pct < need:
+            return (f"7-day usage {pct:.1f}% leaves {stop - pct:.1f} points, fewer "
+                    f"than the {need:g} a session needs to start, below the stop "
+                    f"for")
+        return None
+
+    def _task_entry(self) -> dict:
+        if not self.ledger:
+            return {}
+        return self.ledger.week()["keys"].get(self.ledger.key) or {}
 
     def task_spent(self) -> float:
         """What this run's task (all runs of its key) spent this week."""
-        if not self.ledger:
-            return 0.0
-        entry = self.ledger.week()["keys"].get(self.ledger.key) or {}
-        return entry.get("spent", 0.0)
+        return self._task_entry().get("spent", 0.0)
+
+    def task_window_spent(self) -> float:
+        """What this run's task spent of the current 5-hour window."""
+        return self._task_entry().get("window_spent", 0.0)
+
+    def highest(self, usage):
+        """``usage`` with the ledger's figures where those are higher for the
+        same week and window: usage only rises, and one source can lag."""
+        last = (self.ledger.last_reading() if self.ledger else None) or {}
+        now = self.clock()
+        out = copy.copy(usage)
+        for pct, resets, within in (("weekly_pct", "weekly_resets", SAME_WEEK_SECONDS),
+                                    ("five_hour_pct", "five_hour_resets",
+                                     SAME_WINDOW_SECONDS)):
+            seen, seen_resets = last.get(pct), last.get(resets)
+            mine, my_resets = getattr(usage, pct), getattr(usage, resets)
+            if mine is None or seen is None or (seen_resets and seen_resets <= now):
+                continue
+            same = (not my_resets or not seen_resets
+                    or abs(my_resets - seen_resets) <= within)
+            if same and seen > mine:
+                setattr(out, pct, seen)
+                setattr(out, resets, my_resets or seen_resets)
+        return out
 
     def compute_shares(self, weekly_pct, weekly_resets):
         week = self.ledger.week() if self.ledger else {"tasks": 0.0, "overspent": 0.0}
@@ -602,7 +731,8 @@ class Budget:
         now = self.clock()
         resets = self._resets
         if self.use_leftover:
-            retry = share.leftover_wait(self.window_cost, self.reserve, resets, now)
+            need = self.min_week_left or self.window_cost
+            retry = share.leftover_wait(need, self.reserve, resets, now)
             why = (f"this task spent {spent:.1f}% of the week, its budget is "
                    f"{self.task_budget:g}%, and nothing of your share is released "
                    f"for it now")
@@ -613,8 +743,24 @@ class Budget:
         self.ledger.set_retry_at(retry)
         return f"{why}; try again at {fmt_epoch(retry)}"
 
+    def window_budget_refusal(self, five_resets):
+        """Why this task may not go on in this 5-hour window
+        (``--window-budget``), or None. Sets ``retry_at`` in the ledger when
+        it may not."""
+        if self.window_budget is None or not self.ledger or self.no_short_window:
+            return None
+        spent = self.task_window_spent()
+        if spent < self.window_budget:
+            return None
+        now = self.clock()
+        retry = (five_resets + WINDOW_RETRY_GRACE if five_resets and five_resets > now
+                 else now + share.MAX_WAIT)
+        self.ledger.set_retry_at(retry)
+        return (f"this task spent {spent:.0f}% of the 5-hour window, its budget is "
+                f"{self.window_budget:g}%; try again at {fmt_epoch(retry)}")
+
     def share_check(self, usage):
-        """The gate's part for ``--reserve`` and ``--task-budget``: ``(False,
+        """The gate's part for ``--reserve`` and the task's budgets: ``(False,
         reason)`` when it refuses, None when it has no objection."""
         if not self.shares_enabled:
             return None
@@ -627,19 +773,86 @@ class Budget:
         if why:
             self.stop_kind = "task_budget"
             return False, why
-        margin = self.window_cost if self.predictive else 0.0
-        if self.reserve and pct + margin >= shares.ceiling and pct + margin < self.threshold:
+        why = self.window_budget_refusal(usage.five_hour_resets)
+        if why:
+            self.stop_kind = "window_budget"
+            return False, why
+        if not self.reserve:
+            return None
+        need = self.min_week_left + (self.window_cost if self.predictive else 0.0)
+        why = self.week_refusal(pct, shares.ceiling, need)
+        # Without room below the threshold itself, waiting would not help.
+        if why and not self.week_refusal(pct, self.threshold, need):
             self.stop_kind = "wait_reserve"
             self.wait_seconds = share.reserve_wait(pct, self.threshold, self.reserve,
                                                    usage.weekly_resets, self.clock(),
-                                                   margin)
-            window = f" + {margin:.1f}% for a window" if margin else ""
+                                                   need + self.week_margin)
             return False, (
-                f"7-day usage {pct:.1f}%{window} would reach the {shares.kept:.1f}% "
-                f"kept for you (never above {self.threshold:g}%, you spent "
-                f"{shares.mine:.1f}% of your {self.reserve:g}%)"
+                f"{why} {shares.ceiling:.1f}%: {shares.kept:.1f}% is kept for you "
+                f"(never above {self.threshold:g}%, you spent {shares.mine:.1f}% of "
+                f"your {self.reserve:g}%)"
             )
         return None
+
+    # --- during a session ----------------------------------------------------
+
+    @property
+    def watched(self) -> bool:
+        """Is there a limit to enforce while a session runs?"""
+        return (self.window_limited or self.hard_stop or self.spend_cap is not None
+                or self.task_budget is not None or self.window_budget is not None)
+
+    def session_stop(self):
+        """Why the running session should stop now, from the last reading any
+        run recorded: ``(kind, reason)``, or None.
+
+        The kinds in :data:`runner.PAUSE_KINDS` end only the session: the run
+        looks at the gate again, waits there, and goes on with the same
+        session. The others end the run.
+        """
+        last = self.ledger.last_reading() if self.ledger else None
+        if last:
+            now = self.clock()
+            five, five_resets = last.get("five_hour_pct"), last.get("five_hour_resets")
+            reason = self.window_refusal(five, five_resets)
+            if reason:
+                return "window_limit", reason
+            if self.window_limited and five is not None and not (
+                    five_resets and five_resets <= now):
+                reason = self._stale("5-hour", five, self.window_threshold,
+                                     now - last.get("five_hour_at", last["at"]))
+                if reason:
+                    return "usage_stale", reason
+            resets = last.get("weekly_resets")
+            if self.hard_stop and not (resets and resets <= now):
+                pct = last["weekly_pct"]
+                line = self.compute_shares(pct, resets).ceiling
+                reason = self.week_refusal(pct, line)
+                if reason:
+                    return "week_line", (f"{reason} {line:.1f}%, where tasks stop now "
+                                         f"(never above {self.threshold:g}%)")
+                reason = self._stale("7-day", pct, line, now - last["at"])
+                if reason:
+                    return "usage_stale", reason
+        if self.ledger and self.spend_cap is not None and self.ledger.spent >= self.spend_cap:
+            return "run_budget", (f"this run spent {self.ledger.spent:.1f}% of the weekly "
+                                  f"pool, its budget is {self.spend_cap:.1f}%")
+        reason = self.session_refusal()
+        if reason:
+            return "task_budget", reason
+        reason = self.window_budget_refusal((last or {}).get("five_hour_resets"))
+        if reason:
+            return "window_budget", reason
+        return None
+
+    @staticmethod
+    def _stale(name, pct, ceiling, age):
+        """Why a reading of ``age`` seconds is too old this near a ceiling, or
+        None."""
+        if age <= STALE_SECONDS or pct < ceiling - NEAR_CEILING:
+            return None
+        return (f"the last {name} usage, {pct:.0f}%, is {age / 60:.0f} minutes old and "
+                f"within {NEAR_CEILING:g} points of {ceiling:.0f}%")
 
     def session_refusal(self):
         """In a session: the reason to stop it because the task's weekly

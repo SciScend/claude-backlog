@@ -29,10 +29,6 @@
   --focus: #2c5cb0;
   --focus-ring: rgba(44, 92, 176, 0.22);
   --field: #ffffff;
-  /* the week chart: this task, the other tasks, me (checked for colour blindness) */
-  --chart-task: #257de0;
-  --chart-others: #00b894;
-  --chart-me: #f47230;
   --field-line: #c3ccd8;
   --field-hover: #98a3b3;
   --hover: rgba(23, 32, 48, 0.05);
@@ -93,9 +89,6 @@
     --focus: #86a9ee;
     --focus-ring: rgba(134, 169, 238, 0.3);
     --field: #111824;
-    --chart-task: #338ced;
-    --chart-others: #00a888;
-    --chart-me: #e76624;
     --field-line: #34415a;
     --field-hover: #4f5f7a;
     --hover: rgba(230, 235, 242, 0.06);
@@ -169,7 +162,21 @@ svg.icon {
 }
 .top h1 img { display: block; width: 26px; height: 26px; }
 
-.meter { flex: 1 1 320px; min-width: 240px; max-width: 540px; }
+.meter { flex: 1 1 360px; min-width: 240px; max-width: 560px; display: grid; gap: 6px; }
+
+/* Both rows share one grid, so the bars start and end at the same place. */
+.meter-row {
+  display: grid;
+  grid-template-columns: 5.2em 2.8em minmax(60px, 1fr) 8.6em;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--t-sm);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.meter-name { color: var(--ink-2); }
+.meter-pct { color: var(--ink); text-align: right; }
 
 .meter-track {
   position: relative;
@@ -189,40 +196,53 @@ svg.icon {
 
 .meter-fill.over { background: var(--alert); }
 
+/* Only a sign of the common ceiling: nothing to drag or click. */
 .meter-mark {
   position: absolute;
-  top: -5px;
+  top: -4px;
   width: 4px;
-  height: 18px;
+  height: 16px;
   margin-left: -2px;
-  padding: 0;
-  border: 0;
   border-radius: 2px;
   background: var(--work);
   box-shadow: 0 0 0 2px var(--header);
-  cursor: ew-resize;
-  touch-action: none;
 }
-.meter-mark.dragging { width: 6px; margin-left: -3px; }
-
 .meter-mark::after {
   content: "";
   position: absolute;
-  inset: -6px -8px;
+  inset: -4px -8px;
 }
 
 .meter-text {
-  margin-top: 6px;
+  margin: 0;
   font-size: var(--t-sm);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .meter-text strong { color: var(--ink); }
-.meter-next {
-  font: inherit; color: inherit; background: none; border: 0; padding: 0;
-  cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px;
+
+.limits { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.limit {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--field-line);
+  border-radius: var(--r1);
+  background: var(--field);
+  color: var(--ink-2);
+  font-size: var(--t-sm);
+  font-variant-numeric: tabular-nums;
 }
-.meter-next:hover { color: var(--ink); }
+button.limit { cursor: pointer; gap: 0.3em; }
+button.limit:hover { border-color: var(--field-hover); }
+.limit strong { color: var(--ink); }
+form.limit { padding: 0 3px 0 10px; border-color: var(--focus); }
+form.limit label { display: inline-flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; }
+form.limit input { width: 4.6em; min-height: 24px; height: 24px; padding: 0 6px; }
+form.limit .btn { min-height: 24px; height: 24px; }
+.limit-warning { margin: 0; font-size: var(--t-sm); color: var(--alert); }
 
 .controls { display: flex; gap: var(--s2); align-items: center; margin-left: auto; flex-wrap: wrap; }
 
@@ -491,7 +511,6 @@ body.dragging .col-queue.is-empty .empty { display: none; }
 .ticket .note { margin-top: var(--s2); font-size: var(--t-sm); color: var(--alert); }
 .ticket .meta .warn { color: var(--alert); font-weight: 600; }
 .agent-mark { color: var(--accent, var(--ink-2)); font-weight: 600; }
-.codex-text { opacity: 0.85; }
 .ticket .new {
   margin-left: var(--s2);
   color: var(--done);
@@ -637,7 +656,7 @@ body.dragging .col-queue.is-empty .empty { display: none; }
 .panel-tabs button.active, .tabs button.active { color: var(--ink); border-bottom-color: var(--accent); }
 .panel-tabs button:focus-visible, .tabs button:focus-visible { outline-offset: -2px; }
 .panel-body { flex: 1; overflow: auto; padding: var(--s5) var(--s5) 40px; }
-.panel-body section + section { margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line); }
+.panel-body section + section, .panel-body section + form.budgets, .panel-body form.budgets + section { margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line); }
 .panel-body section > p { margin: 0 0 var(--s2); }
 .panel-body section > p:last-child { margin-bottom: 0; }
 .panel-body h3 { margin-bottom: var(--s3); font-size: var(--t-sm); color: var(--muted); }
@@ -1100,44 +1119,21 @@ dialog.sheet form {
   *, ::before, ::after { animation: none !important; transition: none !important; }
 }
 
-/* --- the week: plan and spending (overview ring chart, Settings bar) --- */
+/* --- a task's budgets in its overview ------------------------------------- */
+
+.budgets { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2) var(--s4); }
+.budgets dl {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 2px var(--s4);
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.budgets dt { color: var(--muted); }
+.budgets dd { margin: 0; text-align: right; font-weight: 600; }
+.budgets label { flex: 1 1 150px; max-width: 220px; }
+.budgets .budgets-actions { display: flex; gap: var(--s2); }
+.budgets .hint { flex-basis: 100%; }
 
 .settings-head { padding-bottom: 0; gap: var(--s2); }
 .settings-tabs { margin: 0 -10px; padding: 0; border-bottom: 0; }
-
-.donut { width: 168px; height: 168px; flex: none; }
-.donut circle { fill: none; }
-.donut .seg-task { stroke: var(--chart-task); }
-.donut .seg-others { stroke: var(--chart-others); }
-.donut .seg-me { stroke: var(--chart-me); }
-.donut .seg-free { stroke: var(--sunken); }
-.donut .seg-above { stroke: var(--line-strong); }
-.donut circle:hover { opacity: 0.8; }
-.donut text { text-anchor: middle; fill: var(--ink); }
-.donut .donut-big { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.donut .donut-small { font-size: 9px; fill: var(--muted); }
-
-.week-chart-body { display: flex; flex-wrap: wrap; gap: var(--s4) var(--s5); align-items: center; }
-.week-legends { display: grid; gap: var(--s1); min-width: 220px; flex: 1; }
-.week-legends h4 { margin: var(--s2) 0 0; font-size: var(--t-sm); color: var(--muted); font-weight: 600; }
-.week-legends h4:first-child { margin-top: 0; }
-
-.week-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: var(--t-sm); }
-.week-legend li { display: grid; grid-template-columns: 12px 1fr auto; column-gap: var(--s2); align-items: center; }
-.week-legend .value { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
-.week-legend .note { grid-column: 2 / 4; color: var(--muted); font-size: var(--t-xs); }
-.swatch { width: 12px; height: 12px; border-radius: 3px; }
-.swatch.seg-task, .week-bar .seg-task { background: var(--chart-task); }
-.swatch.seg-others, .week-bar .seg-others { background: var(--chart-others); }
-.swatch.seg-me, .week-bar .seg-me { background: var(--chart-me); }
-.swatch.seg-free, .week-bar .seg-free { background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.swatch.seg-above, .week-bar .seg-above { background: var(--line-strong); }
-
-.week-plan { display: grid; gap: var(--s2); }
-.week-plan .hint { margin: 0; }
-.week-bar { position: relative; display: flex; gap: 2px; height: 22px; }
-.week-bar span { flex-basis: 0; min-width: 2px; border-radius: 4px; }
-.week-bar .week-now {
-  position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px;
-  border-radius: 2px; background: var(--ink); box-shadow: 0 0 0 2px var(--ticket);
-}

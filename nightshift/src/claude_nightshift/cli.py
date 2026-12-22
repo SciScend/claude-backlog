@@ -13,10 +13,12 @@ from claude_nightshift import __version__, agents, control, events
 from claude_nightshift.budget import (
     DEFAULT_MIN_WINDOW_LEFT,
     Budget,
+    margin_arg,
     max_windows_arg,
     spend_arg,
     threshold_arg,
     week_of_arg,
+    window_budget_arg,
     window_threshold_arg,
 )
 from claude_nightshift.ledger import Ledger, read_runs
@@ -62,6 +64,7 @@ EPILOG = """Examples:
   claude-nightshift --week-of now "stop at the weekly reset"
   claude-nightshift -t 95 --reserve 50 --run-id t-1 --task-key t --task-budget 15 "a task"
   claude-nightshift --window-threshold 50 "leave half of each 5-hour window for me"
+  claude-nightshift -t 90 --hard-stop --week-margin 1 --run-id a "never past 89%"
   claude-nightshift -t 100 --week-of now --next-threshold 50 "this week, then half of the next"
   claude-nightshift --resume
   claude-nightshift --resume-session ID --session-file s.txt -f task.md
@@ -72,7 +75,9 @@ EPILOG = """Examples:
   claude-nightshift --agent codex --usage-json
 
 The weekly threshold is checked before each session starts; a running
-session is never interrupted unless you pass --hard-stop.
+session is interrupted at it only when you pass --hard-stop. The limits
+--window-threshold, --task-budget and --window-budget always hold during a
+session too.
 -w/--max-windows caps what a single run may spend; 'auto' spreads the
 remaining weekly budget evenly over the time left before it resets.
 --spend caps this run's own share of the weekly pool, also while other
@@ -98,6 +103,8 @@ Exit codes:
        --next-threshold: reset a second time)
   7    the task's weekly budget (--task-budget) is spent; the ledger
        (--runs-json) says when to try again
+  8    the task's 5-hour budget (--window-budget) is spent; the ledger says
+       when to try again (the window's reset)
   130  interrupted
 """
 
@@ -182,20 +189,41 @@ def build_parser() -> argparse.ArgumentParser:
                         help="The task may spend PCT%% of the week, over all its runs "
                              "since the weekly reset; then the run exits 7, also "
                              "during a session. Needs --run-id")
+    parser.add_argument("--window-budget", type=window_budget_arg, default=None,
+                        metavar="PCT",
+                        help="The task may raise the usage of each 5-hour window by "
+                             "PCT%% of the window, over all its runs since the "
+                             "window's reset; then the run exits 8, also during a "
+                             "session. Needs --run-id (default: no such budget)")
     parser.add_argument("--use-leftover", action="store_true",
                         help="With --task-budget: go on past the budget with the part "
                              "of the --reserve that was released and not used yet")
     parser.add_argument("--limits-file", type=str, default=None, metavar="FILE",
                         help="JSON file with any of threshold, reserve, task_budget, "
-                             "use_leftover, window_threshold; read again before every session and "
-                             "during one, so the limits of a running task can change")
+                             "use_leftover, window_threshold, window_budget, "
+                             "window_margin, week_margin; read again before every "
+                             "session, during one and while waiting, so the limits "
+                             "of a running task can change")
     parser.add_argument("--window-threshold", type=window_threshold_arg,
                         default=100.0, metavar="PCT",
                         help="5-hour usage %% at which this run stops working in "
                              "the window, also during a session, waits for the "
                              "window's reset and goes on; the rest of the window is "
                              "left for you. It counts all usage, yours too "
-                             "(default: 100, no limit)")
+                             "(default: 100, no limit). With a limit no session "
+                             "starts while the 5-hour usage cannot be read")
+    parser.add_argument("--window-margin", type=margin_arg, default=0.0,
+                        metavar="POINTS",
+                        help="Stop this many points before --window-threshold: usage "
+                             "is read with a delay (default: 0)")
+    parser.add_argument("--week-margin", type=margin_arg, default=0.0,
+                        metavar="POINTS",
+                        help="Stop this many points before --threshold, and before "
+                             "what --reserve keeps below it (default: 0)")
+    parser.add_argument("--min-week-left", type=margin_arg, default=0.0,
+                        metavar="POINTS",
+                        help="Do not start a session unless this many points of the "
+                             "week are free below where it would stop (default: 0)")
     parser.add_argument("--horizon", type=parse_duration, default=12 * 3600,
                         metavar="DURATION",
                         help="How long you are leaving nightshift unattended, e.g. 20h, "
@@ -208,9 +236,10 @@ def build_parser() -> argparse.ArgumentParser:
                              "(default: 5, 0 disables)")
     parser.add_argument("--no-overshoot", action="store_true",
                         help="Do not start a window that is predicted to cross the "
-                             "threshold. Implied by --max-windows")
+                             "threshold, from what a window cost before")
     parser.add_argument("-i", "--interval", type=int, default=300,
-                        help="Seconds between usage checks, --hard-stop only "
+                        help="Seconds between usage checks, --hard-stop without "
+                             "--run-id only "
                              "(default: 300)")
     parser.add_argument("-r", "--max-retries", type=int, default=10,
                         help="Max resume attempts across limits and turn caps "
@@ -263,9 +292,11 @@ def build_parser() -> argparse.ArgumentParser:
                              "<session-id>) to compressed context via the status file "
                              "(default: 3)")
     parser.add_argument("--hard-stop", action="store_true",
-                        help="Also poll usage every --interval seconds and terminate a "
-                             "RUNNING session once --threshold is reached. Loses "
-                             "in-progress work; off by default")
+                        help="Terminate a RUNNING session once --threshold (less what "
+                             "--reserve keeps) is reached; off by default. With "
+                             "--run-id the usage is checked like --spend, and the "
+                             "session goes on later when there is room again; "
+                             "without it, every --interval seconds, and the run ends")
     parser.add_argument("--allow-unknown-usage", action="store_true",
                         help="Start a session even when weekly usage cannot be read. "
                              "By default an unreadable usage figure stops the run")
@@ -324,7 +355,11 @@ def usage_as_json(usage, runs=None, shares=None, window_cost=None):
 
 
 def print_usage_json(args) -> int:
-    usage = fetch_usage(attempts=1)
+    ledger = Ledger("usage-json")
+    # Runs that are going have just asked: no second request.
+    usage = ledger.recent_reading(args.usage_max_age, with_window=True)
+    if usage is None:
+        usage = fetch_usage(attempts=1)
     if usage is None or usage.weekly_pct is None:
         error = "usage could not be read"
         if agents.current_name() == "codex":
@@ -332,7 +367,7 @@ def print_usage_json(args) -> int:
                      "Codex logged in?)")
         print(json.dumps({"error": error, "agent": agents.current_name()}))
         return int(Outcome.USAGE_UNKNOWN)
-    budget = Budget(args.threshold, reserve=args.reserve, ledger=Ledger("usage-json"))
+    budget = Budget(args.threshold, reserve=args.reserve, ledger=ledger)
     shares = budget.compute_shares(usage.weekly_pct, usage.weekly_resets)
     print(usage_as_json(usage, read_runs(agent=agents.current_name()), shares,
                         budget.window_cost))
@@ -406,7 +441,11 @@ def log_banner(args, budget, claude_cmd) -> None:
                     f"task {key}{extra}")
     if budget.window_limited:
         logger.info(f"  Window limit  : work in a 5-hour window only below "
-                    f"{budget.window_threshold:g}% of it")
+                    f"{budget.window_threshold - budget.window_margin:g}% of it "
+                    f"(limit {budget.window_threshold:g}%)")
+    if budget.window_budget is not None:
+        logger.info(f"  Window budget : {budget.window_budget:g}% of each 5-hour window "
+                    f"for this task")
     if args.limits_file:
         logger.info(f"  Limits file   : {args.limits_file}")
     if args.max_windows == "auto":
@@ -440,7 +479,8 @@ def log_banner(args, budget, claude_cmd) -> None:
     if args.max_turns:
         logger.info(f"  Max turns     : {args.max_turns} (resumable)")
     if args.hard_stop:
-        logger.info(f"  Hard stop     : on, polling every {args.interval}s")
+        every = args.spend_interval if args.run_id else args.interval
+        logger.info(f"  Hard stop     : on, polling every {every}s")
 
 
 def install_sigint_handler() -> None:
@@ -474,6 +514,8 @@ def main(argv=None) -> int:
 
     if args.spend is not None and not args.run_id:
         parser.error("--spend needs --run-id")
+    if args.window_budget is not None and not args.run_id:
+        parser.error("--window-budget needs --run-id")
     if (args.task_budget is not None or args.use_leftover) and not args.run_id:
         parser.error("--task-budget and --use-leftover need --run-id")
     if args.use_leftover and args.task_budget is None and not args.limits_file:
@@ -538,12 +580,17 @@ def main(argv=None) -> int:
         use_leftover=args.use_leftover,
         limits_file=args.limits_file,
         window_threshold=args.window_threshold,
+        window_budget=args.window_budget,
+        window_margin=args.window_margin,
+        week_margin=args.week_margin,
+        min_week_left=args.min_week_left,
+        hard_stop=args.hard_stop,
     )
     budget.reload_limits()
 
     log_banner(args, budget, resume_cmd or claude_cmd)
 
-    if args.hard_stop:
+    if args.hard_stop and not ledger:
         threading.Thread(
             target=watchdog_thread,
             args=(args.threshold, args.interval),
@@ -552,8 +599,8 @@ def main(argv=None) -> int:
 
     if ledger:
         ledger.start(budget.spend_cap)
-    if (ledger and (args.spend is not None or budget.task_budget is not None
-                    or args.limits_file)) or budget.window_limited:
+    if (ledger and (args.spend is not None or args.limits_file)) or (
+            budget.watched if ledger else budget.window_limited):
         threading.Thread(
             target=spend_watch_thread,
             args=(budget, args.spend_interval),

@@ -306,7 +306,7 @@ def test_stub_still_counts_against_the_weekly_ceiling(script):
         ],
         sessions=[limit_session(337), success_session()],
     )
-    budget = Budget(70.0, max_windows="auto", horizon=10 * 3600)
+    budget = Budget(70.0, max_windows="auto", horizon=10 * 3600, predictive=True)
 
     outcome = run(
         ["claude", "-p", "do the thing"], budget, max_retries=10, min_window_left=0
@@ -381,10 +381,14 @@ def test_weekly_threshold_at_the_gate_is_a_weekly_limit(script):
 
 
 def test_overshooting_the_threshold_is_a_weekly_limit(script):
-    """-w N implies --no-overshoot against the threshold itself."""
+    """--no-overshoot against the threshold itself; -w N does not imply it."""
     script(usages=[usage(weekly=65.0, five=0.0)], sessions=[])
-    outcome = run(["claude", "-p", "x"], Budget(70.0, max_windows=2), max_retries=10)
+    outcome = run(["claude", "-p", "x"], Budget(70.0, max_windows=2, predictive=True),
+                  max_retries=10)
     assert outcome == Outcome.WEEKLY_LIMIT
+    script(usages=[usage(weekly=65.0, five=0.0)], sessions=[success_session()])
+    outcome = run(["claude", "-p", "x"], Budget(70.0, max_windows=2), max_retries=10)
+    assert outcome == Outcome.COMPLETED
 
 
 def test_max_windows_spent_is_a_run_budget_stop(script):

@@ -105,7 +105,7 @@ def test_a_claude_task_keeps_the_claude_pool(conn, plain_dir, plan, calls, make_
     run_queue(make_runner())
     (call,) = calls()
     assert agent_of_call(call) == "claude"
-    assert option(call, "-t") == "95" and option(call, "--reserve") == "50"
+    assert option(call, "-t") == "90" and option(call, "--reserve") == "50"
 
 
 def test_never_above_in_one_pool_lets_the_other_go_on(conn, plain_dir, plan, calls,
@@ -120,7 +120,7 @@ def test_never_above_in_one_pool_lets_the_other_go_on(conn, plain_dir, plan, cal
     assert tasks.get(conn, first["id"])["status"] == "queued"
     assert tasks.get(conn, second["id"])["status"] == "queued"
     assert tasks.get(conn, third["id"])["status"] == "done"
-    assert r.last_stop["reason"] == "weekly limit reached"
+    assert r.last_stop["reason"] == "weekly ceiling reached"
 
 
 def test_unreadable_usage_waits_only_for_that_pool(conn, plain_dir, plan, calls,

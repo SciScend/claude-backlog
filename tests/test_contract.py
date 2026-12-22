@@ -52,7 +52,7 @@ def _attempt_args(conn, plain_dir, calls, **task_fields):
 @pytest.mark.parametrize("fields", [
     {},
     {"model": "opus", "effort": "high", "max_windows": "3", "budget": 20,
-     "use_leftover": True, "window_limit": 60},
+     "use_leftover": True, "window_budget": 60},
     {"agent": "codex", "model": "gpt-5.5", "effort": "max", "budget": 10},
     {"agent": "either"},
 ])

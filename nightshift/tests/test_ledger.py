@@ -137,7 +137,7 @@ def test_finished_runs_take_no_share_and_are_listed_as_finished():
     assert a.spent == pytest.approx(2)
     runs = read_runs()
     assert runs["b"] == {"spent": 0, "week_spent": 0, "cap": 4, "key": "b", "budget": None,
-                         "use_leftover": False, "retry_at": None, "active": False,
+                         "window_spent": 0, "window_budget": None, "use_leftover": False, "retry_at": None, "active": False,
                          "finished": True, "agent": "claude"}
     assert runs["a"]["active"] and not runs["a"]["finished"]
 

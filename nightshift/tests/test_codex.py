@@ -255,7 +255,7 @@ def test_each_agent_has_its_own_ledger(tmp_path):
 
 def test_capabilities_list_the_agents():
     caps = cli.capabilities()
-    assert caps["protocol"] == events.PROTOCOL == 2
+    assert caps["protocol"] == events.PROTOCOL == 3
     assert set(caps["agents"]) == {"claude", "codex"}
     assert set(caps["agents"]["codex"]) == {"cli", "usage"}
 

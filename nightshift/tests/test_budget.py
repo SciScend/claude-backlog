@@ -70,8 +70,10 @@ def test_window_count_is_enforced():
 
 
 def test_predictive_check_refuses_a_window_that_would_overshoot():
-    budget = Budget(threshold=70, max_windows=5)
-    allowed, reason = budget.check(Usage(weekly_pct=70 - DEFAULT_WINDOW_COST + 1))
+    near = Usage(weekly_pct=70 - DEFAULT_WINDOW_COST + 1)
+    assert Budget(threshold=70, max_windows=5).check(near)[0], "only when asked for"
+    budget = Budget(threshold=70, max_windows=5, predictive=True)
+    allowed, reason = budget.check(near)
     assert not allowed
     assert "another window would reach" in reason
 

@@ -66,11 +66,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-b", "--budget", default=None, metavar="PCT",
                    help="how much of the week the task may spend, over all its "
                         "attempts (default: the setting, 15)")
-    p.add_argument("--use-leftover", action="store_true",
-                   help="the task may go past its budget with what you leave unused")
-    p.add_argument("--window-limit", default=None, metavar="PCT",
-                   help="work in a 5-hour window only while its usage is below PCT, "
-                        "leaving the rest for you (default: the setting, 100)")
+    p.add_argument("--use-leftover", action=argparse.BooleanOptionalAction, default=None,
+                   help="whether the task may go past its weekly budget with what you "
+                        "leave unused (default: yes)")
+    p.add_argument("--window-budget", default=None, metavar="PCT",
+                   help="how much of each 5-hour window the task may spend before it "
+                        "makes room for the next one; 0 for no such budget (default: "
+                        "the setting, none)")
     p.add_argument("--resume-session", choices=["yes", "no"], default=None,
                    help="whether a later attempt continues the previous attempt's "
                         "Claude session (default: the setting, yes)")
@@ -151,9 +153,9 @@ def cmd_add(args, conn) -> int:
     else:
         kwargs = {"prompt": source, "project_dir": default_project or str(Path.cwd())}
     for key in ("title", "priority", "model", "effort", "max_windows", "budget",
-                "use_leftover", "window_limit", "resume_session", "agent"):
+                "use_leftover", "window_budget", "resume_session", "agent"):
         value = getattr(args, key)
-        if value:
+        if value not in (None, ""):
             kwargs[key] = value
     if args.hold:
         kwargs["status"] = "hold"
