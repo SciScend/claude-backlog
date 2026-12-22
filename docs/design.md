@@ -60,7 +60,7 @@ service (`claude-backlog serve`) that does three things:
          | one task at a time
          v
   git worktree add -b backlog/<id> ~/.local/share/claude-backlog/worktrees/<id>
-  systemd-inhibit claude-nightshift -f prompt -t 95 ...   (cwd: the worktree)
+  systemd-inhibit claude-nightshift -f prompt -t 90 ...   (cwd: the worktree)
          |
          v
    claude -p ...
@@ -143,18 +143,21 @@ SciScend/claude-nightshift repository is archived and points here.
 files, never in its log text:
 
 - Options: what the runner passes (section 6, step 4).
-- Exit codes: section 6, step 5.
+- Exit codes: section 6, step 5. `8` (protocol 3) is the task's 5-hour
+  budget, `7` its weekly one.
 - Files nightshift reads or writes for backlog: the limits file
   (`--limits-file`, read again during the run), the status file
   (`--status-file`), the session file (`--session-file`) and the events
   file (`--events-file`, below).
-- JSON on stdout: `--usage-json` (the usage bar), `--runs-json` (what each
-  run spent, from the ledger) and `--capabilities`.
+- JSON on stdout: `--usage-json` (the usage bars), `--runs-json` (what each
+  run spent of the week and, `window_spent`, of the current 5-hour window,
+  from the ledger) and `--capabilities`.
 - The events file: one JSON object per line, appended as things happen,
   each with `time` (epoch seconds) and `event`:
   - `wait`: nightshift sleeps; `reason` is `5-hour`, `window-limit`,
     `weekly`, `reserve` or `usage-endpoint`, `until` the epoch it wakes
-    at, `message` the line it also logs.
+    at, `message` the line it also logs. `window-limit` is the common
+    5-hour ceiling, `reserve` the tasks' weekly line (section 4).
   - `wait-end`: the sleep is over (time up, or a changed limits file).
   - `session`: a Claude session starts.
   - `resume-failed`: the session given with `--resume-session` could not
@@ -188,7 +191,7 @@ Changes backlog needed from nightshift so far, all made in nightshift:
 4. A session that hits the usage limit counts as a limit even when it
    then ends with a "success" result (background agents reporting back
    after the limit), so a task is not taken for finished at a limit.
-5. Budgets (section 4, "Budgets"): a weekly budget per task key over all
+5. Budgets (section 4, "Ceilings and budgets"): a weekly budget per task key over all
    its runs (`--task-key`, `--task-budget`, `--use-leftover`), my
    reserve released gradually (`--reserve`), limits read again from a
    file while the run goes on (`--limits-file`), exit `7` with a time to
@@ -200,13 +203,23 @@ Changes backlog needed from nightshift so far, all made in nightshift:
 7. `--events-file PATH` and `--capabilities` (above), so the board reads
    events instead of log lines and checks the protocol instead of
    searching `--help` for option names.
+8. Common ceilings that hold during a session (protocol 3; section 4,
+   "Ceilings and budgets"): `--hard-stop` for a run in the ledger checks
+   the tasks' weekly line in the watcher that already checks the budgets;
+   `--window-margin` and `--week-margin` stop a little early;
+   `--min-week-left` is the room a start needs; `--window-budget` is the
+   task's 5-hour budget (exit `8`). `-w` no longer implies
+   `--no-overshoot`, which refused a start within one window's cost (8
+   points) of the ceiling.
 
 ## 3. The board
 
 ```
 +------------------------------------------------------------------------------+
-| Claude Backlog [######--|---]  5h 12% (2h05m) | 7d 38% (3d19h) | kept 21%     |
-| Idle. Starts when away: ON (15 min)     [New task] [Run now v] [Settings]     |
+| Claude Backlog  5 hours   12% [##-------|--]  resets in 2h 5m   [New task]    |
+|                 This week 38% [####------|-]  resets in 3d 19h  [Run now v]   |
+| [Never above 90%] [Keep for me 50%, 21% left]                   [Settings]    |
+| Idle. Starts when away: ON (15 min)                                           |
 +------------------+----------------------+-------------------+-----------------+
 | ON HOLD          | QUEUE                | RUNNING           | DONE            |
 |                  | -- High ------------ |                   |  * new          |
@@ -240,8 +253,8 @@ drop zones ("Drag a task here") show only while a card is being dragged.
   setting): the time it has worked so far, which 5-hour window, how much of the week the
   task has spent against its weekly budget, and the last lines of its
   log, updated live. While nightshift waits out a limit (a 5-hour reset,
-  the task's 5-hour window limit, the part of the week kept for me, a
-  busy usage endpoint), the
+  the common 5-hour ceiling, the tasks' weekly line, a busy usage
+  endpoint), the
   card and the detail panel say "Waiting until <time>" and what for, read
   from the last event nightshift wrote to the attempt's events file
   (section 2, "The contract"): the card turns
@@ -255,6 +268,10 @@ drop zones ("Drag a task here") show only while a card is being dragged.
   backlog records what an attempt waited when it ends (attempts from
   before that was recorded keep their whole time).
   Each running card has **Pause** (section 4, "Pausing one task").
+  A queued card that waits for a limit says which one it is and when it
+  tries again: "5-hour budget spent; tries again 14:40", "Weekly budget
+  spent; tries again Mon 09:00", or "Weekly ceiling reached; goes on with
+  Run now, or when you are away".
 - **Done**: finished tasks, newest first. Tasks finished since I last
   looked carry a "new" mark. The card shows the number of commits on the
   task's branch and how many decisions Claude left for me (from
@@ -293,23 +310,17 @@ Clicking a card opens a side panel:
   field each; after a failed draft, the error with "Retry the draft" and
   "Write it myself";
 - the prompt and all settings, editable while the task is not running
-  (its weekly budget and "use what I leave unused" also while it runs);
-- the week, as a ring chart in the overview (section 4, "Budgets"): the
-  outer ring is the plan, the inner ring what was spent so far this week,
-  each with a legend that gives the figures. The plan splits the week
-  into this task's budget, the other tasks' budgets, what is kept for me
-  (the "keep for me" setting), what is free below "never above", and the
-  part above it. The other tasks are the active ones (queued, running,
-  paused) with their whole budget, and the ones that are no longer
-  active with what they spent this week. The task itself counts with its
-  budget until it is done, also on hold, so the chart shows what it
-  would take if it ran. A task that went past its
-  budget with what I left unused counts with what it spent. When the
-  budgets and my share add up to more than "never above", the free part
-  is empty and the overview says by how much they are over. The inner
-  ring splits the week's usage into this task, the other tasks and me
-  (from nightshift's ledger) and what is left; it is left out when
-  nightshift does not report the split;
+  (its budgets and "use what I leave unused" also while it runs);
+- in the overview, two lines: what the task has used of the current
+  5-hour window and of the week, each against its budget, or only what it
+  used when it has none, and **Change**, which opens the budgets for
+  editing in place (also while the task runs):
+
+  ```
+  5 hours     12% of 40%
+  This week    4% of 15%      [Change]
+  ```
+
 - `SUMMARY.md` rendered, when there is one;
 - the branch: name, base commit, list of commits, changed files with a
   diff view, and the merge check (which branches it conflicts with, and in
@@ -340,9 +351,9 @@ what the task is, then the task's settings:
 | Start from | the project's current branch | a branch (the task's branch starts from its latest commit), or "after" another task of the same repository (section 6, "Tasks on the same project") |
 | Model, effort | from Settings | folded away; the model is chosen from a list: Opus, Sonnet, Haiku, Fable (the aliases `claude --model` takes, each the latest version; Fable notes that some plans need usage credits for it), or Other for a full model name |
 | Windows per attempt | from Settings (2) | folded away; how many 5-hour windows one attempt may use before the task gives other tasks a turn and its attempt is counted (nightshift `-w`); a turn length, not a spending limit |
-| Weekly budget | from Settings (15) | how much of the week the task may spend, over all its attempts (section 4, "Budgets"); shown also in windows |
-| Use what I leave unused | off | the task may go past its budget with the part of my own share I did not use |
-| 5-hour window limit | from Settings (100) | the task works in a 5-hour window only while the window's usage is below this, so the rest is left for me (section 4, "Budgets") |
+| 5-hour budget | from Settings (none) | how much the task may raise the 5-hour window's usage before it makes room for the next task until the reset (section 4, "Ceilings and budgets") |
+| Weekly budget | from Settings (15) | how much of the week the task may spend, over all its attempts |
+| Use what I leave unused | on | the task may go past its own weekly budget with the part of my share I did not use; never past a common ceiling or what is kept for me |
 | Attempts | 3 | folded away; how many times a deferred task is retried before it needs attention |
 
 Then either **Add** or **Write it myself**. Add creates the task at once,
@@ -504,15 +515,22 @@ the `/backlog` skill follows it (`claude-backlog template` prints it).
 
 - **New task** opens the new task form (on the phone, the button at the
   bottom of the screen).
-- **Weekly usage bar** with a marker at "never above". Dragging the
-  marker (or clicking it to type a value) changes it (the same setting as
-  in Settings). Under it, usage in the form of the Claude Code
-  statusline: `5h 12% (2h05m) | 7d 38% (3d19h) | kept for me 21% |
-  released 6% | max ~28% by the reset`, each window with the time left
-  until it resets; a figure that nightshift does not report is left out.
-  "Max by the reset" is what the account could still spend at its usual
-  pace per 5-hour window, so a limit above it will not be reached. A
-  click on "kept for me" sets the reserve.
+- **Two usage bars** with names, "5 hours" and "This week": the
+  percentage, the bar with a mark at the common ceiling, and when the
+  window resets. The mark is only a sign: it is not dragged or clicked.
+  Hovering the mark says where the tasks begin to stop (a little before
+  it); hovering the week says how it is split and, when time limits it
+  more than the ceiling does, what can still be used: "You ~52%, tasks
+  ~28%. At most ~6% more can be used before the reset."
+- **Never above 90%** and **Keep for me 50%, 20% left** ("used up" when
+  nothing is left): two settings that look the same; a click opens an
+  input in place (Enter saves, Esc leaves it). The 5-hour ceiling is
+  changed in Settings. While they are changed, here or in Settings, a
+  warning appears under the fields when "never above" minus "keep for me"
+  is under 10 points: "Tasks get almost no room at the start of the week.
+  They get more as your share shrinks." It does not block saving.
+- **Codex** has a line of its own with the same figures, shown only when
+  its usage can be read (Codex is signed in) or a task uses it.
 - **Status line**: idle / running (started by me or because I was away) /
   stopped and why.
 - **Starts when away: ON / OFF**, one click to switch. OFF is for days
@@ -530,15 +548,14 @@ The Settings dialog has tabs, so each part fits on one screen: **Usage**
 (the week and the 5-hour window), **Queue** (parallel tasks and the
 defaults of a new task), **When away**, **Prompts** (writing prompts
 with Claude, project roots, the prompt template) and **Phone**. Save
-saves all tabs; a field that is not valid opens its tab. The Usage tab
-starts with a bar of the week: what is kept for me, the tasks' budgets
-(as in the overview of a task, above), what is free, and the part above
-"never above", with a mark at the week's usage now. It follows the
-fields as they are typed, before they are saved.
+saves all tabs; a field that is not valid opens its tab.
 
-- Keep for me, weekly % (default 50), never above, weekly % (default 95),
-  the budget of a new task, weekly % (default 15), and the 5-hour window
-  limit of a new task, % (default 100, no limit): section 4, "Budgets".
+- The common ceilings: never above, 5-hour window % (setting
+  `window_limit`, default 80) and week % (`threshold`, default 90); how
+  many points before each the tasks stop (`window_margin` 3,
+  `week_margin` 1); keep for me, weekly % (`reserve`, default 50); and
+  the budgets of a new task, 5-hour % (`window_budget`, default none) and
+  weekly % (`budget`, default 15): section 4, "Ceilings and budgets".
 - Start when away: on/off (default on), and after how many minutes of
   screensaver (default 15).
 - When I come back to a run that started by itself: stop now (default) or
@@ -621,8 +638,8 @@ The queue starts in two ways:
 It runs the tasks one after another, or several at a time (below), and
 stops when:
 
-- nightshift reports that the week's usage reached "never above"
-  (exit 3);
+- nightshift reports that the week's usage reached the weekly ceiling,
+  "never above" (exit 3);
 - the queue is empty, or the tasks left in it all wait for other tasks
   (a task that rests until its budget allows it again is waited for);
 - the "until HH:MM" time has passed (the running task is not cut short;
@@ -709,11 +726,13 @@ awake. The lock covers the whole run, including nightshift's waits for the
 5-hour reset, and is released when the queue stops, so the machine can
 sleep afterwards.
 
-### Budgets: how much of the week the tasks may spend
+### Ceilings and budgets
 
-The weekly limit is one pool for the whole account: claude.ai, Claude
-Code, my own sessions and the queue all draw on it, and it resets at a
-fixed time each week. Facts this design rests on (checked 2026-12-01):
+The limits are one pool for the whole account: claude.ai, Claude Code, my
+own sessions and the queue all draw on the same 5-hour window and the
+same week. **Every percentage here is the whole account's, as Anthropic
+reports it: my own use and all the tasks together.** Facts this design
+rests on (checked 2026-12-01):
 
 - One full 5-hour window costs about 7-8% of the weekly pool, whatever
   the model and effort: heavier work only reaches the 5-hour limit
@@ -722,103 +741,117 @@ fixed time each week. Facts this design rests on (checked 2026-12-01):
   36% a day, however many tasks run at once.
 - What is not spent by the reset is lost.
 
-Three numbers decide what the queue may spend:
+The same two rules hold for the 5-hour window and for the week:
 
-1. **The task's weekly budget** (per task, default 15%, setting
-   `budget`): how much of the week this task may spend, counted over all
-   its attempts since the last weekly reset. At the reset it starts
-   again, so an unfinished task goes on in the new week with a new
-   budget. The board shows it also in windows ("15% ~ 2 windows").
-2. **Keep for me** (setting `reserve`, default 50%): my own share of the
-   week. Only the part I may still need is kept: with T the time left
-   until the reset,
+| | 5 hours | Week | Whom it stops |
+|---|---|---|---|
+| **Common ceiling**: up to where | `window_limit`, default 80% | `threshold` ("never above"), default 90% | every task |
+| **Budget of a task**: how much | `window_budget`, default none | `budget`, default 15% | only that task |
+| Counts from 0 again | at the window's reset | at the weekly reset | |
 
-   ```
-   kept = min(reserve x T / 7 days, reserve - what I spent this week)
-   ```
+Whichever is reached first stops the task. With a weekly ceiling of 90%
+and a budget of 15%, a task that starts at 60% stops at 75% (its budget)
+and one that starts at 80% stops near 90% (the ceiling).
 
-   so it shrinks as the week goes by, about 7% a day with the default.
-   What I spent is the week's usage minus what the tasks spent. The part
-   of my share I did not use and no longer need is **released**:
+**All of them stop a running task too.** nightshift looks at the usage
+while a session runs, ends the session, and later goes on with the same
+one; the files stay, at most the last step is done again. The attempt is
+not counted for it. (A window stopped at the 5-hour ceiling is still one
+of the attempt's windows, `-w`: that is the length of a turn, not a
+limit.)
 
-   ```
-   released = reserve - what I spent - kept
-   ```
+**What the ceilings guarantee** is that tasks do not work while the usage
+is above them. They cannot guarantee that the usage stays below: I spend
+from the same pool, and backlog cannot stop my work.
 
-   It is released gradually, from the start of the week, because at
-   1.5% an hour what is released only at the end could not be spent any
-   more.
-3. **Never above** (setting `threshold`, default 95%): a hard ceiling on
-   the week's usage, whatever the sums say.
-
-A task starts a session only when
+**Keep for me** (`reserve`, default 50%) is my own share of the week.
+Only the part I may still need is kept: with T the time left until the
+reset,
 
 ```
-week's usage + kept < never above
+kept     = min(reserve x T / 7 days, reserve - what I spent this week)
+released = reserve - what I spent - kept
+line     = never above - kept
 ```
 
-and either it has spent less than its budget this week, or it may **use
-what I leave unused** (per task, off by default, `use_leftover`) and the
-released share is not used up yet by the tasks that went past their own
-budgets. Which task gets released usage first is simply which starts
-first: the queue order.
+What I spent is the week's usage minus what the tasks spent. The kept
+part shrinks as the week goes by (about 7% a day with the default) and
+as I use it, so near the end of the week what is left goes to the tasks
+by itself. The **line** is where the tasks stop, running ones too: with
+90% and 50%, and hardly any use of mine, 40% at the start of the week,
+65% in the middle, 83% on the last day, 90% at the reset.
 
-When the tasks may not start because of what is kept for me, nightshift
-waits (holding the task's slot) and looks again at least every hour: the
-kept part shrinks with time, and any other task would wait for the same
-reason. When a task's own budget is spent, and it may not or cannot use
-released usage, nightshift exits 7 and says in its ledger when to try
-again (the weekly reset, or when about a window's worth is released).
-Backlog puts the task back in the queue without counting an attempt,
-lets it rest until then (the card says "Budget spent, again at
-<time>"), and goes on with the next task. When every task left rests,
-the run waits for the first one, as long as nothing else stops it.
+**A little early.** Usage is read every two minutes and comes in whole
+percent, so tasks stop `window_margin` points (default 3) before the
+5-hour ceiling and `week_margin` (default 1) before the weekly line.
+A 5-hour ceiling of 100 means none: Claude Code's own limit is then the
+only one, and no margin applies.
 
-Example: a task with a budget of 30% and "use what I leave unused" on;
-keep for me 50%. The task spends its 30% by Thursday and rests. I am ill
-and hardly use Claude, so from the weekend on my unused share is
-released, about 7% a day, and the task goes on with it until the reset.
-In a week when I use my share, nothing is released and the task stops
-at 30%.
+**Starting needs 2 points of room** below where the tasks stop, in the
+window and in the week. Without that, a task stopped at the weekly line,
+which moves about 0.3 points an hour, would start again within minutes,
+work for a few and stop, reading its whole conversation again each time.
+This replaced a hidden reserve of one window's cost (8 points) that
+stopped new sessions at about 82% with "never above 90%".
 
-**The 5-hour window limit** (per task, setting `window_limit`, default
-100, that is no limit) is about the 5-hour window instead of the week: a
-task with a limit of 50% works in a window only while the window's usage
-is below 50%. It is a ceiling on the window's whole usage, mine
-included, not the task's own share: if I spent 30% of the window, the
-task gets 20%, and half of the window is always left for me. It needs no
-estimate (the 5-hour usage is read as it is), and parallel tasks keep to
-it together, as they all read the same figure. nightshift checks it
-before a session (it waits for the window's reset instead of starting)
-and during one (it stops Claude, waits for the reset and resumes the
-same session; this is not an exit, so backlog only shows the wait). A
-window stopped at the limit counts as one of the attempt's windows. The
-limit applies all the time, also while I am away, so a window is not
-spent when I come back. With a limit of 50% a window costs about half of
-the usual 7-8% of the week, so a weekly budget lasts about twice as many
-windows.
+**When there is no figure.** For a 5-hour ceiling or budget to hold:
 
-The budget, the "use what I leave unused" switch and the 5-hour window
-limit of a running task, and the settings, can be changed while it runs: backlog writes them to
+- without a 5-hour percentage no session starts; nightshift asks again
+  like for an unreadable weekly figure (exit `5` after an hour);
+- above the ceiling nothing starts, however many waits there were and
+  also when the reset time is not known (it looks again in 10 minutes);
+- during a session, when the last reading is within 10 points of a
+  ceiling (or of the weekly line) and older than 10 minutes, the session
+  stops until there is a figure again;
+- readings come from Claude's own stream and from Anthropic, and one can
+  lag the other, so within one window the highest one counts.
+
+A pool without a 5-hour window (some Codex plans) has no 5-hour rules.
+
+**What happens at each limit**
+
+| Reached | The task | Goes on |
+|---|---|---|
+| 5-hour ceiling | waits in its slot (`window-limit`): every task would | at the window's reset |
+| Weekly line, some of it kept for me | waits in its slot (`reserve`), looks again at least hourly | when 2 points are free |
+| Weekly ceiling (less than 2 points would be free with nothing kept) | exit `3`, back to the queue; the queue stops | with Run now, or when I am away |
+| The task's weekly budget | exit `7`, rests; the next task starts | at the weekly reset, or when enough of my share is released for it |
+| The task's 5-hour budget | exit `8`, rests; the next task starts | at the window's reset |
+
+**The budgets** count how much the limit rose while the task worked: the
+weekly one over all its attempts since the weekly reset, the 5-hour one
+since the window's reset. nightshift's ledger splits a rise between the
+tasks in a session by the tokens each used. What I spend while a task is
+in a session counts towards that task too; nothing converts tokens to
+percent. That is also why the 5-hour budget is off by default: 1% of the
+week is some 12% of a window, so my own work could use up a task's
+5-hour budget in minutes.
+
+**Use what I leave unused** (per task, `use_leftover`, on for new tasks):
+a task whose own *weekly* budget is spent goes on with the released part
+of my share, as long as the tasks that went past their budgets have not
+used it up. It never goes past the 5-hour ceiling, the weekly line, or
+its 5-hour budget. Which task gets it first is the queue order.
+
+Example: a task with a budget of 30%; keep for me 50%. It spends its 30%
+by Thursday and rests. I am ill and hardly use Claude, so from the
+weekend on my unused share is released, about 7% a day, and the task
+goes on with it until the reset. In a week when I use my share, nothing
+is released and the task stops at 30%.
+
+**Changing them while a task runs.** Backlog writes the limits to
 `tasks/<id>/limits.json`, which nightshift reads again before every
-session, while a session runs and while it waits for the window limit
-(`--limits-file`): a higher window limit ends that wait at once. The marker on the
-usage bar sets "never above" the same way.
+session, every 15 seconds during one and every 30 seconds while it waits
+for a ceiling (`--limits-file`): a lower ceiling stops a running session,
+a higher one ends the wait. A changed budget wakes a resting task. Only a
+queue that has stopped at the weekly ceiling does not start by itself
+when the ceiling is raised: the board then says to press Run now.
 
 All of it is nightshift's to measure and enforce (section 2): backlog
-passes `-t <never above> --reserve <keep for me> --task-key <id>
---task-budget <budget> [--use-leftover] --window-threshold <5-hour
-window limit> --limits-file ...` and acts on
-the exit code. nightshift's ledger splits the rise in weekly usage
-between the runs by the tokens each used, per week; the rest is mine.
-It is an estimate: usage is reported in whole percent, and my own use of
-Claude while a task is in a session is partly charged to the task. That
-is why "never above" stays as a hard ceiling.
-
-This replaced (2026-12-01) a stop threshold per queue, a second
-threshold for the next week, and a budget per attempt: three settings
-that were easy to confuse, one of which did not reach a running task,
-and none of which let a task use what I left unused.
+passes the numbers (section 6, step 4) and acts on the exit code. Usage
+is asked of Anthropic at most every two minutes for all runs together
+(more often gets HTTP 429): the runs share each reading through the
+ledger.
 
 ### Several tasks at once
 
@@ -830,9 +863,11 @@ window just runs out sooner. What it buys is that a long task no longer
 holds up the short ones behind it.
 
 Each task has its own weekly budget (above), so parallel tasks do not
-take each other's share. The budget is enforced during a session too: a
-task that spends its budget in a session is stopped (nightshift exit 7)
-and rests like one that found it spent at the start. The card and the
+take each other's share. The budgets are enforced during a session too: a
+task that spends one in a session is stopped (nightshift exit 7 or 8)
+and rests like one that found it spent at the start. Tasks that run
+together stop at the same common ceiling, since they read the same
+figure. The card and the
 report show what each attempt spent and what the task spent this week
 (`claude-nightshift --runs-json`).
 
@@ -883,11 +918,12 @@ be changed by dragging without rewriting files.
 | `questions` | Claude's questions from the draft (JSON: question, assumption, blocking, answer) |
 | `priority` | 1 high, 2 normal, 3 low |
 | `position` | order within the priority group (a float, so a drop between two cards only changes the dropped one) |
-| `model`, `effort`, `max_windows`, `budget`, `window_limit`, `max_attempts` | settings; empty means "use the default" |
-| `use_leftover` | 1 when the task may use what I leave unused (section 4, "Budgets") |
+| `model`, `effort`, `max_windows`, `budget`, `window_budget`, `max_attempts` | settings; empty means "use the default"; a `window_budget` of 0 means none |
+| `use_leftover` | 1 when the task may use what I leave unused (section 4, "Ceilings and budgets") |
 | `resume_session` | 1 or 0: the task's own "Continue the previous session"; empty means "use the setting" (section 6, "Continuing the session") |
-| `rest_until` | when a task whose budget is spent may try again, or empty |
+| `rest_until` | when a task whose weekly or 5-hour budget is spent may try again, or empty; `note` says which |
 | `spend`, `threshold`, `next_threshold` | from before budgets (2026-12-01); no longer used |
+| `window_limit` | from before the common 5-hour ceiling (2026-12-22), when a task had one of its own ("up to where"); no longer used, and not carried over to `window_budget` ("how much") |
 | `attempts` | attempts counted so far |
 | `created_at`, `updated_at`, `finished_at`, `seen_at` | `seen_at` drives the "new" mark |
 
@@ -921,8 +957,8 @@ model: opus
 effort: high
 max-windows: 2
 budget: 20
-use-leftover: yes
-window-limit: 50
+window-budget: 40
+use-leftover: no
 resume-session: no
 after: api-client-tests-16
 ---
@@ -953,10 +989,12 @@ one. The database is the only source of truth; files are not watched.
 
    ```
    claude-nightshift -f ~/.local/share/claude-backlog/tasks/<id>/prompt.md \
-     -t <never above> -w <max-windows> [-m <model>] [-e <effort>] \
+     -t <never above> --week-margin <n> --min-week-left 2 --hard-stop \
+     --window-threshold <5-hour ceiling> --window-margin <n> \
+     --min-window-left 2 --reserve <keep for me> \
+     -w <max-windows> [-m <model>] [-e <effort>] \
      --run-id <id>-<run> --task-key <id> --task-budget <budget> \
-     --reserve <keep for me> [--use-leftover] \
-     --window-threshold <5-hour window limit> \
+     [--window-budget <5-hour budget>] [--use-leftover] \
      --limits-file ~/.local/share/claude-backlog/tasks/<id>/limits.json \
      --status-file ~/.local/share/claude-backlog/tasks/<id>/nightshift-status.md \
      --log-file ~/.local/share/claude-backlog/tasks/<id>/logs/<run>.log \
@@ -978,11 +1016,12 @@ one. The database is the only source of truth; files are not watched.
 | `0`, no `SUMMARY.md` | ended without finishing the convention | attention | next task |
 | `1` | failure: Claude error, retries used up | attention | next task |
 | `2` | bad arguments | attention | next task |
-| `3` | the week's usage reached "never above" | queued (deferred, keeps its place) | **stop** |
+| `3` | the week's usage reached the weekly ceiling, "never above" | queued (deferred, keeps its place) | **stop** |
 | `4` | windows or budget for this attempt used up, unfinished | queued (attempt +1) | next task |
 | `5` | usage unreadable (new in nightshift) | queued (not counted) | **pause** 30 minutes and go on; **stop** after 3 in a row |
 | `6` | the weekly limit reset since `--week-of` (backlog no longer passes it) | queued (not counted) | **stop** |
 | `7` | the task's weekly budget is spent (and no released usage for it) | queued (not counted), rests until the time nightshift gives | next task |
+| `8` | the task's 5-hour budget is spent | queued (not counted), rests until the window's reset | next task |
 | `130` | stopped by me, or because I came back | queued (not counted) | **stop** |
 | `130` after Pause | I paused this task | hold, "paused by you" (not counted) | next task |
 | other | killed or crashed | attention | next task |
@@ -1027,7 +1066,7 @@ An attempt continues the previous session only when all of these hold:
   name (`resume_session`) is on;
 - the previous attempt of the task ended unfinished: weekly limit (`3`),
   windows used up (`4`), usage unreadable (`5`), week ended (`6`), budget
-  spent (`7`), stopped (`130`), paused, or the service stopped while it
+  spent (`7`, `8`), stopped (`130`), paused, or the service stopped while it
   ran; or it was the task's last allowed attempt and used up its windows
   (`4`, "not finished after N attempt(s)"), so **Run again** goes on with
   the same session. Other reasons for Needs attention (no `SUMMARY.md`,
@@ -1431,7 +1470,7 @@ Decided in review (2026-10-18):
     A task can have a next-week threshold of its own, and the board header
     shows the next week's limit, which can be changed from there.
 11. **Budgets** (2026-12-01) replace items 8 to 10 (section 4,
-    "Budgets"): a weekly budget per task over all its attempts, "keep
+    "Ceilings and budgets"): a weekly budget per task over all its attempts, "keep
     for me" that releases my unused share gradually, and "never above"
     as a hard ceiling (defaults 15%, 50%, 95%). A task may use what I
     leave unused only when I allow it (default off); the queue order
@@ -1445,7 +1484,7 @@ Decided in review (2026-10-18):
 12. **The 5-hour window limit** (2026-12-01): a limit per task on the
     5-hour window's usage (default 100, none), so a task leaves part of
     each window for me and goes on in the next one (section 4,
-    "Budgets"; nightshift `--window-threshold`). It is a ceiling on the
+    "Ceilings and budgets"; nightshift `--window-threshold`). It is a ceiling on the
     window's whole usage rather than the task's own share: that keeps
     what is left for me whatever I spent, needs no estimate, and holds
     for parallel tasks together. Windows per attempt stays, as the
@@ -1477,6 +1516,20 @@ Decided in review (2026-10-18):
     has its own weekly pool, settings and ledger. Backlog only records
     the task's agent and, for an `either` task, moves it to the other
     agent on exit `3`, `5` or `7`; it still judges no usage itself.
+15. **Guaranteed ceilings** (2026-12-22): the same two rules for the
+    5-hour window and the week, a common ceiling and a budget per task
+    (section 4, "Ceilings and budgets"), replace items 11 and 12 where
+    they differ. "Never above" and what is kept for me now stop running
+    tasks too; before, one could work on for hours past them. The 5-hour
+    limit was a ceiling per task that any task could raise, and is now
+    one ceiling for all (default 80), with an optional budget per task
+    that frees the task's slot. The defaults are 90% for the week and "use
+    what I leave unused" on. The hidden 8-point reserve before a start is
+    gone, now that a session can be stopped; 2 points of room are enough.
+    Rejected: sizes (more room / normal / less room) and a separate fuse
+    of 25%, as the budget does the same; counting by tokens, as nothing
+    converts them to percent reliably; reading the usage more often than
+    every two minutes, as Anthropic refuses it.
 
 ## 15. Other agents (Codex)
 
@@ -1527,7 +1580,7 @@ same exit codes.
   it waits or rests as in section 4. Only a task marked `either` may be
   moved to the other agent (below, "Either agent").
 - The board: an agent choice in the new task form and in the detail
-  panel, a small agent mark on each card, and one usage bar per agent
+  panel, a small agent mark on each card, and the usage of each agent
   that is installed (section 3, "Header").
 - The agent can be changed while the task is not running. A session
   cannot be continued by another agent, so the next attempt after a
@@ -1568,7 +1621,7 @@ code moved behind that interface. The Codex adapter:
   `turn.started`, `turn.completed` (with token counts), `turn.failed`,
   `item.*` and `error`. The log shows them like Claude's stream; the
   token counts of `turn.completed` go to the ledger, which splits a rise
-  in usage between runs by tokens (section 4, "Budgets"), as it does for
+  in usage between runs by tokens (section 4, "Ceilings and budgets"), as it does for
   Claude.
 - **Done or not**: a session that ends with `turn.completed` is a
   success; the task is finished only when `SUMMARY.md` exists, as for
@@ -1618,7 +1671,7 @@ one the **weekly** window.
   says "Codex usage could not be read (is cclimits installed?)".
 - **Plans without a short window**: Codex plans change; in 2026 the
   5-hour limit was removed for some plans and restored for others. When
-  there is no short window, the window limit does not apply, and
+  there is no short window, the 5-hour ceiling and budget do not apply, and
   windows per attempt count 5-hour blocks of the attempt's time instead
   of limit hits, so an attempt still ends and other tasks get a turn.
 - **Credits**: a ChatGPT plan can buy credits past a limit. nightshift
@@ -1627,16 +1680,16 @@ one the **weekly** window.
 ### Budgets per agent
 
 Claude and Codex are separate subscriptions with separate weekly pools,
-so every number of section 4, "Budgets", belongs to one agent's pool:
+so every number of section 4, "Ceilings and budgets", belongs to one agent's pool:
 
 - "Never above" and "Keep for me" are settings per agent
   (`threshold`, `reserve` for Claude as today; `codex_threshold`,
   `codex_reserve`, same defaults). Backlog writes the right pair into the
   task's limits file.
-- A task's budget, "use what I leave unused" and 5-hour window limit are
-  in percent of its own agent's pool. The figures of section 4 (a full
-  5-hour window costs about 7-8% of the week) are Claude's; the board
-  does not show "~ N windows" for Codex until such a figure is known.
+- A task's budgets and "use what I leave unused" are in percent of its
+  own agent's pool. The 5-hour ceiling and the two margins are one setting
+  each, applied to each pool's own figure. The figures of section 4 (a full
+  5-hour window costs about 7-8% of the week) are Claude's.
 - nightshift's ledger keeps a pool per agent: it splits a rise in Codex
   usage only between Codex runs, and "what I spent" is per agent too.
   `--runs-json` gives each run's agent.
@@ -1654,12 +1707,12 @@ it acts on exit codes only:
 
 - The task starts with its **current agent**: the agent of its last
   attempt, or `default_agent` for the first one. The run records it.
-- When nightshift exits `3` (that pool reached "never above"), `7` (the
-  task's budget in that pool is spent) or `5` (that pool's usage cannot
+- When nightshift exits `3` (that pool reached "never above"), `7` or `8`
+  (the task's weekly or 5-hour budget in that pool is spent) or `5` (that pool's usage cannot
   be read) for it, the task's current agent becomes the other one, and
   the task goes back to the queue without counting an attempt. It starts
   again at its turn, with the other agent. A task that must rest (exit
-  `7`) does not rest when the other agent may still take it.
+  `7` or `8`) does not rest when the other agent may still take it.
 - Once a pool has given exit `3` or `5` in this run, an `either` task
   starts with the other agent directly, without trying that pool first.
 - When both agents have given one of these exit codes for the task, it
