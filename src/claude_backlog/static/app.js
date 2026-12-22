@@ -48,12 +48,12 @@ async function api(method, path, body) {
   return data;
 }
 
-function toast(message) {
+function toast(message, ms = 3500) {
   const el = $("#toast");
   el.textContent = message;
   el.hidden = false;
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => { el.hidden = true; }, 3500);
+  toast.timer = setTimeout(() => { el.hidden = true; }, ms);
 }
 
 async function act(promise, done) {
@@ -596,7 +596,10 @@ function ticket(task) {
   if (task.merged) meta.push("<span>merged</span>");
   if (task.included_in) meta.push(`<span>in the branch of ${esc(numbered(task.included_in.task_id, task.included_in.with))}</span>`);
   for (const c of task.conflicts || []) meta.push(`<span class="warn">merge conflict with ${esc(numbered(c.task_id, c.with))}</span>`);
-  for (const o of task.overlaps || []) meta.push(`<span class="warn">may change the same files as ${esc(numbered(o.task_id, o.with))}</span>`);
+  // Left out by the queue because of a running task of the same repository.
+  const held = heldBy(task);
+  for (const o of held) meta.push(`<span class="warn">waits for ${esc(numbered(o.task_id, o.with))} (${o.files.length ? "same files" : "files unknown"})</span>`);
+  for (const o of task.overlaps || []) if (!held.some((h) => h.task_id === o.task_id)) meta.push(`<span class="warn">may change the same files as ${esc(numbered(o.task_id, o.with))}</span>`);
   const movable = task.status === "queued" || task.status === "hold";
   let moves = "";
   if (task.status === "queued") {
@@ -626,6 +629,11 @@ function ticket(task) {
     ${task.draft_error ? `<div class="note">${esc(task.draft_error)}${task.draft_retry_at ? `<br>${esc(draftRetryText(task))}` : ""}</div>` : ""}
     ${moves}
   </article>`;
+}
+
+// The running tasks that the queue makes a queued task wait for.
+function heldBy(task) {
+  return (task.status === "queued" && !task.waiting && (state.runner.held || {})[task.id]) || [];
 }
 
 // What a running task has used, against its budget.
@@ -814,11 +822,50 @@ async function pauseTask(id) {
     "Pausing: the task goes on hold in a few seconds.");
 }
 
-// The service says what happened: the queue started, or when the task will start.
-async function runTaskNow(id) {
-  const result = await act(api("POST", `/api/tasks/${encodeURIComponent(id)}/action`, { action: "run-now" }));
-  if (result) toast(result.message);
-  return result;
+// The service says what happened: the queue started, the task starts next to
+// the running ones, or why not. When it may change the same files as a running
+// task, nothing has happened yet, and I decide.
+async function runTaskNow(id, confirmed = []) {
+  const path = `/api/tasks/${encodeURIComponent(id)}`;
+  const result = await act(api("POST", `${path}/action`, { action: "run-now", confirmed }));
+  if (!result) return null;
+  if (!result.overlap) {
+    toast(result.message, Math.max(3500, result.message.length * 60));
+    return result;
+  }
+  const choice = await askOverlap(result.task, result.overlap);
+  if (choice === "now") return runTaskNow(id, [...confirmed, ...result.overlap.map((o) => o.task_id)]);
+  if (choice) return act(api("PATCH", path, { after_task: choice }), "It now starts after that task.");
+  return null;
+}
+
+// Ask whether to start `task` next to the running tasks in `overlap`:
+// {with, task_id, files}, without files when they are not known. Gives "now",
+// the id of the task to start after, or "" for Cancel.
+function askOverlap(task, overlap) {
+  const dialog = $("#overlap-dialog");
+  const known = overlap.some((o) => o.files.length);
+  $("#overlap-title").textContent = known ? "Start a task that changes the same files?" : "Start it without knowing its files?";
+  const about = overlap.map((o) => {
+    const name = `"${esc(numbered(o.task_id, o.with))}"`;
+    if (!o.files.length) return `<p>${name} is running in the same repository. The board cannot tell whether the two change the same files.</p>`;
+    const more = o.files.length - 5;
+    return `<p>${name} is running and probably changes the same ${o.files.length === 1 ? "file" : "files"}:</p>
+      <ul>${o.files.slice(0, 5).map((f) => `<li class="mono">${esc(f)}</li>`).join("")}${more > 0 ? `<li>and ${more} more</li>` : ""}</ul>`;
+  });
+  const one = overlap.length === 1;
+  $("#overlap-body").innerHTML = `<p class="for-project">${esc(numbered(task.id, task.title))}</p>${about.join("")}
+    <p class="hint"><b>Start now</b>: each task works on its own branch, so nothing breaks, but merging both may give a conflict to resolve.</p>
+    <p class="hint">${task.attempts
+      ? "It cannot be set to start after another task any more, because it has run before."
+      : `<b>${one ? "Start after it" : "Start after ..."}</b>: it waits until that task is done and starts from its branch.`}</p>`;
+  $("#overlap-after").innerHTML = task.attempts ? "" : overlap.map((o) =>
+    `<button class="btn" value="${esc(o.task_id)}" type="submit">${one ? "Start after it" : `Start after ${esc(numbered(o.task_id, o.with))}`}</button>`).join("");
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true });
+  });
 }
 
 async function resumeTask(id) {
@@ -952,7 +999,7 @@ function modelPicker(input, defaultLabel) {
 // the style sheet. A dialog is centered: it grows on both sides, by twice the
 // drag, and so the dragged edge follows the pointer.
 function setupResizing() {
-  for (const box of $$("dialog")) {
+  for (const box of $$("dialog.sheet")) {
     for (const edge of ["n", "s", "w", "e", "nw", "ne", "sw", "se"]) addResizeHandle(box, edge, 2);
   }
   addResizeHandle($("#panel"), "w", 1);
@@ -1063,7 +1110,7 @@ const ACTION_STYLES = { delete: " danger", merge: " primary", "run-now": " work"
 function runNowAttrs() {
   const problem = detail.run_now_problem;
   if (problem) return ` disabled title="Cannot start now: ${esc(problem)}"`;
-  return ' title="To the top of the queue with High priority; starts the queue if it is not running"';
+  return ' title="Starts at once, also next to the tasks that run; starts the queue if it is not running"';
 }
 
 function overviewHtml() {
@@ -1170,15 +1217,25 @@ function mergeCheckHtml(task) {
 
 // Before a task starts: other unmerged tasks that change the files its prompt names.
 function overlapsHtml(task) {
-  if (!task.overlaps || !task.overlaps.length) return "";
+  const held = heldBy(task);
+  const others = (task.overlaps || []).filter((o) => !held.some((h) => h.task_id === o.task_id));
+  if (!held.length && !others.length) return "";
   const statusOf = (id) => (state.tasks.find((t) => t.id === id) || {}).status;
+  // "Start after" is fixed once a task has run.
+  const button = (o) => (task.attempts ? "" : `<button class="btn small" data-start-after="${esc(o.task_id)}">Start after it</button>`);
+  const boxes = held.map((o) => {
+    const more = o.files.length - 5;
+    const why = o.files.length
+      ? `both change ${fileList(o.files.slice(0, 5))}${more > 0 ? ` and ${more} more` : ""}`
+      : "the board cannot tell whether the two change the same files";
+    return `<div class="note-box"><p>The queue starts this task when "${esc(numbered(o.task_id, o.with))}" has ended: ${why}. Run now can start it before that.</p>${button(o)}</div>`;
+  }).concat(others.map((o) => {
+    const started = ["running", "done", "attention"].includes(statusOf(o.task_id));
+    return `<div class="note-box"><p>The prompt names ${fileList(o.files)}, which "${esc(numbered(o.task_id, o.with))}" ${started ? "changes" : "names"} too. That task runs first, and this one would start without its work, so the two branches may conflict when both are merged.</p>${button(o)}</div>`;
+  }));
   return `<section><h3>Same files as other tasks</h3>
-    ${task.overlaps.map((o) => {
-      const started = ["running", "done", "attention"].includes(statusOf(o.task_id));
-      return `<div class="note-box"><p>The prompt names ${fileList(o.files)}, which "${esc(numbered(o.task_id, o.with))}" ${started ? "changes" : "names"} too. That task runs first, and this one would start without its work, so the two branches may conflict when both are merged.</p>
-        <button class="btn small" data-start-after="${esc(o.task_id)}">Start after it</button></div>`;
-    }).join("")}
-    <p class="hint">Start after it: this task waits for that one and starts from its branch, so merging this one brings in both. Leave it as it is if the tasks change different parts of these files.</p></section>`;
+    ${boxes.join("")}
+    ${task.attempts ? "" : '<p class="hint">Start after it: this task waits for that one and starts from its branch, so merging this one brings in both. Leave it as it is if the tasks change different parts of these files.</p>'}</section>`;
 }
 
 // Claude's questions, each with what the prompt assumes and an answer field.
