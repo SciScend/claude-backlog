@@ -211,6 +211,18 @@ Changes backlog needed from nightshift so far, all made in nightshift:
    task's 5-hour budget (exit `8`). `-w` no longer implies
    `--no-overshoot`, which refused a start within one window's cost (8
    points) of the ceiling.
+9. A Claude session whose result is not a success is never a completed
+   task, also when the process exits 0 (without a structured result, in
+   raw text mode, exit 0 still is one). A session interrupted from outside
+   - its result is `error_during_execution` with exit 0, or the process
+   ended by SIGINT or SIGTERM - while nightshift was not asked to stop goes
+   on with the same session, at most twice in a row and without counting as
+   a retry. The message that continues it says that the interruption did not
+   come from the user, because the interrupted session ends with a note that
+   tells Claude to wait for them. After that, or when the session's id is
+   not known, the run fails (exit `1`) and the log names the interruption.
+   A stop by nightshift itself (Stop, Pause, a ceiling, a budget) is
+   handled as that stop, whatever result the session ends with.
 
 ## 3. The board
 
@@ -1014,7 +1026,7 @@ one. The database is the only source of truth; files are not watched.
 |---|---|---|---|
 | `0` and `SUMMARY.md` exists | completed | done | next task |
 | `0`, no `SUMMARY.md` | ended without finishing the convention | attention | next task |
-| `1` | failure: Claude error, retries used up | attention | next task |
+| `1` | failure: Claude error, retries used up, session interrupted from outside again and again (section 2, change 9) | attention | next task |
 | `2` | bad arguments | attention | next task |
 | `3` | the week's usage reached the weekly ceiling, "never above" | queued (deferred, keeps its place) | **stop** |
 | `4` | windows or budget for this attempt used up, unfinished | queued (attempt +1) | next task |
@@ -1250,6 +1262,10 @@ This is an unattended run. Nobody will answer questions or approve anything.
   scratch data, notes for later) in {task-dir}/tmp, not in the project, and
   tell any agents you start to do the same. Remove them when they are no
   longer needed.
+- Do not look for or stop processes by the text of their command line
+  (`pkill -f`, `pgrep -f`, `killall`): your own process carries this prompt
+  on its command line, so you can find and stop yourself. Save the process
+  id when you start something, and stop only that id.
 - Do not end your turn while any agent you started is still running. Wait
   for all of them to finish.
 - Before you finish, check every completion criterion of the task (its

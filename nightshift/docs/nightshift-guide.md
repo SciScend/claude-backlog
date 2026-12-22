@@ -330,6 +330,7 @@ enforced — always the *lower* of your threshold and the auto allowance.
 | `... would reach the X% kept for you ... Looking again at <time>` | Not a stop: `--reserve` keeps part of the week for you, and that part shrinks as the week goes by. |
 | `this task spent X% of the week, its budget is Y%; try again at <time>` | `--task-budget` is spent (exit `7`). |
 | `5-hour window limit reached. Resuming at <time>` | Not a stop: `--window-threshold` leaves the rest of the window for you; the session goes on after the reset. |
+| `The Claude session was interrupted from outside, not by nightshift` | Another process sent `claude` SIGINT or SIGTERM. The same session is continued, at most twice in a row; after that the run fails (exit `1`). |
 | `weekly usage could not be determined` | Couldn't read usage; stopping rather than running blind. `--allow-unknown-usage` flips this. |
 
 Exit code is `0` only when the task actually completed. The other codes say
@@ -338,7 +339,7 @@ why the run stopped, so a script can decide what to do next:
 | Exit code | Meaning | What a wrapper should do |
 |---|---|---|
 | `0` | The task completed. | Mark it done. |
-| `1` | Failed: Claude exited with an error, or `--max-retries` ran out. | Look at the log. |
+| `1` | Failed: Claude exited with an error, `--max-retries` ran out, or the Claude session was interrupted from outside three times in a row (it is continued twice). | Look at the log. |
 | `2` | Usage error: bad arguments (argparse), unreadable or empty `--task-file`. | Fix the command. |
 | `3` | Weekly limit: `--threshold` reached (also by `--hard-stop`). No budget left this week. | Stop; nothing else should start either. |
 | `4` | Run budget spent: the `-w N` window count, the `-w auto` run ceiling or `--spend`, task not finished. | Run it again later; it resumes from the status file. |

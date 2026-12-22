@@ -2,6 +2,14 @@
 
 ## 1.1.0 - unreleased
 
+- A session that was interrupted or broke off no longer counts as a
+  completed task: a structured result that is not a success is not made one
+  by exit code 0. A session interrupted from outside (the result
+  `error_during_execution` with exit code 0, or `claude` ended by SIGINT or
+  SIGTERM) is continued by its id, at most twice in a row, with a message
+  that says the interruption did not come from the user; after that the run
+  fails (exit `1`) and the log names the interruption. Before, the first
+  kind ended the run as completed.
 - Protocol 3: ceilings that hold while a session runs.
   - With `--run-id`, `--hard-stop` stops the session at `--threshold`, or at
     `--threshold` less what `--reserve` keeps; the run waits there and goes

@@ -77,6 +77,24 @@ def make_session(result=None, returncode=1, text="", usage=None, text_limit=Fals
         (make_session(text="Error: Reached max turns (5)"), "max_turns"),
         (make_session(text="API Error: 503 Service Unavailable"), "transient"),
         (make_session(text="something broke"), "failed"),
+        # A structured result that is not a success: exit code 0 changes nothing.
+        (make_session({"subtype": "error_during_execution", "is_error": True},
+                      returncode=0), "interrupted"),
+        (make_session({"subtype": "error_during_execution", "is_error": True}), "failed"),
+        (make_session({"subtype": "success", "is_error": True}, returncode=0), "failed"),
+        (make_session({"subtype": "error_other"}, returncode=0), "failed"),
+        # A limit that ends the session with that result is still a limit.
+        (make_session({"subtype": "error_during_execution"}, returncode=0,
+                      usage=Usage(weekly_pct=10, status="rejected")), "limit"),
+        (make_session({"subtype": "error_during_execution",
+                       "errors": ["Usage limit reached"]}, returncode=0), "limit"),
+        # Ended by SIGINT or SIGTERM; SIGKILL may be the system out of memory.
+        (make_session(returncode=-2), "interrupted"),
+        (make_session(returncode=-15), "interrupted"),
+        (make_session(returncode=130), "interrupted"),
+        (make_session(returncode=143), "interrupted"),
+        (make_session({"subtype": "success"}, returncode=143), "success"),
+        (make_session(returncode=-9), "failed"),
     ],
 )
 def test_classify(session, expected):
