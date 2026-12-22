@@ -20,6 +20,7 @@ from claude_nightshift.budget import (
     week_of_arg,
     window_budget_arg,
     window_threshold_arg,
+    windows_used_arg,
 )
 from claude_nightshift.ledger import Ledger, read_runs
 from claude_nightshift.logsetup import get_logger, setup_logging
@@ -142,7 +143,16 @@ def build_parser() -> argparse.ArgumentParser:
                         metavar="N|auto",
                         help="Cap this run at N five-hour windows, so one task cannot "
                              "spend the whole week. 'auto' derives N from the weekly "
-                             "budget left and --horizon (default: no cap)")
+                             "budget left and --horizon. A window counts when the "
+                             "run got at least half of it; smaller parts add up "
+                             "(default: no cap)")
+    parser.add_argument("--windows-used", type=windows_used_arg, default=None,
+                        metavar="N",
+                        help="With -w N and --task-key: how many of the windows "
+                             "earlier runs of the task used. The run goes on with "
+                             "that count, and with the window the last run left "
+                             "unfinished. The windows a run counts are in "
+                             "--runs-json (default: a new count)")
     parser.add_argument("--run-id", type=str, default=None, metavar="ID",
                         help="Name this run in the shared ledger "
                              "(~/.claude/nightshift-ledger.json), which splits the "
@@ -201,7 +211,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--limits-file", type=str, default=None, metavar="FILE",
                         help="JSON file with any of threshold, reserve, task_budget, "
                              "use_leftover, window_threshold, window_budget, "
-                             "window_margin, week_margin; read again before every "
+                             "window_margin, week_margin, max_windows; read again "
+                             "before every "
                              "session, during one and while waiting, so the limits "
                              "of a running task can change")
     parser.add_argument("--window-threshold", type=window_threshold_arg,
@@ -451,7 +462,8 @@ def log_banner(args, budget, claude_cmd) -> None:
     if args.max_windows == "auto":
         logger.info(f"  Window budget : auto, over a {args.horizon / 3600:.0f}h horizon")
     elif args.max_windows:
-        logger.info(f"  Window budget : {args.max_windows} x 5h window(s)")
+        used = f", {args.windows_used} used by earlier runs" if args.windows_used else ""
+        logger.info(f"  Window budget : {args.max_windows} x 5h window(s){used}")
     if budget.predictive:
         estimate = "measured" if budget.cost_is_measured else "estimated, no samples yet"
         logger.info(
@@ -520,6 +532,9 @@ def main(argv=None) -> int:
         parser.error("--task-budget and --use-leftover need --run-id")
     if args.use_leftover and args.task_budget is None and not args.limits_file:
         parser.error("--use-leftover needs --task-budget")
+    if args.windows_used is not None and (
+            not args.run_id or not isinstance(args.max_windows, int)):
+        parser.error("--windows-used needs --run-id and -w N")
     if args.spend_share < 1:
         parser.error("--spend-share must be at least 1")
     if args.next_threshold is not None and args.week_of is None:
@@ -585,6 +600,7 @@ def main(argv=None) -> int:
         week_margin=args.week_margin,
         min_week_left=args.min_week_left,
         hard_stop=args.hard_stop,
+        windows_used=args.windows_used,
     )
     budget.reload_limits()
 

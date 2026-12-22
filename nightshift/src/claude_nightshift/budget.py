@@ -13,6 +13,7 @@ from claude_nightshift import share
 from claude_nightshift.ledger import SAME_WEEK_SECONDS, SAME_WINDOW_SECONDS
 from claude_nightshift.logsetup import get_logger
 from claude_nightshift.timeutil import fmt_epoch
+from claude_nightshift.windows import FIVE_HOURS, MIN_WINDOW_SECONDS, WindowCount
 
 __all__ = [
     "DEFAULT_MIN_WINDOW_LEFT",
@@ -36,21 +37,16 @@ __all__ = [
     "week_of_arg",
     "window_budget_arg",
     "window_threshold_arg",
+    "windows_used_arg",
 ]
 
 logger = get_logger(__name__)
 
-FIVE_HOURS = 5 * 3600
 WEEK = 7 * 24 * 3600
 MAX_COST_SAMPLES = 20
 
 # Fallback used only until the first full window has been measured.
 DEFAULT_WINDOW_COST = 8.0  # % of the weekly pool one 5-hour window costs
-
-# A session that hits the 5-hour limit sooner than this did not get a window -
-# it got the tail of one that was already spent before the run started. It is
-# neither counted against the window budget nor used as a cost sample.
-MIN_WINDOW_SECONDS = 900
 
 # A cost sample is only the price of a *whole* window if the window was near
 # empty when the session started. Above this 5-hour utilisation at the gate,
@@ -96,6 +92,18 @@ def max_windows_arg(value):
         ) from None
     if count < 1:
         raise argparse.ArgumentTypeError("--max-windows must be at least 1")
+    return count
+
+
+def windows_used_arg(value):
+    """Parse --windows-used: a whole number, 0 or more."""
+    try:
+        count = int(value)
+    except ValueError:
+        count = -1
+    if count < 0:
+        raise argparse.ArgumentTypeError(
+            f"--windows-used takes a whole number, 0 or more, got {value!r}")
     return count
 
 
@@ -235,7 +243,9 @@ class Budget:
       2. Run ceiling  — with ``--max-windows auto``, this run gets only the share
                         of the remaining pool that its ``--horizon`` is worth, so
                         one long task cannot eat the whole week.
-      3. Window count — stop after ``--max-windows`` five-hour windows.
+      3. Window count - stop after ``--max-windows`` five-hour windows, with
+                        those of the task's earlier runs (``--windows-used``).
+                        :mod:`claude_nightshift.windows` says which count.
       4. Spend        - with ``--spend``, stop once this run's own share of the
                         weekly pool (see :mod:`claude_nightshift.ledger`) reaches
                         the cap. ``auto`` splits what is left below the
@@ -263,7 +273,8 @@ class Budget:
                  next_threshold=None, reserve=0.0, task_budget=None,
                  use_leftover=False, limits_file=None, window_threshold=100.0,
                  window_budget=None, window_margin=0.0, week_margin=0.0,
-                 min_week_left=0.0, hard_stop=False, clock=time.time):
+                 min_week_left=0.0, hard_stop=False, windows_used=None,
+                 clock=time.time):
         self.threshold = threshold
         # Usage comes in whole percent and with a delay, so a run can stop
         # this many points before the 5-hour and the weekly ceiling.
@@ -311,7 +322,12 @@ class Budget:
         self.horizon = horizon or 12 * 3600
         self.requested_windows = max_windows  # int, "auto", or None
         self.max_windows = None if max_windows == "auto" else max_windows
-        self.windows_used = 0
+        # ``windows_used`` given: the task's count goes on, with the window its
+        # last run left unfinished. None: a new count.
+        self.windows = WindowCount(
+            windows_used or 0,
+            ledger.last_windows() if ledger and windows_used is not None else None,
+            allowed=self._window_allows, clock=clock, save=self._save_windows)
         # Plans without a 5-hour window (some Codex plans): windows are then
         # counted as 5-hour blocks of session time (design section 15).
         self.no_short_window = False
@@ -343,10 +359,68 @@ class Budget:
         windows? Always False while the pool has a 5-hour window."""
         if not self.no_short_window or not isinstance(self.max_windows, (int, float)):
             return False
+        return (self.windows.time_used(self._session_time(now))
+                >= self.max_windows * FIVE_HOURS)
+
+    def _session_time(self, now=None) -> float:
+        """The time of this run's sessions, with the running one."""
         total = self.session_seconds
         if self.session_started_at is not None:
             total += (now or self.clock()) - self.session_started_at
-        return total >= self.max_windows * FIVE_HOURS
+        return total
+
+    # --- the 5-hour windows used (-w) ----------------------------------------
+
+    @property
+    def windows_used(self) -> int:
+        return self.windows.used
+
+    def _window_allows(self) -> float:
+        """The 5-hour usage at which this run stops working in a window."""
+        margin = self.window_margin if self.window_limited else 0.0
+        return self.window_threshold - margin
+
+    def _save_windows(self) -> None:
+        if self.ledger:
+            self.ledger.set_windows(self.windows.counted, self.windows.state())
+
+    def session_begins(self, usage) -> None:
+        """A session starts, after the gate read ``usage`` (or None)."""
+        self.session_started_at = time.time()
+        if not self.no_short_window:
+            self.windows.enter(usage.five_hour_pct if usage else None,
+                               usage.five_hour_resets if usage else None)
+
+    def look_at_window(self, usage=None) -> None:
+        """Take in the 5-hour figure during a session: ``usage``, and the last
+        reading any run recorded."""
+        if self.session_started_at is None:
+            return
+        if self.no_short_window:
+            self.windows.session_time(self._session_time())
+            return
+        last = (self.ledger.last_reading() if self.ledger else None) or {}
+        self.windows.look(last.get("five_hour_pct"), last.get("five_hour_resets"))
+        if usage is not None:
+            self.windows.look(usage.five_hour_pct, usage.five_hour_resets)
+        if self.ledger:  # written with the ledger's next update
+            self.ledger.windows = self.windows.counted
+            self.ledger.window_state = self.windows.state()
+
+    def session_ended(self, seconds=None) -> None:
+        self.session_seconds += time.time() - self.session_started_at
+        self.session_started_at = None
+        if self.no_short_window:
+            self.windows.session_time(self.session_seconds)
+        else:
+            self.windows.leave(seconds)
+
+    def windows_spent(self):
+        """Why the run is over with its 5-hour windows used up, or None."""
+        if self.max_windows is None or self.windows_used < self.max_windows:
+            return None
+        return (f"window budget spent - {self.windows_used} of "
+                f"{self.max_windows} five-hour window(s) used")
 
     def plan(self, usage) -> None:
         """Derive the run ceiling and window count from the first usage reading.
@@ -500,12 +574,11 @@ class Budget:
         if index == 1 and not self.in_next_week:
             self.enter_next_week(usage)
 
-        if self.max_windows is not None and self.windows_used >= self.max_windows:
+        self.windows.turn(usage.five_hour_resets)
+        spent = self.windows_spent()
+        if spent:
             self.stop_kind = "run_budget"
-            return False, (
-                f"window budget spent — {self.windows_used} of "
-                f"{self.max_windows} five-hour window(s) used"
-            )
+            return False, spent
 
         refused = self.share_check(usage)
         if refused:
@@ -578,7 +651,8 @@ class Budget:
 
     # The limits --limits-file may change.
     LIMITS = ("threshold", "reserve", "task_budget", "use_leftover",
-              "window_threshold", "window_budget", "window_margin", "week_margin")
+              "window_threshold", "window_budget", "window_margin", "week_margin",
+              "max_windows")
 
     def limits(self) -> tuple:
         """The limits as they are now, to notice a change."""
@@ -588,7 +662,7 @@ class Budget:
         """Take changed limits from ``--limits-file`` (JSON with any of
         ``threshold``, ``reserve``, ``task_budget``, ``use_leftover``,
         ``window_threshold``, ``window_budget``, ``window_margin``,
-        ``week_margin``)."""
+        ``week_margin``, ``max_windows``)."""
         if not self.limits_file:
             return
         with self._limits_lock:
@@ -613,6 +687,10 @@ class Budget:
             value = limits[key]
             if key == "use_leftover":
                 value = bool(value)
+            elif key == "max_windows":
+                if not value or self.requested_windows == "auto":
+                    continue
+                value = int(value)
             elif key == "window_threshold":
                 value = float(value) if value else 100.0
             elif key == "window_budget":
@@ -810,6 +888,9 @@ class Budget:
         looks at the gate again, waits there, and goes on with the same
         session. The others end the run.
         """
+        spent = self.windows_spent()
+        if spent:
+            return "run_budget", spent
         last = self.ledger.last_reading() if self.ledger else None
         if last:
             now = self.clock()
@@ -870,24 +951,24 @@ class Budget:
         return self.budget_refusal(shares)
 
     def note_window(self, before, after, duration=None) -> None:
-        """Count one consumed 5-hour window and learn what it cost.
+        """A session hit the 5-hour limit: judge its window
+        (:mod:`claude_nightshift.windows`) and learn what one costs.
 
         ``before`` is the gate reading, ``after`` the last rate_limit_event of the
         session, ``duration`` its wall-clock seconds. When a reading is unusable
-        the window still counts, but no sample is recorded.
-
-        A session that hit the limit within ``MIN_WINDOW_SECONDS`` ran in a
-        window that was already spent. Charging the budget for it can end a run
-        on its first minute, so it is not counted at all.
+        no sample is recorded, and none for a session that hit the limit within
+        ``MIN_WINDOW_SECONDS``: it ran in a window that was already spent.
         """
+        if not self.no_short_window:
+            whole = self.windows.window is None  # a session nobody bracketed
+            if whole:
+                self.windows.enter(before.five_hour_pct if before else None, None)
+                self.windows.leave(MIN_WINDOW_SECONDS if duration is None else duration)
+            self.windows.over(at_limit=True)
+            if whole:
+                self.windows.window = None
         if duration is not None and duration < MIN_WINDOW_SECONDS:
-            logger.info(
-                f"[budget] limit hit after {duration:.0f}s - the 5-hour window was "
-                f"already spent, not counting it as a window"
-            )
             return
-
-        self.windows_used += 1
 
         if not (before and after):
             return
@@ -912,7 +993,7 @@ class Budget:
         self.window_cost = median(self.samples[-MAX_COST_SAMPLES:])
         self.cost_is_measured = True
         logger.info(
-            f"[budget] window {self.windows_used} cost {delta:.1f}% of the weekly "
+            f"[budget] this window cost {delta:.1f}% of the weekly "
             f"pool (estimate now {self.window_cost:.1f}% from "
             f"{len(self.samples[-MAX_COST_SAMPLES:])} sample(s))"
         )

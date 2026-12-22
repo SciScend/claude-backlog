@@ -114,10 +114,17 @@ class Mapping:
     extra: dict = field(default_factory=dict)
 
 
-def map_exit(code, summary_exists, attempts_after, max_attempts) -> Mapping:
+def windows_note(count) -> str:
+    """The note of a task that used up its 5-hour windows."""
+    return (f"Not finished after {count} five-hour window{'' if count == 1 else 's'}. "
+            "Run again to continue.")
+
+
+def map_exit(code, summary_exists, windows_used, max_windows) -> Mapping:
     """Decide what an attempt's nightshift exit code means for the task and queue.
 
-    ``attempts_after`` is the attempt count if this attempt is counted.
+    ``windows_used`` are the task's 5-hour windows with those of this attempt,
+    ``max_windows`` how many it may use now.
     """
     if code == COMPLETED and summary_exists:
         return Mapping("done", "done", True, False)
@@ -134,9 +141,10 @@ def map_exit(code, summary_exists, attempts_after, max_attempts) -> Mapping:
         return Mapping("limit", "queued", False, True,
                        "weekly ceiling reached")
     if code == RUN_BUDGET:
-        if attempts_after >= max_attempts:
+        if windows_used >= max_windows:
             return Mapping("attention", "attention", True, False,
-                           f"not finished after {attempts_after} attempt(s)")
+                           windows_note(windows_used))
+        # I raised the number just as the run ended.
         return Mapping("deferred", "queued", True, False)
     if code == USAGE_UNKNOWN:
         return Mapping("usage-unknown", "queued", False, True,
@@ -172,10 +180,10 @@ def session_plan(conn, task, prompt, conf, agent=None) -> tuple[str | None, str]
     if agent and (last["agent"] or "claude") != agent:
         # A session cannot be continued by another agent.
         return None, "agent changed"
-    # Out of attempts (its last one used up its windows) is unfinished too:
-    # Run again goes on with the same session.
-    out_of_attempts = last["result"] == "attention" and last["exit_code"] == RUN_BUDGET
-    if last["result"] not in UNFINISHED and not out_of_attempts:
+    # A task that used up its windows is unfinished too: Run again goes on
+    # with the same session.
+    out_of_windows = last["result"] == "attention" and last["exit_code"] == RUN_BUDGET
+    if last["result"] not in UNFINISHED and not out_of_windows:
         return None, f"the previous attempt's result was {last['result'] or 'none'}"
     try:
         before = (tdir / "prompt.md").read_text(encoding="utf-8")
@@ -232,12 +240,17 @@ def recover(conn) -> list[str]:
     """Put back tasks left running when the service died. Returns their ids."""
     ids = [r["id"] for r in conn.execute("SELECT id FROM tasks WHERE status = 'running'")]
     now = db.now()
-    open_runs = conn.execute("SELECT id, started_at, log_path FROM runs "
+    open_runs = conn.execute("SELECT id, task_id, started_at, log_path FROM runs "
                              "WHERE ended_at IS NULL").fetchall()
+    # The windows those attempts used stay counted.
+    ledger = read_runs() if open_runs else {}
     with db.transaction(conn):
         for run in open_runs:
             conn.execute("UPDATE runs SET waited = ? WHERE id = ?",
                          (_waited(run["log_path"], run["started_at"], now), run["id"]))
+            used = (ledger.get(f"{run['task_id']}-{run['id']}") or {}).get("windows")
+            conn.execute("UPDATE tasks SET windows_used = COALESCE(windows_used, 0) + ? "
+                         "WHERE id = ?", (used or 0, run["task_id"]))
         for task_id in ids:
             conn.execute(
                 "UPDATE tasks SET status = 'queued', note = ?, updated_at = ? WHERE id = ?",
@@ -273,7 +286,6 @@ class Runner:
         self._repo_locks = {}
         # task id -> {"proc", "started_at", "run_key", "paused_at"}
         self.slots = {}
-        self._resumed = set()  # tasks to start before those that had their turn
         self.state = "idle"  # idle, running, stopping
         self.trigger = None  # run-now, away
         self.until = None
@@ -366,11 +378,8 @@ class Runner:
             return True
 
     def resume(self, task_id) -> bool:
-        """A paused task is back in the queue: start the queue when it is
-        idle, or start the task as soon as a slot is free. True when the
-        queue was started."""
-        with self._lock:
-            self._resumed.add(task_id)
+        """A paused task is back in the queue, at the top of its priority group:
+        start the queue when it is idle. True when the queue was started."""
         return self.start("run-now")
 
     def run_now(self, conn, task_id) -> tuple[bool, str]:
@@ -390,7 +399,6 @@ class Runner:
                                "stopping: press Run now again when it has stopped.")
             if task_id in self.slots:
                 return False, "The task is starting already."
-            self._resumed.add(task_id)
             task = tasks.get(conn, task_id)
             if self._agent_for(conn, task) is None:
                 conf = settings.get_all(conn)
@@ -480,7 +488,6 @@ class Runner:
     def _loop(self) -> None:
         conn = db.connect(self.db_path)
         attempts = []
-        tried = set()
         halt = None  # why no new task starts any more
         started = time.time()
         trigger = self.trigger
@@ -500,7 +507,7 @@ class Runner:
                     time.sleep(0.5)
                     continue
                 if halt is None and not self.paused_until:
-                    self._fill(conn, tried)
+                    self._fill(conn)
                     if not self.slots:
                         halt = self._rest_or_halt(conn)
                         if halt is None:
@@ -522,7 +529,6 @@ class Runner:
                     # nightshift already waited out a short outage; wait some
                     # more here before giving up on this agent's pool. Only
                     # its tasks wait; the other agent's may go on.
-                    tried.discard(attempt.task_id)
                     if pool["retries"] < USAGE_RETRIES:
                         pool["retries"] += 1
                         logger.warning("%s usage could not be read; trying "
@@ -661,21 +667,17 @@ class Runner:
             self._changed()
         return None
 
-    def _fill(self, conn, tried) -> None:
+    def _fill(self, conn) -> None:
         """Start tasks until every parallel slot is taken or none can start."""
-        with self._lock:
-            tried -= self._resumed
-            self._resumed.clear()
         parallel = settings.get(conn, "parallel")
         while len(self.slots) < parallel:
             busy = []
             for task_id in list(self.slots):
                 with contextlib.suppress(tasks.TaskError):
                     busy.append(tasks.get(conn, task_id))
-            task = self._pick(conn, tried, busy, self._agent_for)
+            task = self._pick(conn, busy, self._agent_for)
             if task is None:
                 return
-            tried.add(task["id"])
             with self._lock:
                 self.slots[task["id"]] = {"proc": None, "started_at": time.time(),
                                           "run_key": None}
@@ -701,25 +703,15 @@ class Runner:
         finished.put(attempt)
 
     @staticmethod
-    def _pick(conn, tried, busy=(), agent_for=None):
-        """The next task: each queued task gets a turn before any gets a second one.
-
-        A task that used up its windows goes back to its place in the queue, so
-        without this it would run again at once and other tasks would wait.
-        When every queued task has had its turn, a new round begins. Tasks
-        that are running (``busy``), and tasks in a folder outside git that
-        a running task works in, are left out.
+    def _pick(conn, busy=(), agent_for=None):
+        """The next task: the first in the queue that can start now. An
+        unfinished task keeps its place, so there are no turns (design section
+        5). Tasks that are running (``busy``), and tasks in a folder outside
+        git that a running task works in, are left out.
         """
-        queued = [t for t in tasks.runnable(conn)
-                  if not any(_clash(t, other) for other in busy)
-                  and (agent_for is None or agent_for(conn, t))]
-        if not queued:
-            return None
-        for task in queued:
-            if task["id"] not in tried:
-                return task
-        tried.clear()
-        return queued[0]
+        return next((t for t in tasks.runnable(conn)
+                     if not any(_clash(t, other) for other in busy)
+                     and (agent_for is None or agent_for(conn, t))), None)
 
     def _repo_lock(self, repo_root):
         """Serializes git commands on one repository between the workers."""
@@ -791,9 +783,11 @@ class Runner:
                "--log-file", str(log_path),
                "--events-file", str(events_path(log_path)),
                "--session-file", str(session_file), "--run-id", run_key]
-        windows = task["max_windows"] or conf["max_windows"]
-        if windows:
-            cmd += ["-w", str(windows)]
+        # The windows of all the task's attempts together. A task goes on with
+        # the same session in each of them, however many there are.
+        cmd += ["-w", str(limits["max_windows"]), "--compress-after", "1000"]
+        if task["windows_used"] is not None:
+            cmd += ["--windows-used", str(task["windows_used"])]
         model = task["model"] or conf["model"]
         if model:
             cmd += ["-m", model]
@@ -851,18 +845,24 @@ class Runner:
             except gitops.GitError as exc:
                 logger.warning("could not commit leftovers for %s: %s", task_id, exc)
 
-        max_attempts = task["max_attempts"] or conf["max_attempts"]
-        mapping = map_exit(code, summary.exists(), task["attempts"] + 1, max_attempts)
-        fields = {"note": "; ".join(filter(None, [mapping.note,
-                                                   left_out_note(left_out)])) or None}
+        ledger_run = read_runs().get(run_key) or {}
+        spent = ledger_run.get("spent")
+        windows = ledger_run.get("windows")
+        # As it is now: I may have changed it during the run.
+        max_windows = limits_of(settings.get_all(conn), tasks.get(conn, task_id),
+                                agent)["max_windows"]
+        windows_used = (task["windows_used"] or 0) + (windows or 0)
+        if code == RUN_BUDGET and windows is None:  # the ledger could not be read
+            windows_used = max(windows_used, max_windows)
+        mapping = map_exit(code, summary.exists(), windows_used, max_windows)
+        note = "; ".join(filter(None, [mapping.note, left_out_note(left_out)]))
+        fields = {"windows_used": windows_used, "note": note or None}
         if mapping.counted:
             fields["attempts"] = task["attempts"] + 1
         if mapping.status in ("done", "attention"):
             fields["finished_at"] = ended
         if mapping.status == "hold":  # paused: at the end of On hold
             fields["position"] = tasks.end_position(conn, "hold", task["priority"])
-        ledger_run = read_runs().get(run_key) or {}
-        spent = ledger_run.get("spent")
         switch = self._switch_either(conn, task, agent, mapping.result)
         if switch:
             # The other agent may take it: no rest, and a note that says so.
@@ -1069,6 +1069,7 @@ def limits_of(conf, task, agent=None) -> dict:
         "window_threshold": float(conf["window_limit"]),
         "week_margin": float(conf["week_margin"]),
         "window_margin": float(conf["window_margin"]),
+        "max_windows": int(task.get("max_windows") or conf["max_windows"]),
     }
 
 

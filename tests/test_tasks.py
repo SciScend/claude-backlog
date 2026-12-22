@@ -92,12 +92,22 @@ def test_move_within_and_between_groups(conn, plain_dir):
 
 def test_moving_a_finished_task_back_resets_its_attempts(conn, plain_dir):
     t = tasks.create(conn, "a", plain_dir)
-    tasks.set_status(conn, t["id"], "attention", attempts=3, note="failed",
+    tasks.set_status(conn, t["id"], "attention", attempts=3, note="failed", windows_used=6,
                      finished_at=1.0)
     moved = tasks.move(conn, t["id"], "queued")
     assert moved["attempts"] == 0
+    assert moved["windows_used"] is None
     assert moved["note"] is None
     assert moved["finished_at"] is None
+
+
+def test_a_finished_task_put_on_hold_starts_a_new_count_too(conn, plain_dir):
+    t = tasks.create(conn, "a", plain_dir)
+    tasks.set_status(conn, t["id"], "attention", windows_used=6)
+    tasks.move(conn, t["id"], "hold")
+    assert tasks.move(conn, t["id"], "queued")["windows_used"] is None
+    tasks.set_status(conn, t["id"], "hold", windows_used=2)  # paused
+    assert tasks.move(conn, t["id"], "queued")["windows_used"] == 2
 
 
 def test_cannot_move_or_edit_a_running_task(conn, plain_dir):
@@ -114,12 +124,12 @@ def test_cannot_move_or_edit_a_running_task(conn, plain_dir):
 def test_update(conn, repo, plain_dir):
     t = tasks.create(conn, "a", plain_dir)
     t = tasks.update(conn, t["id"], {"title": "New", "priority": "low", "model": "",
-                                     "max_windows": "auto", "budget": "40",
+                                     "max_windows": "4", "budget": "40",
                                      "project_dir": str(repo)})
     assert t["title"] == "New"
     assert t["priority"] == 3
     assert t["model"] is None
-    assert t["max_windows"] == "auto"
+    assert t["max_windows"] == "4"
     assert t["budget"] == 40.0
     assert t["repo_root"] == str(repo)
     assert t["base_branch"] == "main"
@@ -166,11 +176,74 @@ Then run the tests.
     assert task["threshold"] is None  # from before budgets: read and ignored
 
 
-def test_a_running_task_may_change_only_its_budget(conn, plain_dir):
+@pytest.mark.parametrize("fields, total", [
+    ("max-windows: 2\nmax-attempts: 3", "6"),
+    ("max-attempts: 3", "6"),  # 2 windows per attempt was the default
+    ("max-windows: 3", "3"),
+    ("max-windows: auto\nmax-attempts: 3", None),
+    ("max-windows: auto", None),
+    ("title: x", None),
+])
+def test_an_old_task_file_gives_the_total(conn, plain_dir, fields, total):
+    t = tasks.create(conn, **tasks.parse_task_file(
+        f"---\nproject: {plain_dir}\n{fields}\n---\nDo it\n"))
+    assert t["max_windows"] == total
+    assert "max-attempts" not in tasks.format_task_file(t)
+
+
+def test_an_old_task_file_with_bad_attempts_is_refused(plain_dir):
+    with pytest.raises(TaskError, match="max-attempts"):
+        tasks.parse_task_file(f"---\nproject: {plain_dir}\nmax-attempts: x\n---\nDo it\n")
+
+
+@pytest.mark.parametrize("saved, setting, totals", [
+    ({}, 6, {"none": None, "both": "8", "windows": "3", "attempts": "10", "auto": None}),
+    ({"max_windows": "3", "max_attempts": 2}, 6,
+     {"none": None, "both": "8", "windows": "2", "attempts": "15", "auto": None}),
+    ({"max_windows": "4"}, 12, {"windows": "3", "attempts": "20"}),
+    ({"max_attempts": 1}, 2, {"windows": "1", "attempts": "10"}),
+    ({"max_windows": "auto", "max_attempts": 5}, 6, {"windows": "5", "attempts": None}),
+    ({"max_windows": ""}, 6, {"both": "8", "attempts": None}),
+])
+def test_the_migration_multiplies_windows_and_attempts(tmp_path, saved, setting, totals):
+    """A database with windows per attempt and a number of attempts (schema 16)."""
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    for version in range(1, 17):
+        old.executescript(db.MIGRATIONS[version])
+    old.execute("UPDATE meta SET schema_version = 16")
+    for key, value in saved.items():
+        old.execute("INSERT INTO settings VALUES (?, ?)", (key, json.dumps(value)))
+    for name, windows, attempts in (("none", None, None), ("both", "4", 2),
+                                    ("windows", "1", None), ("attempts", None, 5),
+                                    ("auto", "auto", 2)):
+        old.execute("INSERT INTO tasks (id, title, prompt, project_dir, created_at, "
+                    "updated_at, max_windows, max_attempts, attempts) "
+                    "VALUES (?, ?, 'p', '/', 1, 1, ?, ?, 2)",
+                    (name, name, windows, attempts))
+    old.commit()
+    old.close()
+
+    conn = db.connect(path)
+    assert settings.get_all(conn)["max_windows"] == setting
+    found = {t["id"]: t for t in tasks.list_tasks(conn)}
+    assert {name: found[name]["max_windows"] for name in totals} == totals
+    # Those that have worked already are still in the queue, with a new count.
+    assert {(t["status"], t["windows_used"], t["attempts"]) for t in found.values()} == {
+        ("queued", None, 2)}
+    conn.close()
+    conn = db.connect(path)  # not multiplied again
+    assert settings.get_all(conn)["max_windows"] == setting
+    assert tasks.get(conn, "both")["max_windows"] == "8"
+    conn.close()
+
+
+def test_a_running_task_may_change_only_its_limits(conn, plain_dir):
     t = tasks.create(conn, "x", plain_dir)
     tasks.set_status(conn, t["id"], "running")
-    t = tasks.update(conn, t["id"], {"budget": "30", "use_leftover": True})
-    assert (t["budget"], t["use_leftover"]) == (30.0, 1)
+    t = tasks.update(conn, t["id"], {"budget": "30", "use_leftover": True,
+                                     "max_windows": 9})
+    assert (t["budget"], t["use_leftover"], t["max_windows"]) == (30.0, 1, "9")
     with pytest.raises(TaskError, match="running"):
         tasks.update(conn, t["id"], {"title": "y"})
 
@@ -200,7 +273,8 @@ def test_settings_defaults_and_validation(conn):
     assert (conf["window_margin"], conf["week_margin"]) == (3.0, 1.0)
     assert settings.update(conn, {"window_limit": 50})["window_limit"] == 50.0
     for bad in ({"threshold": 0}, {"threshold": "x"}, {"on_return": "maybe"},
-                {"nope": 1}, {"max_windows": "many"}, {"away_enabled": "yes"},
+                {"nope": 1}, {"max_windows": "many"}, {"max_windows": 0},
+                {"away_enabled": "yes"},
                 {"reserve": 101}, {"budget": 0}, {"budget": "lots"}, {"spend": "auto"},
                 {"next_week_threshold": "50"}, {"window_limit": 0},
                 {"window_limit": 150}, {"window_budget": 40},
@@ -223,6 +297,7 @@ def test_a_task_budget_is_a_percentage(conn, plain_dir):
     ({"budget": 40}, True),
     ({"use_leftover": True}, True),
     ({"title": "y"}, False),
+    ({"max_windows": 9}, False),
 ])
 def test_only_a_changed_budget_ends_a_rest(conn, plain_dir, change, ends):
     t = tasks.create(conn, "x", plain_dir)

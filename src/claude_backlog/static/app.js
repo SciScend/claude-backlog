@@ -1233,7 +1233,7 @@ function editHtml() {
   const prompt = t.prompt || (t.description ? templateWith(t.description) : "");
   const opt = (value, label, current) => `<option value="${value}"${String(current ?? "") === value ? " selected" : ""}>${label}</option>`;
   return `<form id="edit-form" data-id="${esc(t.id)}" class="edit">
-    ${locked ? '<p class="note-box">The task is running. Only its weekly budget and "Use what I leave unused" can change now; stop it to edit the rest.</p>' : ""}
+    ${locked ? '<p class="note-box">The task is running. Only its weekly budget, "Use what I leave unused" and "Max 5-hour windows" can change now; stop it to edit the rest.</p>' : ""}
     ${drafting ? '<p class="note-box">Claude is writing the prompt. It can be edited once the draft is done.</p>' : ""}
     <label>Title <input name="title" value="${esc(t.title)}" ${locked || drafting ? "disabled" : ""}></label>
     <label>Prompt <textarea name="prompt" rows="16" ${locked || drafting ? "disabled" : ""}>${esc(prompt)}</textarea></label>
@@ -1247,8 +1247,7 @@ function editHtml() {
       <label>Priority <select name="priority" ${locked ? "disabled" : ""}>${opt("1", "High", t.priority)}${opt("2", "Normal", t.priority)}${opt("3", "Low", t.priority)}</select></label>
       <label>Model <input name="model" value="${esc(t.model || "")}" placeholder="Default" ${locked ? "disabled" : ""}></label>
       <label>Effort <select name="effort" ${locked ? "disabled" : ""}>${opt("", "Default", t.effort)}${["low", "medium", "high", "xhigh", "max"].map((e) => opt(e, e, t.effort)).join("")}</select></label>
-      <label>5-hour windows per attempt <input name="max_windows" value="${esc(t.max_windows || "")}" placeholder="Default" title="How many 5-hour windows a task works in a row before the other tasks get a turn and its attempt is counted" ${locked ? "disabled" : ""}></label>
-      <label>Attempts <input name="max_attempts" type="number" min="1" value="${esc(t.max_attempts || "")}" placeholder="Default" ${locked ? "disabled" : ""}></label>
+      <label>Max 5-hour windows <input name="max_windows" type="number" min="1" value="${esc(t.max_windows || "")}" placeholder="Default (${esc(state.settings.max_windows)})" title="How many 5-hour windows the task may use in all. If it is not finished after the last one, it goes to Needs attention and the next task starts."></label>
       <label>Continue the previous session <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is the setting in Settings, Queue" ${locked ? "disabled" : ""}>${opt("", `Default (${state.settings.resume_session ? "yes" : "no"})`, t.resume_session)}${opt("1", "Yes", t.resume_session)}${opt("0", "No", t.resume_session)}</select></label>
       <label>Agent <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left. Another agent starts a new session." ${locked ? "disabled" : ""}>${opt("", `Default (${esc(AGENT_NAMES[state.settings.default_agent] || "Claude")})`, t.agent)}${Object.entries(AGENT_NAMES).map(([v, l]) => opt(v, l, t.agent)).join("")}</select></label>
     </div>
@@ -1900,7 +1899,6 @@ function formData() {
   const form = $("#new-form");
   const data = Object.fromEntries(new FormData(form).entries());
   for (const k of Object.keys(data)) if (data[k] === "") delete data[k];
-  if (data.max_attempts) data.max_attempts = Number(data.max_attempts);
   data.use_leftover = form.use_leftover.checked;
   if ($("#base-branch-wrap").hidden) delete data.base_branch;
   if ((data.base_branch || "").startsWith("after:")) {
@@ -2003,7 +2001,6 @@ async function openSettings() {
   form.max_windows.value = s.max_windows;
   form.parallel.value = s.parallel;
   form.resume_session.checked = s.resume_session;
-  form.max_attempts.value = s.max_attempts;
   form.project_roots.value = s.project_roots.join("\n");
   form.tailscale_login.value = s.tailscale_login;
   form.prompt_template.value = s.prompt_template;
@@ -2076,10 +2073,9 @@ function setupSettings() {
       effort: form.effort.value,
       draft_model: form.draft_model.value,
       draft_effort: form.draft_effort.value,
-      max_windows: form.max_windows.value,
+      max_windows: Number(form.max_windows.value),
       parallel: Number(form.parallel.value),
       resume_session: form.resume_session.checked,
-      max_attempts: Number(form.max_attempts.value),
       project_roots: form.project_roots.value.split("\n").map((s) => s.trim()).filter(Boolean),
       tailscale_login: form.tailscale_login.value,
       prompt_template: form.prompt_template.value,

@@ -239,18 +239,29 @@ and when it goes on.
 A full 5-hour window costs about 7-8% of the week, whatever the model, so the
 account can spend only about 1.5% of the week per hour.
 
-Each attempt at a task may use two 5-hour windows by default (a window
-stopped at the 5-hour ceiling counts as one). This is the length of a
-task's turn, not a spending limit: a task that is not finished goes back to
-its place in the queue, the other tasks get their turn, and it is tried
-again, up to three attempts, after which it needs your attention.
+**Max 5-hour windows** says how long a task may work: the number of 5-hour
+windows it may use in all (default 6, in Settings, Queue; or per task). The
+task works until the window is used up, waits for the reset, and goes on in
+the next one; the other tasks wait for it. If it is not finished after its
+last window, it goes to Needs attention ("Not finished after 6 five-hour
+windows. Run again to continue.") and the next task starts. The weekly budget
+protects against spending too much, this against a task that never ends. To
+let another task go first, pause the long one or put it on hold.
+
+- A window counts when the task got at least half of it: of the usage the
+  5-hour ceiling allows, or of its five hours. So a task that starts shortly
+  before the ceiling does not lose a window. Smaller parts add up, and count
+  as one window when they make a whole one.
+- The windows used stay counted over Pause, Stop and the weekly limits. **Run
+  again** starts a new count.
+- You can change the number at any time, also while the task runs.
 
 The next attempt of a task that did not finish (its windows or budget used
 up, the weekly limit, Stop now, Pause) continues the Claude session the
 previous attempt left, so agents that session started can be continued
 instead of starting over. An attempt starts a new session instead when it
 is the task's first, when the previous one ended done or needing attention
-(except "not finished after N attempt(s)": **Run again** then continues the
+(except when it used up its 5-hour windows: **Run again** then continues the
 session), when you changed the task's prompt since, or after **Start fresh** in the
 task's panel. The Attempts table in the panel shows which it was. Turn it
 off for all tasks with "Continue the previous session" in Settings, Queue
@@ -276,7 +287,7 @@ and a "never above" for Codex; a task's budget counts in the
 pool of the agent that does it. The usage of Codex is read with cclimits and
 shown under the usage bars when Codex is signed in or a task uses it. Plans without a 5-hour window (some ChatGPT plans
 have only a weekly one) work too: the 5-hour ceiling does not apply there, and
-"5-hour windows per attempt" counts 5 hours of work each. A free ChatGPT plan
+each of the task's "Max 5-hour windows" is 5 hours of work. A free ChatGPT plan
 may not include the Codex CLI or may allow very little; the board then shows
 what cclimits reports.
 
@@ -419,9 +430,11 @@ max-windows: 3
 Migrate every call in src/api/ from the v1 client to the v2 client. ...
 ```
 
-Optional fields: `status: hold`, `budget` (weekly %), `use-leftover: yes|no`, `max-attempts`, `resume-session: yes|no`,
+Optional fields: `status: hold`, `budget` (weekly %), `use-leftover: yes|no`, `resume-session: yes|no`,
 `agent: claude|codex|either`,
-`base-branch`, `after` (the id of a task to start after). Without `project`, `add` uses the git root of the
+`base-branch`, `after` (the id of a task to start after). `max-windows` is the
+total for the task; in an older file with `max-attempts` too, the product of
+the two is. Without `project`, `add` uses the git root of the
 file's folder.
 
 ## Where things are

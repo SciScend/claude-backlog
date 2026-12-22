@@ -7,7 +7,7 @@ import math
 import time
 
 from claude_nightshift import agents, control, events
-from claude_nightshift.budget import DEFAULT_MIN_WINDOW_LEFT, FIVE_HOURS, MIN_WINDOW_SECONDS
+from claude_nightshift.budget import DEFAULT_MIN_WINDOW_LEFT, FIVE_HOURS
 from claude_nightshift.ledger import reading_as_usage
 from claude_nightshift.logsetup import get_logger
 from claude_nightshift.session import classify, run_session
@@ -232,6 +232,7 @@ def spend_watch_thread(budget, interval) -> None:
         else:
             # Pick up what the other runs' readings attributed to this one.
             ledger.refresh()
+        budget.look_at_window()
         stop = budget.session_stop()
         if stop and control.get_current_process() is not None:
             _stop_session(*stop)
@@ -245,11 +246,13 @@ CLOCK_CHECK_SECONDS = 30
 
 def window_clock_thread(budget, interval=CLOCK_CHECK_SECONDS) -> None:
     """For a pool without a 5-hour window: stop the running session once the
-    run's session time has used its windows (-w N, 5 hours each), so an
-    attempt still ends and other tasks get a turn."""
+    run's session time has used its windows (-w N, 5 hours each), so a
+    task that is never finished still ends."""
     while not control.interruptible_sleep(interval):
         if control.get_current_process() is None:
             continue
+        if budget.no_short_window:
+            budget.look_at_window()
         if budget.clock_windows_spent():
             reason = (f"{budget.max_windows} x 5 hours of session time used "
                       f"(this plan has no 5-hour window)")
@@ -257,6 +260,16 @@ def window_clock_thread(budget, interval=CLOCK_CHECK_SECONDS) -> None:
             control.set_stop(reason, kind="run_budget")
             control.terminate_process(control.get_current_process())
             break
+
+
+def _window_over(budget, at_limit=False) -> bool:
+    """There is no room left in the 5-hour window: judge it (``-w``). True
+    when it was the run's last one; there is no reset to wait for then."""
+    budget.windows.over(at_limit)
+    spent = budget.windows_spent()
+    if spent:
+        logger.warning(f"Not starting another session: {spent}")
+    return bool(spent)
 
 
 def _week_ends_before(budget, usage, target) -> bool:
@@ -468,6 +481,7 @@ def run(
     interruptions = 0  # how many such sessions in a row
     resuming = bool(resume_session)  # the next session resumes resume_session
     retries = 0
+    limit_waits = 0  # resets waited out that -w bounds: not --max-retries
     deferrals = 0
     session_id = resume_session
     cached_usage = None
@@ -579,6 +593,8 @@ def run(
             )
         elif not ready and _week_ends_before(budget, usage, reset_at):
             return Outcome.WEEK_ENDED
+        elif not ready and _window_over(budget):
+            return Outcome.RUN_BUDGET
         elif not ready:
             deferrals += 1
             if reset_at:
@@ -621,9 +637,10 @@ def run(
             first_run = False
         else:
             cmd, strategy = build_resume_command(
-                retries, compress_after, session_id, original_task, base_flags
+                retries + limit_waits, compress_after, session_id, original_task,
+                base_flags
             )
-            logger.info(f"Resume {retries} using {strategy}")
+            logger.info(f"Resume {retries + limit_waits} using {strategy}")
 
         logger.info(f"Running: {' '.join(cmd)}")
 
@@ -635,12 +652,14 @@ def run(
         ledger = budget.ledger
         if ledger:
             ledger.session(True)
-        budget.session_started_at = time.time()
+        budget.session_begins(usage)
+        seconds = None
         try:
             session = run_session(cmd, structured=structured, ledger=ledger)
+            seconds = session.duration
+            budget.look_at_window(session.usage)
         finally:
-            budget.session_seconds += time.time() - budget.session_started_at
-            budget.session_started_at = None
+            budget.session_ended(seconds)
             if ledger:
                 ledger.session(False)
         if resuming:
@@ -675,10 +694,10 @@ def run(
             # A ceiling, the weekly line or a stale figure: the gate waits as
             # long as it holds, and the same session goes on. It is no failed
             # attempt, so it does not count as a retry.
-            if control.stop_kind() == "window_limit" and (
-                    session.duration is None or session.duration >= MIN_WINDOW_SECONDS):
-                budget.windows_used += 1
+            at_limit = control.stop_kind() == "window_limit"
             control.clear_stop()
+            if at_limit and _window_over(budget, at_limit=True):
+                return Outcome.RUN_BUDGET
             paused = True
             interruptions = 0
             if session_id is None:
@@ -719,6 +738,8 @@ def run(
 
         if outcome == "limit":
             budget.note_window(window_start_usage, session.usage, session.duration)
+            if _window_over(budget):
+                return Outcome.RUN_BUDGET
             target = resolve_wait_target(session)
             # The stream's reading may lack the weekly reset time; the gate's has it.
             if (_week_ends_before(budget, session.usage, target)
@@ -739,7 +760,10 @@ def run(
 
             # Usage is stale after a multi-hour sleep; force a fresh check.
             cached_usage = None
-            retries += 1
+            if budget.max_windows is None:
+                retries += 1
+            else:
+                limit_waits += 1  # -w bounds these
             continue
 
         if outcome == "max_turns":

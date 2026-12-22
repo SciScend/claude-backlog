@@ -64,7 +64,27 @@ claude-nightshift -w 2 "big refactor"
 ```
 
 At most two 5-hour windows, then stop, even if the threshold is nowhere near.
-Use it when you know what a task is worth.
+Use it when you know what a task is worth. When the last window is used up the
+run exits `4` at once; it does not wait for a reset it may not use.
+
+**Which windows count.** Only those the run got a fair part of, at least half.
+The part is the larger of two figures: how far the window's usage rose during
+the run's sessions, of what the window allows (`--window-threshold` less
+`--window-margin`, or 100%), and the session time in the window, of 5 hours. So
+a window that was more than half spent when the run came to it does not count.
+Smaller parts are added up, each as at least a tenth of a window, and count as
+one when they make a whole one, so the run still ends. A stay of less than 15
+minutes is always such a smallest part. Without a 5-hour figure, a window that
+ended on the limit counts in full.
+
+**One count for several runs.** `--windows-used N` says how many of the `-w`
+windows earlier runs of the same `--task-key` used. The run then goes on with
+the count, and with the window the last run left unfinished. `windows` in
+`--runs-json` is what each run added:
+
+```bash
+claude-nightshift -w 6 --windows-used 2 --run-id api-3 --task-key api "a task"
+```
 
 ### `-w auto` — spread what's left over the time that's left
 
@@ -146,8 +166,8 @@ on a number it has. With `--window-threshold` or `--window-budget` it is the
 other way round: without a figure nothing starts.
 
 **A stub is also not a window for accounting.** A session that hits the limit
-within 15 minutes ran in a window that was already spent, so it is neither
-counted against `-w` nor used as a sample of what a window costs. It does still
+within 15 minutes ran in a window that was already spent, so for `-w` it is
+only a tenth of a window, and it is no sample of what a window costs. It does still
 spend real weekly budget, so a tight run ceiling can still stop the run — which
 is the other reason to leave this gate on.
 
@@ -182,7 +202,7 @@ Claude, waits for the window's reset and resumes the same session:
 5-hour window limit reached. Resuming at 2026-09-04 15:40:00 (~92.0 minutes).
 ```
 
-This is not an exit. Such a window counts towards `-w` (when that uses up
+This is not an exit. Such a window counts towards `-w` like any other (when that uses up
 `-w`, the run exits `4` at once rather than wait for a reset it may not
 use), but it is not a sample of what a full window costs. The figure comes
 in whole percent and is checked every two minutes, so a run can go a few
@@ -266,7 +286,8 @@ claude-nightshift -t 95 --reserve 50 --run-id api-1 --task-key api \
 ### `--limits-file` - changing the limits of a running run
 
 `--limits-file FILE` is a JSON file with any of `threshold`, `reserve`,
-`task_budget`, `use_leftover` and `window_threshold`. It is read again before
+`task_budget`, `use_leftover`, `window_threshold`, `window_budget`,
+`window_margin`, `week_margin` and `max_windows` (`-w N`). It is read again before
 every session, during one and during a wait for the window limit, so a wrapper (such as claude-backlog) can
 change the limits of a run that is already going.
 
@@ -320,7 +341,7 @@ enforced — always the *lower* of your threshold and the auto allowance.
 
 | Message | Meaning |
 |---|---|
-| `window budget spent — 2 of 2 five-hour window(s) used` | `-w` count exhausted. |
+| `window budget spent - 2 of 2 five-hour window(s) used` | `-w` count exhausted. |
 | `7-day usage X% is at or above the run ceiling Y%` | The `auto` allowance for this run is gone. The week isn't — a new run gets a fresh share. |
 | `7-day usage X% is at or above the threshold Y%` | The real wall. |
 | `another window would reach ~X%, past the ceiling Y%` | `--no-overshoot` declined to start a window that wouldn't fit. |
@@ -459,6 +480,7 @@ Everything after `--` is passed to `claude` verbatim; nightshift only adds
 | Flag | Default | Purpose |
 |---|---|---|
 | `-f, --task-file FILE` | - | Read the task prompt from a file, `-` for stdin. Not together with a task argument. |
+| `--windows-used N` | new count | With `-w N` and `--run-id`: the windows that earlier runs of the task used. |
 | `--min-window-left` | 5 | Minimum % of the 5-hour window left before a session may start; `0` disables. |
 | `--window-threshold` | 100 | Work in a 5-hour window only below this % of it (all usage, yours too); at the limit wait for the reset, also stopping and later resuming a running session. |
 | `--run-id ID` | - | Name the run in the shared ledger. Needed for `--spend` and `--task-budget`. |
@@ -473,7 +495,7 @@ Everything after `--` is passed to `claude` verbatim; nightshift only adds
 | `--min-week-left` | 0 | Points of the week that must be free for a session to start. |
 | `--use-leftover` | off | With `--task-budget`: go on with the released part of the reserve. |
 | `--limits-file FILE` | - | JSON with limits that are read again before and during sessions. |
-| `-r, --max-retries` | 10 | Resume attempts across limits and turn caps. |
+| `-r, --max-retries` | 10 | Resume attempts across limits and turn caps. With `-w`, waits for a reset do not count: `-w` bounds them. |
 | `--resume` | off | Resume the last Claude session. |
 | `--resume-session ID` | - | Start by continuing Claude session ID; if that fails at once, start the task afresh. |
 | `--session-file FILE` | - | Write the id of the run's Claude session to FILE as soon as it is known. |

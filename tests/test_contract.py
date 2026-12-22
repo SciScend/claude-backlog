@@ -5,9 +5,9 @@ tests stands in for must hold for the real one."""
 import sys
 
 import pytest
-from claude_nightshift import agents, cli, events
+from claude_nightshift import agents, budget, cli, events, ledger
 
-from claude_backlog import runner, tasks, usage
+from claude_backlog import runner, settings, tasks, usage
 from claude_backlog.runner import Runner
 from test_runner import FakeInhibitor
 
@@ -41,6 +41,22 @@ def test_the_board_reads_the_real_events(tmp_path):
         events.set_events_file(None)
 
 
+def test_the_board_reads_the_windows_a_run_counted(monkeypatch, tmp_path):
+    """--runs-json of the real nightshift gives ``windows`` per run."""
+    monkeypatch.setenv("NIGHTSHIFT_LEDGER_PATH", str(tmp_path / "ledger.json"))
+    monkeypatch.setenv("CLAUDE_BACKLOG_NIGHTSHIFT",
+                       f"{sys.executable} -m claude_nightshift")
+    run = ledger.Ledger("t-1", key="t")
+    run.start()
+    run.set_windows(2, {"parts": 0.4})
+    assert usage.read_runs()["t-1"]["windows"] == 2
+
+
+def test_the_real_nightshift_reads_every_limit(conn, plain_dir, tmp_path):
+    limits = runner.limits_of(settings.get_all(conn), tasks.create(conn, "x", plain_dir))
+    assert set(limits) <= set(budget.Budget.LIMITS)
+
+
 def _attempt_args(conn, plain_dir, calls, **task_fields):
     task = tasks.create(conn, "do it", plain_dir, **task_fields)
     r = Runner(inhibitor=FakeInhibitor(), notifier=lambda t, b: None)
@@ -60,10 +76,12 @@ def test_the_real_nightshift_accepts_what_the_runner_passes(conn, plain_dir, pla
                                                             calls, fields):
     # A first attempt that stops unfinished, and a second one that continues
     # its session: every option the runner passes appears in one of them.
-    plan({"exit": 4, "session_id": "sess-1"}, {"exit": 0, "summary": True})
+    plan({"exit": 4, "windows": 1, "session_id": "sess-1"}, {"exit": 0, "summary": True})
     _, args = _attempt_args(conn, plain_dir, calls, **fields)
     assert len(args) == 2
     assert "--resume-session" in args[1]
+    assert "--windows-used" not in args[0], "a new count"
+    assert args[1][args[1].index("--windows-used") + 1] == "1"
     try:
         for one in args:
             # nightshift checks its options (argparse, then main's own checks)

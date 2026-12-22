@@ -62,7 +62,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-e", "--effort", default=None,
                    choices=["low", "medium", "high", "xhigh", "max"])
     p.add_argument("-w", "--max-windows", default=None,
-                   help="5-hour windows one attempt may use: a number or 'auto'")
+                   metavar="N",
+                   help="how many 5-hour windows the task may use in all before it "
+                        "needs your attention (default: the setting, 6)")
     p.add_argument("-b", "--budget", default=None, metavar="PCT",
                    help="how much of the week the task may spend, over all its "
                         "attempts (default: the setting, 25)")

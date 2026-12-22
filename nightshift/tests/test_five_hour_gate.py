@@ -117,13 +117,14 @@ def test_real_window_is_charged_and_sampled(saved_samples):
     assert b.window_cost == 7.0
 
 
-def test_window_entered_half_spent_counts_but_does_not_price(saved_samples):
-    """Charged (it ran), but its delta is a fragment, not a window's price."""
+def test_window_entered_half_spent_neither_counts_nor_prices(saved_samples):
+    """40% of a window is no fair part of it, and its delta is a fragment, not
+    a window's price."""
     b = Budget(70.0, max_windows=1)
     b.note_window(
         usage(weekly=24.0, five=60.0), usage(weekly=27.0, five=100.0), duration=2 * 3600
     )
-    assert b.windows_used == 1
+    assert b.windows_used == 0
     assert saved_samples() == []
     assert not b.cost_is_measured
 
