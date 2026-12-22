@@ -541,17 +541,33 @@ the `/backlog` skill follows it (`claude-backlog template` prints it).
   bottom of the screen).
 - **Two usage bars** with names, "5 hours" and "This week": the
   percentage, the bar with a mark at the common ceiling, and when the
-  window resets. The mark is only a sign: it is not dragged or clicked.
+  window resets. The mark is a handle that changes the ceiling (below).
   Hovering the mark says where the tasks begin to stop (a little before
   it); hovering the week says how it is split and, when time limits it
   more than the ceiling does, what can still be used: "You ~52%, tasks
   ~28%. At most ~6% more can be used before the reset."
+- **Dragging a mark** changes its common ceiling: "5 hours" the setting
+  `window_limit`, "This week" the setting `threshold`. It moves in whole
+  percents from 1 to 100; the filled part, the usage, does not move, and
+  a click elsewhere on the bar does nothing. While it is dragged, the
+  value is next to it ("Never above 80%"). Nothing is saved by the drag:
+  after the release the two settings below the bars give their place to
+  "Never above 80% in 5 hours" with Save and Cancel (so the header keeps
+  its height), Enter saves, and Escape or Cancel puts the mark back. A
+  release at the old value asks nothing. If both marks were moved, one Save
+  or Cancel is for both. A drawing of the board after a server event
+  keeps a value that is not saved yet. The marks have the `slider` role,
+  and the arrow keys move them by 1, with the same confirmation. A mark at
+  100 (no ceiling) stays visible at the end of the bar, so it can be
+  dragged back. On the phone the rows are higher, so a finger can take
+  the mark.
 - **Never above 90%** and **Keep for me 50%, 20% left** ("used up" when
   nothing is left): two settings that look the same; a click opens an
-  input in place (Enter saves, Esc leaves it). The 5-hour ceiling is
-  changed in Settings. While they are changed, here or in Settings, a
-  warning appears under the fields when "never above" minus "keep for me"
-  is under 10 points: "Tasks get almost no room at the start of the week.
+  input in place (Enter saves, Esc leaves it). The 5-hour ceiling has no
+  such button: it is changed with its mark or in Settings. While they are
+  changed, here, with the mark of the week or in Settings, a warning
+  appears under the fields when "never above" minus "keep for me" is
+  under 10 points: "Tasks get almost no room at the start of the week.
   They get more as your share shrinks." It does not block saving.
 - **Codex** has a line of its own with the same figures, shown only when
   its usage can be read (Codex is signed in) or a task uses it.
@@ -1603,6 +1619,12 @@ Decided in review (2026-10-18):
     15%, generous enough to stop only a task that goes round in circles. What a
     task used is shown with a tilde, because it is an estimate (section 4,
     "Ceilings and budgets").
+17. **The marks on the usage bars can be dragged** (2026-12-22). Before,
+    a mark was only a sign, and the 5-hour ceiling was changed only in
+    Settings. Now a mark is a handle for its common ceiling (section 3,
+    "Header"). A lower ceiling can stop a running session, so a drag only
+    proposes a value, and Save confirms it. "Keep for me", the margins and
+    Codex's limits have no handle.
 
 ## 15. Other agents (Codex)
 
