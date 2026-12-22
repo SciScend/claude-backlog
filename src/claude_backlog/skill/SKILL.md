@@ -1,6 +1,6 @@
 ---
 name: backlog
-description: Put a task into the claude-backlog queue so Claude Code does it later, unattended, while the user is away. Use when the user types /backlog, or asks to add a task to the backlog, queue it for later, or let Claude do it overnight or while they are out. Writes a self-contained prompt from the conversation and the project, shows it, and adds it with `claude-backlog add` after the user's OK.
+description: Put a task into the claude-backlog queue so a coding agent (Claude Code or Codex) does it later, unattended, while the user is away. Use when the user types /backlog or $backlog, or asks to add a task to the backlog, queue it for later, or have it done overnight or while they are out. Writes a self-contained prompt from the conversation and the project, shows it, and adds it with `claude-backlog add` after the user's OK.
 ---
 
 <!-- installed by claude-backlog; 'claude-backlog install' keeps it up to date -->
@@ -9,7 +9,7 @@ description: Put a task into the claude-backlog queue so Claude Code does it lat
 
 The task will run later with nobody at the keyboard: no questions can be
 asked and no one will approve anything. The prompt you write is all the
-next Claude session will know, so it must stand on its own.
+next agent session will know, so it must stand on its own.
 
 ## Steps
 
@@ -52,7 +52,7 @@ next Claude session will know, so it must stand on its own.
      for a test that fails before the change when that fits);
    - **Milestones**: for a long task, steps in order that can each be
      checked on their own;
-   - **When unsure**: which choices Claude may make alone, which the user
+   - **When unsure**: which choices the agent may make alone, which the user
      wants to make (they end up in the summary instead of being guessed),
      and what to do if something blocks the task.
 
@@ -64,7 +64,10 @@ next Claude session will know, so it must stand on its own.
 6. **Propose it.** Show the title (short, imperative), the priority (high,
    normal or low; normal unless the user said otherwise), the project folder,
    and the full prompt. Mention a model or effort only if the task needs one
-   that differs from the defaults. If step 3 found a task to start after,
+   that differs from the defaults. Say which agent will do it: the default
+   (the board's setting) unless the user named one; `codex` for Codex,
+   `claude` for Claude Code, or `either` when the user does not mind which,
+   so the queue can use whichever has usage left. If step 3 found a task to start after,
    name it and say which files the two share. If step 3 found uncommitted
    changes, say so: list the files (the first 20 and how many more), say that they are
    not part of the task's starting point, and offer to commit them first,
@@ -92,7 +95,8 @@ next Claude session will know, so it must stand on its own.
    PROMPT
    ```
 
-   Add `--hold` if the user wants it on hold rather than in the queue.
+   Add `--hold` if the user wants it on hold rather than in the queue, and
+   `--agent claude|codex|either` if the user chose an agent.
    If step 3 found a task to start after and the user agreed, add
    `--after <its id>`: the task then waits for that task and starts from
    its branch.

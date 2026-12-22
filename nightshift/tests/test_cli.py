@@ -165,6 +165,7 @@ def test_usage_json_prints_both_windows(monkeypatch, capsys):
     shares = data.pop("shares")
     assert shares["kept"] == 0 and shares["ceiling"] == 70.0
     assert data.pop("window_cost") > 0
+    assert data.pop("agent") == "claude"
     assert data == {
         "weekly_pct": 42.0,
         "weekly_resets": 1800000000,

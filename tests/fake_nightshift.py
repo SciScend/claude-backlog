@@ -34,10 +34,19 @@ def main():
             print("claude-nightshift: error: unrecognized arguments: --capabilities",
                   file=sys.stderr)
             return 2
+        codex = os.environ.get("FAKE_NS_CODEX") == "1"
         print(json.dumps({"name": "claude-nightshift", "version": "9.9",
-                          "protocol": int(protocol)}))
+                          "protocol": int(protocol),
+                          "agents": {"claude": {"cli": True, "usage": "oauth/usage"},
+                                     "codex": {"cli": codex, "usage": "cclimits"}}}))
         return 0
     if "--usage-json" in args:
+        agent = args[args.index("--agent") + 1] if "--agent" in args else "claude"
+        if agent == "codex":
+            print(json.dumps({"weekly_pct": 41.0, "weekly_resets": 1792400400.0,
+                              "five_hour_pct": None, "five_hour_resets": None,
+                              "source": "fake", "observed_at": 1.0, "agent": "codex"}))
+            return 0
         print(json.dumps({"weekly_pct": 12.0, "weekly_resets": 1792400400.0,
                           "five_hour_pct": 3.0, "five_hour_resets": 1792243200.0,
                           "source": "fake", "observed_at": 1.0}))

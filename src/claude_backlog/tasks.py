@@ -13,8 +13,11 @@ from pathlib import Path
 from claude_backlog import db, gitops, paths, settings
 
 __all__ = [
+    "AGENTS",
     "STATUSES",
     "PAUSED_NOTE",
+    "agent_of",
+    "other_agent",
     "end_position",
     "PRIORITIES",
     "TaskError",
@@ -45,11 +48,15 @@ __all__ = [
 STATUSES = ("drafting", "hold", "queued", "running", "done", "attention", "archived")
 PRIORITIES = {"high": 1, "normal": 2, "low": 3}
 PRIORITY_NAMES = {v: k for k, v in PRIORITIES.items()}
+# Who does a task (design section 15). "either": Claude or Codex, whichever
+# pool has room; the agents that run sessions are RUN_AGENTS.
+AGENTS = ("claude", "codex", "either")
+RUN_AGENTS = ("claude", "codex")
 
 # Fields that can be changed while a task is not running.
 EDITABLE = {"title", "prompt", "priority", "model", "effort", "max_windows", "budget",
             "use_leftover", "window_limit", "max_attempts", "resume_session",
-            "project_dir", "base_branch", "after_task"}
+            "project_dir", "base_branch", "after_task", "agent"}
 # Fields that can be changed while it runs too: nightshift reads them again
 # from the task's limits file (design section 4, "Budgets").
 RUNNING_EDITABLE = {"budget", "use_leftover", "window_limit"}
@@ -127,6 +134,36 @@ def _clean_window_limit(value):
         raise TaskError("the 5-hour window limit must be a percentage above 0 and "
                         "at most 100")
     return pct
+
+
+def _clean_agent(value):
+    """claude, codex or either; None for the setting."""
+    if value is None:
+        return None
+    word = str(value).strip().lower()
+    if word in ("", "default"):
+        return None
+    if word not in AGENTS:
+        raise TaskError(f"the agent must be one of {', '.join(AGENTS)}")
+    return word
+
+
+def other_agent(agent: str) -> str:
+    """The agent that is not ``agent``."""
+    return "codex" if agent == "claude" else "claude"
+
+
+def agent_of(task: dict, default_agent: str = "claude") -> str:
+    """The agent that does ``task``'s next attempt: its own agent, else the
+    setting; for "either", the agent it uses now (that of its last attempt,
+    or the setting's when that names one, else Claude)."""
+    chosen = task.get("agent") or default_agent or "claude"
+    if chosen in RUN_AGENTS:
+        return chosen
+    current = task.get("current_agent")
+    if current in RUN_AGENTS:
+        return current
+    return default_agent if default_agent in RUN_AGENTS else "claude"
 
 
 def _flag(value) -> int:
@@ -280,7 +317,7 @@ def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
            status="queued", model=None, effort=None, max_windows=None, budget=None,
            use_leftover=False, window_limit=None, max_attempts=None, base_branch=None,
            after_task=None, description=None, merge_ref=None,
-           resume_session=None) -> dict:
+           resume_session=None, agent=None) -> dict:
     """A new task. Without a prompt but with a description, the task is
     "drafting" until Claude has written its prompt (see start_draft), and
     ``status`` is where it goes then. ``merge_ref`` is set for a task that
@@ -313,9 +350,9 @@ def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
                    base_branch, after_task, status, priority, position, model, effort,
                    max_windows, budget, use_leftover, window_limit, max_attempts,
                    resume_session, description, draft_target, merge_ref, created_at,
-                   updated_at)
+                   updated_at, agent)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (task_id, title, prompt, str(project),
              info.root if info else None, info.subdir if info else None,
              base_branch if info else None, after_task, status, prio,
@@ -323,7 +360,7 @@ def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
              _clean_max_windows(max_windows), _clean_budget(budget), _flag(use_leftover),
              _clean_window_limit(window_limit), max_attempts, _choice(resume_session),
              description,
-             draft_target, merge_ref if info else None, now, now),
+             draft_target, merge_ref if info else None, now, now, _clean_agent(agent)),
         )
     return get(conn, task_id)
 
@@ -360,6 +397,10 @@ def update(conn, task_id, changes: dict) -> dict:
             value = _choice(value)
         elif key == "window_limit":
             value = _clean_window_limit(value)
+        elif key == "agent":
+            value = _clean_agent(value)
+            if value != task["agent"]:
+                clean["current_agent"] = None
         elif key in ("title", "prompt"):
             value = (value or "").strip()
             if not value:
@@ -596,7 +637,7 @@ def delete(conn, task_id) -> None:
 
 FILE_FIELDS = ("title", "project", "priority", "status", "model", "effort",
                "max-windows", "budget", "use-leftover", "window-limit", "max-attempts",
-               "resume-session", "base-branch", "after")
+               "resume-session", "base-branch", "after", "agent")
 # Fields of task files written before budgets (2026-12-01): read and ignored.
 OLD_FILE_FIELDS = ("spend", "threshold", "next-threshold")
 
@@ -648,6 +689,8 @@ def parse_task_file(text: str, default_project=None) -> dict:
         kwargs["max_attempts"] = int(meta["max-attempts"])
     if meta.get("resume-session"):
         kwargs["resume_session"] = _choice(meta["resume-session"])
+    if meta.get("agent"):
+        kwargs["agent"] = _clean_agent(meta["agent"])
     return kwargs
 
 
@@ -660,7 +703,7 @@ def format_task_file(task: dict) -> str:
              f"priority: {PRIORITY_NAMES[task['priority']]}"]
     if task["status"] == "hold":
         lines.append("status: hold")
-    for key, field in (("model", "model"), ("effort", "effort"),
+    for key, field in (("agent", "agent"), ("model", "model"), ("effort", "effort"),
                        ("max-windows", "max_windows"), ("budget", "budget"),
                        ("window-limit", "window_limit"),
                        ("max-attempts", "max_attempts"), ("base-branch", "base_branch"),

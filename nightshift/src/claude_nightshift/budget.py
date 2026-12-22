@@ -64,7 +64,9 @@ def state_path() -> str:
     Overridable with ``$NIGHTSHIFT_STATE_PATH`` so tests — and users with an
     unusual ``$HOME`` — do not have to touch the real file.
     """
-    return os.path.expanduser(os.environ.get(STATE_PATH_ENV) or DEFAULT_STATE_PATH)
+    from claude_nightshift.agents import pool_path
+
+    return pool_path(os.path.expanduser(os.environ.get(STATE_PATH_ENV) or DEFAULT_STATE_PATH))
 
 
 def max_windows_arg(value):
@@ -250,6 +252,11 @@ class Budget:
         self.requested_windows = max_windows  # int, "auto", or None
         self.max_windows = None if max_windows == "auto" else max_windows
         self.windows_used = 0
+        # Plans without a 5-hour window (some Codex plans): windows are then
+        # counted as 5-hour blocks of session time (design section 15).
+        self.no_short_window = False
+        self.session_seconds = 0.0  # session time of the ended sessions
+        self.session_started_at = None  # when the running session started
 
         # Tightened by plan() in auto mode; otherwise the threshold is the ceiling.
         self.run_ceiling = threshold
@@ -269,6 +276,16 @@ class Budget:
         self.window_cost = measured if measured else DEFAULT_WINDOW_COST
         self.cost_is_measured = measured is not None
         self._planned = False
+
+    def clock_windows_spent(self, now=None) -> bool:
+        """With no 5-hour window: has this run's session time used up its
+        windows? Always False while the pool has a 5-hour window."""
+        if not self.no_short_window or not isinstance(self.max_windows, (int, float)):
+            return False
+        total = self.session_seconds
+        if self.session_started_at is not None:
+            total += (now or self.clock()) - self.session_started_at
+        return total >= self.max_windows * FIVE_HOURS
 
     def plan(self, usage) -> None:
         """Derive the run ceiling and window count from the first usage reading.

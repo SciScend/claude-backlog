@@ -16,7 +16,7 @@ from claude_backlog import paths
 
 __all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 MIGRATIONS = {
     1: """
@@ -130,6 +130,14 @@ MIGRATIONS = {
     # setting (design section 6, "Continuing the session").
     12: """
     ALTER TABLE tasks ADD COLUMN resume_session INTEGER;
+    """,
+    # Other agents (design section 15): the task's agent (claude, codex,
+    # either; NULL for the setting), the agent an "either" task uses now,
+    # and the agent of each attempt.
+    13: """
+    ALTER TABLE tasks ADD COLUMN agent TEXT;
+    ALTER TABLE tasks ADD COLUMN current_agent TEXT;
+    ALTER TABLE runs ADD COLUMN agent TEXT;
     """,
 }
 

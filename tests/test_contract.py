@@ -5,7 +5,7 @@ tests stands in for must hold for the real one."""
 import sys
 
 import pytest
-from claude_nightshift import cli, events
+from claude_nightshift import agents, cli, events
 
 from claude_backlog import runner, tasks, usage
 from claude_backlog.runner import Runner
@@ -53,6 +53,8 @@ def _attempt_args(conn, plain_dir, calls, **task_fields):
     {},
     {"model": "opus", "effort": "high", "max_windows": "3", "budget": 20,
      "use_leftover": True, "window_limit": 60},
+    {"agent": "codex", "model": "gpt-5.5", "effort": "max", "budget": 10},
+    {"agent": "either"},
 ])
 def test_the_real_nightshift_accepts_what_the_runner_passes(conn, plain_dir, plan,
                                                             calls, fields):
@@ -62,10 +64,15 @@ def test_the_real_nightshift_accepts_what_the_runner_passes(conn, plain_dir, pla
     _, args = _attempt_args(conn, plain_dir, calls, **fields)
     assert len(args) == 2
     assert "--resume-session" in args[1]
-    for one in args:
-        # nightshift checks its options (argparse, then main's own checks)
-        # before --dry-run prints the command and exits 0.
-        assert cli.main([*one, "--dry-run"]) == 0, one
+    try:
+        for one in args:
+            # nightshift checks its options (argparse, then main's own checks)
+            # before --dry-run prints the command and exits 0.
+            assert cli.main([*one, "--dry-run"]) == 0, one
+    finally:
+        agents.set_agent("claude")
+    if fields.get("agent") == "codex":
+        assert all(one[one.index("--agent") + 1] == "codex" for one in args)
 
 
 def test_every_exit_code_the_runner_maps_is_nightshifts():

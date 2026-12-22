@@ -47,6 +47,10 @@ share of your weekly limit that you choose.
   pipx).
 - For phone access: [Tailscale](https://tailscale.com) on the computer and
   the phone.
+- Optional, for tasks done by Codex: OpenAI's
+  [Codex CLI](https://github.com/openai/codex), logged in with your ChatGPT
+  plan, and [cclimits](https://github.com/cruzanstx/cclimits)
+  (`npm install -g cclimits`) to read its usage.
 
 ## Install
 
@@ -244,6 +248,29 @@ form or its panel: No suits a task made of small independent steps, where
 with `--resume-session` and `--session-file`; with an older one every
 attempt starts a new session, as before.
 
+### Tasks done by Codex
+
+A task can be done by OpenAI's Codex CLI instead of Claude: choose the agent
+in the new task form or the task's panel, give `--agent codex` to
+`claude-backlog add`, or `agent: codex` in a task file. **Either** lets the
+queue use whichever agent has usage left: when the task's agent reaches
+"never above", its budget there is spent, or its usage cannot be read, the
+task goes on with the other agent (in a new session, from its `STATE.md` and
+branch). A task for Claude or for Codex always keeps that agent.
+
+Codex has a weekly pool of its own, so Settings, Usage has a "keep for me"
+and a "never above" for Codex; a task's budget and window limit count in the
+pool of the agent that does it. The usage of Codex is read with cclimits and
+shown under the usage bar. Plans without a 5-hour window (some ChatGPT plans
+have only a weekly one) work too: the window limit does not apply there, and
+"5-hour windows per attempt" counts 5 hours of work each. A free ChatGPT plan
+may not include the Codex CLI or may allow very little; the board then shows
+what cclimits reports.
+
+`claude-backlog install` also puts the backlog skill where Codex finds it
+(`~/.agents/skills/backlog/`, called with `$backlog`) when `codex` is
+installed.
+
 ### Several tasks at once
 
 "Parallel tasks" in Settings, tab Queue (default 1), says how many tasks run at the same
@@ -324,8 +351,9 @@ Hold buttons.
 ## Safety
 
 Claude runs unattended with `--dangerously-skip-permissions`: nobody is
-there to approve its actions, so it can run any command as you. Keep that in
-mind when you write tasks.
+there to approve its actions, so it can run any command as you. Codex runs
+the same way, with `--sandbox danger-full-access` and no approvals. Keep that
+in mind when you write tasks.
 
 - Each task works in a separate git worktree on its own branch. Claude is
   told not to push, merge or touch anything outside the worktree and its
@@ -380,6 +408,7 @@ Migrate every call in src/api/ from the v1 client to the v2 client. ...
 
 Optional fields: `status: hold`, `budget` (weekly %), `use-leftover: yes`,
 `window-limit` (5-hour %), `max-attempts`, `resume-session: yes|no`,
+`agent: claude|codex|either`,
 `base-branch`, `after` (the id of a task to start after). Without `project`, `add` uses the git root of the
 file's folder.
 

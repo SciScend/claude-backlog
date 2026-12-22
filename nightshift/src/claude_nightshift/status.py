@@ -56,29 +56,20 @@ def read_status_file(path=None):
         return None
 
 
-def _prompt_flag_index(cmd):
-    """Index of the -p/--print flag in a claude command list, or None."""
-    for flag in ("-p", "--print"):
-        try:
-            return cmd.index(flag)
-        except ValueError:
-            continue
-    return None
-
-
 def extract_task_from_command(cmd):
-    """Extract the prompt argument value from a claude command list."""
-    idx = _prompt_flag_index(cmd)
-    if idx is None or idx + 1 >= len(cmd):
-        return None
-    value = cmd[idx + 1]
-    return None if value.startswith("-") else value
+    """Extract the prompt from a command list of the current agent."""
+    from claude_nightshift import agents
+
+    idx = agents.current().prompt_index(list(cmd))
+    return None if idx is None else cmd[idx]
 
 
 def inject_prompt(cmd, suffix):
-    """Append text to the prompt argument in a command list. Returns a new list."""
+    """Append text to the prompt in a command list. Returns a new list."""
+    from claude_nightshift import agents
+
     cmd = list(cmd)
-    idx = _prompt_flag_index(cmd)
-    if idx is not None and idx + 1 < len(cmd) and not cmd[idx + 1].startswith("-"):
-        cmd[idx + 1] = cmd[idx + 1] + suffix
+    idx = agents.current().prompt_index(cmd)
+    if idx is not None:
+        cmd[idx] = cmd[idx] + suffix
     return cmd

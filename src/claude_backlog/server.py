@@ -45,7 +45,13 @@ from claude_backlog import (
 from claude_backlog.presence import Watcher
 from claude_backlog.prompt import decisions_count
 from claude_backlog.runner import Runner, write_limits
-from claude_backlog.usage import RunsCache, UsageCache, protocol_problem, read_wait
+from claude_backlog.usage import (
+    RunsCache,
+    UsageCache,
+    agent_available,
+    protocol_problem,
+    read_wait,
+)
 
 __all__ = ["create_app", "serve", "Service"]
 
@@ -71,6 +77,8 @@ class Service:
         self.runner = runner_ or Runner(db_path)
         self.watcher = watcher
         self.usage = usage or UsageCache(extra_args=self._share_args)
+        # Codex's own pool (design section 15), read only where Codex is found.
+        self.codex_usage = UsageCache(extra_args=self._codex_share_args)
         self.runs = runs or RunsCache()
         self._local = threading.local()
         self._conns = []
@@ -82,6 +90,17 @@ class Service:
     def _share_args(self) -> list[str]:
         conf = settings.get_all(self.conn())
         return ["-t", f"{conf['threshold']:g}", "--reserve", f"{conf['reserve']:g}"]
+
+    def _codex_share_args(self) -> list[str]:
+        conf = settings.get_all(self.conn())
+        return ["--agent", "codex", "-t", f"{conf['codex_threshold']:g}",
+                "--reserve", f"{conf['codex_reserve']:g}"]
+
+    def codex_usage_state(self, force=False) -> dict | None:
+        """Codex's usage for the board, or None when Codex is not installed."""
+        if not agent_available("codex"):
+            return None
+        return self.codex_usage.get(force=force)
 
     def conn(self):
         """A connection for the calling thread (API calls run in a thread pool)."""
@@ -304,10 +323,15 @@ def _runner_status(svc: Service) -> dict:
             run = runs.get(task["run_key"] or "") or {}
             task["spent"] = run.get("spent")
             # What the task spent this week over all its runs, and its budget.
-            own = [r for r in runs.values() if r.get("key") == task["task_id"]]
+            # Only the runs of this run's pool: an "either" task has one
+            # budget in each agent's week.
+            pool = run.get("agent", "claude")
+            own = [r for r in runs.values() if r.get("key") == task["task_id"]
+                   and r.get("agent", "claude") == pool]
             task["week_spent"] = (round(sum(r.get("week_spent") or 0 for r in own), 2)
                                   if own else None)
             task["budget"] = run.get("budget")
+            task["agent"] = run.get("agent")
     for task in status["tasks"]:
         # nightshift sleeping out a limit, from the attempt's events file.
         task["waiting"] = read_wait(task.pop("log_path", None))
@@ -337,6 +361,7 @@ def _state(svc: Service) -> dict:
         "tasks": _cards(conn),
         "runner": _runner_status(svc),
         "usage": svc.usage.get(),
+        "codex_usage": svc.codex_usage_state(),
         "presence": svc.watcher.status() if svc.watcher else None,
         "settings": conf,
         "default_prompt_template": settings.PROMPT_TEMPLATE,
@@ -416,7 +441,7 @@ def create_task(request, data):
     allowed = {"prompt", "project_dir", "title", "priority", "status", "model", "effort",
                "max_windows", "budget", "use_leftover", "window_limit", "max_attempts",
                "resume_session", "base_branch",
-               "after_task", "description"}
+               "after_task", "description", "agent"}
     task = tasks.create(svc.conn(), **{k: v for k, v in data.items() if k in allowed})
     if task["status"] == "drafting":
         svc.start_draft(task["id"])
@@ -581,13 +606,17 @@ def put_settings(request, data):
         result = settings.update(conn, data)
     except ValueError as exc:
         raise tasks.TaskError(str(exc)) from None
-    if {"threshold", "reserve", "budget", "window_limit"} & set(data):
+    if {"threshold", "reserve", "budget", "window_limit", "codex_threshold",
+            "codex_reserve", "default_agent"} & set(data):
         _rewrite_limits(conn)
     return {"settings": result}
 
 
 def refresh_usage(request, _):
-    return _svc(request).usage.get(force=True)
+    svc = _svc(request)
+    result = svc.usage.get(force=True)
+    result["codex"] = svc.codex_usage_state(force=True)
+    return result
 
 
 # A folder holding one of these is offered as a project.
@@ -767,7 +796,8 @@ async def events(request: Request):
         if svc.runner.slots:
             svc.runs.get()  # what the running tasks spent, refreshed now and then
         return (db.revision(conn), svc.runner.version, svc.usage.read_at,
-                svc.runs.version, presence.get("detector"), bool(away))
+                svc.codex_usage.read_at, svc.runs.version, presence.get("detector"),
+                bool(away))
 
     async def stream():
         last = None

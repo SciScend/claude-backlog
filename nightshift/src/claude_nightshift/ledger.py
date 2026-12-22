@@ -76,9 +76,14 @@ CACHE_WRITE_FACTOR = 1.25
 CACHE_READ_FACTOR = 0.1
 
 
-def ledger_path() -> str:
-    """Where the shared ledger lives (``$NIGHTSHIFT_LEDGER_PATH`` overrides it)."""
-    return os.path.expanduser(os.environ.get(LEDGER_PATH_ENV) or DEFAULT_LEDGER_PATH)
+def ledger_path(agent=None) -> str:
+    """Where the shared ledger of ``agent``'s pool lives (default: the current
+    agent's; ``$NIGHTSHIFT_LEDGER_PATH`` overrides Claude's, and the others
+    are named after it, e.g. ``nightshift-ledger-codex.json``)."""
+    from claude_nightshift.agents import pool_path
+
+    base = os.path.expanduser(os.environ.get(LEDGER_PATH_ENV) or DEFAULT_LEDGER_PATH)
+    return pool_path(base, agent)
 
 
 def message_cost(model, usage) -> float:
@@ -220,10 +225,23 @@ def week_summary(data) -> dict:
     return {"tasks": tasks, "overspent": overspent, "keys": keys}
 
 
-def read_runs(path=None) -> dict:
+def read_runs(path=None, agent=None) -> dict:
     """The runs in the ledger: ``{run_id: {spent, week_spent, cap, key, budget,
-    use_leftover, retry_at, active, finished}}``."""
-    data = _load(path or ledger_path())
+    use_leftover, retry_at, active, finished, agent}}``.
+
+    Without ``path`` or ``agent``: the runs of every agent's pool together;
+    ``agent`` says which pool a run's figures belong to (runs from before
+    there were several pools are Claude's).
+    """
+    if path is None and agent is None:
+        from claude_nightshift.agents import AGENTS
+
+        out = {}
+        for name in AGENTS:
+            for rid, run in read_runs(agent=name).items():
+                out.setdefault(rid, run)
+        return out
+    data = _load(path or ledger_path(agent))
     out = {}
     for rid, run in data["runs"].items():
         alive = not run.get("finished") and _pid_alive(run.get("pid"))
@@ -237,6 +255,7 @@ def read_runs(path=None) -> dict:
             "retry_at": run.get("retry_at"),
             "active": bool(run.get("active")) and alive,
             "finished": not alive,
+            "agent": agent or "claude",
         }
     return out
 

@@ -74,6 +74,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--resume-session", choices=["yes", "no"], default=None,
                    help="whether a later attempt continues the previous attempt's "
                         "Claude session (default: the setting, yes)")
+    p.add_argument("--agent", choices=["claude", "codex", "either"], default=None,
+                   help="who does the task: Claude Code, OpenAI's Codex CLI, or "
+                        "either, whichever has usage left (default: the setting, "
+                        "claude)")
 
     p = sub.add_parser("list", help="show the queue and what needs attention")
     p.add_argument("-a", "--all", action="store_true", help="include done and archived")
@@ -147,7 +151,7 @@ def cmd_add(args, conn) -> int:
     else:
         kwargs = {"prompt": source, "project_dir": default_project or str(Path.cwd())}
     for key in ("title", "priority", "model", "effort", "max_windows", "budget",
-                "use_leftover", "window_limit", "resume_session"):
+                "use_leftover", "window_limit", "resume_session", "agent"):
         value = getattr(args, key)
         if value:
             kwargs[key] = value
@@ -158,6 +162,8 @@ def cmd_add(args, conn) -> int:
     task = tasks.create(conn, **kwargs)
     where = "on hold" if task["status"] == "hold" else f"queued, {task['priority_name']}"
     print(f"Added {task['id']}: {task['title']} ({where})")
+    if task["agent"]:
+        print(f"  agent: {task['agent']}")
     print(f"  project: {task['project_dir']}"
           + ("" if task["in_git"] else "  (not a git repository: runs in place)"))
     if task["after_task"]:
@@ -219,6 +225,8 @@ def cmd_list(args, conn) -> int:
         print(f"{name}:")
         for t in items:
             extra = f"  [{t['note']}]" if t["note"] else ""
+            if t["agent"] and t["agent"] != "claude":
+                extra = f"  ({t['agent']})" + extra
             prio = f"{t['priority_name']:<6} " if t["status"] == "queued" else ""
             print(f"  {prio}{t['id']:<36} {t['title']}{extra}")
     if not rows:
