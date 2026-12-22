@@ -163,6 +163,8 @@ before any task gets a second one.
 
 - **Run now** on the board (or `claude-backlog go`). The small menu next to
   it starts a run that takes no new task after a given time.
+- **Run now** on one task, in its panel: that task starts at once, also
+  while others run ("Several tasks at once", below).
 - **When you are away**, if "Start when I am away" is on: when the
   screensaver has been on for the set number of minutes. When you come back,
   a run that started this way stops at once; the task goes back to the queue
@@ -308,8 +310,28 @@ installed.
 "Parallel tasks" in Settings, tab Queue (default 1), says how many tasks run at the same
 time. They share the same 5-hour window and weekly pool, so they do not get
 more usage between them, but a long task no longer holds up the short ones.
-Tasks of the same repository can run together, each in its own worktree;
-two tasks in the same folder outside git never do.
+
+**Run now** on a queued task starts it at once, also when all these places are
+taken: at most 2 tasks above the setting. It then runs like every other task,
+and the queue starts no new one until fewer than "Parallel tasks" run. When the
+task cannot start, it goes to the top of the queue and the message says why: the
+queue is stopping, its agent has no usage left in this run, 2 extra tasks run
+already, or a running task waits at a limit that this one would only wait at
+too.
+
+Tasks of the same repository can run together, each in its own worktree and
+branch, but two that change the same files may give a merge conflict later. So
+the board compares the files that their prompts name and that their branches
+have changed, with no model involved:
+
+- The queue leaves out a task that shares a file with a running one, or when no
+  files are known for one of them. Its card says for whom it waits, and the next
+  task that fits starts instead.
+- Run now shows the files and lets you choose: **Start now**, **Start after it**
+  or Cancel.
+
+So name the files in your prompts when you want tasks of one project to run
+side by side. Two tasks in the same folder outside git never run together.
 
 Each task keeps to its own weekly budget, so parallel tasks do not take each
 other's share, and all of them stop at the same limits. The running

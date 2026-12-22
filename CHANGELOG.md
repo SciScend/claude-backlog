@@ -4,6 +4,19 @@
 
 First version.
 
+- **Run now** on a task starts it at once, next to the running tasks, also when
+  all "Parallel tasks" places are taken: at most 2 above that setting (design
+  section 14, item 20). Before, it only went to the top of the queue. The queue
+  itself does not go above the setting. The task stays at the top of the queue,
+  and the message says why, when the queue is stopping, its agent has no room in
+  this run, or a running task waits at a limit that all tasks share.
+- With "Parallel tasks" above 1, the queue no longer runs two tasks of one
+  repository together when they share a file, or when no files are known for one
+  of them. It looks at the files their prompts name and their branches changed,
+  also uncommitted ones. The task left out keeps its place, its card says for
+  whom it waits, and a later task that fits starts instead.
+- Run now asks before it starts a task that may change the same files as a
+  running one: "Start now", "Start after it" or Cancel.
 - The week has one common setting, "Keep for me" (design section 14, item
   19). The weekly "never above" is gone, for Claude and for Codex: the tasks
   may use everything that is not kept for you at the moment. Before, what is
