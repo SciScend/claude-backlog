@@ -469,3 +469,81 @@ def test_merge_is_only_offered_for_finished_tasks(client, conn, repo):  # noqa: 
     assert merge_action(client, one["id"]).status_code == 400
     tasks.set_status(conn, one["id"], "attention")
     assert merge_state(client, one["id"])["ok"] is True
+
+
+# --- which tasks may run at the same time -----------------------------------------
+
+
+@pytest.fixture
+def files_repo(repo):
+    """A repository with a few files for prompts to name."""
+    for name in ("a.txt", "b.txt", "c.txt"):
+        (repo / name).write_text("old\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "files")
+    return repo
+
+
+def running_task(conn, repo, prompt, **kwargs):
+    """A task that runs, with its branch and worktree."""
+    task = tasks.create(conn, prompt, repo, **kwargs)
+    worktree = str(paths.worktree_dir(task["id"]))
+    branch = f"backlog/{task['id']}"
+    base = git(repo, "rev-parse", "HEAD")
+    gitops.ensure_worktree(str(repo), branch, worktree, base)
+    conn.execute("UPDATE tasks SET branch = ?, worktree = ?, base_commit = ? "
+                 "WHERE id = ?", (branch, worktree, base, task["id"]))
+    return tasks.set_status(conn, task["id"], "running"), paths.worktree_dir(task["id"])
+
+
+def shared_files(busy, task):
+    return [(o["task_id"], o["files"]) for o in conflicts.Running(busy).overlaps(task)]
+
+
+def test_running_tasks_overlap_by_the_files_named_and_changed(conn, files_repo):
+    busy, worktree = running_task(conn, files_repo, "Change a.txt.")
+    same = tasks.create(conn, "Edit a.txt and b.txt.", files_repo)
+    other = tasks.create(conn, "Edit b.txt.", files_repo)
+    assert shared_files([busy], same) == [(busy["id"], ["a.txt"])]
+    assert shared_files([busy], other) == []
+    assert shared_files([busy], busy) == []  # never with itself
+    # An uncommitted change counts, also the old name of a renamed file.
+    (worktree / "c.txt").write_text("new\n")
+    git(worktree, "mv", "b.txt", "d.txt")
+    assert shared_files([busy], other) == [(busy["id"], ["b.txt"])]
+    third = tasks.create(conn, "Edit c.txt.", files_repo)
+    assert shared_files([busy], third) == [(busy["id"], ["c.txt"])]
+    # So does a committed one, and a new file that the other prompt names.
+    git(worktree, "commit", "-q", "-am", "work")
+    assert shared_files([busy], third) == [(busy["id"], ["c.txt"])]
+    (worktree / "new.txt").write_text("new\n")
+    (worktree / "tmp").mkdir()
+    (worktree / "tmp" / "scratch.txt").write_text("not for the branch\n")
+    fourth = tasks.create(conn, "README.md, new.txt and tmp/scratch.txt.", files_repo)
+    assert shared_files([busy], fourth) == [(busy["id"], ["new.txt"])]
+
+
+def test_an_earlier_attempts_changes_count_for_the_new_task(conn, files_repo):
+    busy, _ = running_task(conn, files_repo, "Change a.txt.")
+    again, worktree = running_task(conn, files_repo, "Change b.txt.")
+    (worktree / "a.txt").write_text("changed in the first attempt\n")
+    git(worktree, "commit", "-q", "-am", "work")
+    again = tasks.set_status(conn, again["id"], "queued", attempts=1)
+    assert shared_files([busy], again) == [(busy["id"], ["a.txt"])]
+
+
+def test_no_known_files_is_unknown(conn, files_repo, plain_dir, tmp_path):
+    busy, worktree = running_task(conn, files_repo, "Make it better.")
+    named = tasks.create(conn, "Edit a.txt.", files_repo)
+    assert shared_files([busy], named) == [(busy["id"], [])]
+    (worktree / "b.txt").write_text("new\n")  # now something is known of it
+    assert shared_files([busy], named) == []
+    vague = tasks.create(conn, "Also make it better.", files_repo)
+    assert shared_files([busy], vague) == [(busy["id"], [])]
+    # Tasks of other repositories, or outside git, need no check.
+    outside = tasks.create(conn, "Edit a.txt.", plain_dir)
+    assert shared_files([busy], outside) == []
+    assert shared_files([outside], named) == []
+    elsewhere = tmp_path / "elsewhere"
+    git(tmp_path, "clone", "-q", str(files_repo), str(elsewhere))
+    assert shared_files([busy], tasks.create(conn, "Edit b.txt.", elsewhere)) == []

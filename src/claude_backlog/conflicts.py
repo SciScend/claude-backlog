@@ -9,16 +9,18 @@ computed again when a branch moves.
 
 Before a task starts, the files its prompt names are compared with the files
 of the unmerged tasks that run before it (section 6 of the design, "Tasks on
-the same project"). No model is involved in either.
+the same project"). The same files decide which tasks run at the same time
+(class ``Running``). No model is involved in any of it.
 """
 
 from __future__ import annotations
 
+import os
 import threading
 
 from claude_backlog import gitops, pack, paths, tasks
 
-__all__ = ["annotate", "follow_up"]
+__all__ = ["Running", "annotate", "follow_up"]
 
 CHECKED = ("done", "attention")
 # A task that has not started yet is compared with tasks in these states.
@@ -60,6 +62,67 @@ def _named(root, head, prompt) -> frozenset:
         files = _cached(("tracked", root, head), lambda: gitops.tracked_files(root, head))
         return frozenset(pack.named_files(prompt, files))
     return _cached(("named", root, head, hash(prompt)), compute)
+
+
+def _files_of(root, head, tips, task) -> frozenset:
+    """The files a task changes, as far as known: those its branch changed,
+    unless it has finished also those its prompt names, and while it runs the
+    uncommitted ones in its worktree."""
+    files = frozenset()
+    tip = tips.get(task.get("branch") or "")
+    if tip and task.get("base_commit") and tip != task["base_commit"]:
+        files = _changed(root, task["base_commit"], tip)
+    if task["status"] in CHECKED:
+        return files
+    if task["status"] == "running" and os.path.isdir(task.get("worktree") or ""):
+        files |= frozenset(gitops.uncommitted_names(task["worktree"]))
+    return files | _named(root, head, task.get("prompt") or "")
+
+
+class Running:
+    """The running tasks (``busy``) and their files, as they are now, to check
+    whether another task may run next to them (section 4 of the design,
+    "Several tasks at once"). git is asked once per repository."""
+
+    def __init__(self, busy):
+        self.busy = list(busy)
+        self._repos = {}
+
+    def _repo(self, root):
+        if root not in self._repos:
+            tips = gitops.branch_tips(root)
+            try:
+                head = gitops.resolve_commit(root, "HEAD")
+            except gitops.GitError:  # a repository without commits
+                self._repos[root] = (None, tips, {})
+            else:
+                self._repos[root] = (head, tips, {
+                    other["id"]: _files_of(root, head, tips, other)
+                    for other in self.busy if other["repo_root"] == root})
+        return self._repos[root]
+
+    def overlaps(self, task) -> list[dict]:
+        """The running tasks of the same repository that share a file with
+        ``task``, or of which that is unknown: {"with", "task_id", "files"},
+        without files when it is unknown. Empty when it may run."""
+        root = task["repo_root"]
+        others = [other for other in self.busy
+                  if root and other["repo_root"] == root and other["id"] != task["id"]]
+        if not others:
+            return []
+        head, tips, known = self._repo(root)
+        mine = _files_of(root, head, tips, task) if head else frozenset()
+        found = []
+        for other in others:
+            theirs = known.get(other["id"], frozenset())
+            # A new file of one task that the prompt of the other one names.
+            shared = (mine & theirs
+                      | pack.named_files(task.get("prompt") or "", theirs)
+                      | pack.named_files(other.get("prompt") or "", mine))
+            if shared or not mine or not theirs:
+                found.append({"with": other["title"], "task_id": other["id"],
+                              "files": sorted(shared)})
+        return found
 
 
 def annotate(cards: list[dict]) -> None:
@@ -164,15 +227,6 @@ def _overlap_hint(root, group, tips, by_id) -> None:
     except gitops.GitError:
         return  # a repository without commits
 
-    def files_of(card) -> frozenset:
-        files = frozenset()
-        tip = tips.get(card.get("branch") or "")
-        if tip and card.get("base_commit") and tip != card["base_commit"]:
-            files = _changed(root, card["base_commit"], tip)
-        if card["status"] in CHECKED:
-            return files
-        return files | _named(root, head, card.get("prompt") or "")
-
     queued = [card["id"] for card in group if card["status"] == "queued"]
     for card in waiting:
         mine = _named(root, head, card["prompt"])
@@ -189,7 +243,7 @@ def _overlap_hint(root, group, tips, by_id) -> None:
                 continue
             if _leads_to(other, card["id"], by_id):
                 continue
-            shared = sorted(mine & files_of(other))
+            shared = sorted(mine & _files_of(root, head, tips, other))
             if shared:
                 card["overlaps"].append({"with": other["title"], "task_id": other["id"],
                                          "files": shared})
