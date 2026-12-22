@@ -353,7 +353,9 @@ Clicking a card opens a side panel:
 - the runs: start, end, result, nightshift exit code, whether it continued
   the previous session or started fresh, link to the log;
 - the full log of the running attempt, live;
-- buttons: Run next, Hold, Pause (running), Resume (paused), Start fresh
+- buttons: Run now (in the queue; first in the row, in the same colour as
+  Run now in the header; section 4, "Run now on a task"), Run next, Hold,
+  Pause (running), Resume (paused), Start fresh
   (section 6, "Continuing the session"), Retry,
   Merge into <base branch>, Archive,
   Delete, Open worktree folder, Copy merge command (section 6, "After a
@@ -614,7 +616,7 @@ once on the computer and the other way round (Server-Sent Events).
 
 Typical use when I am out: open the board, move the task I want next to
 the top of the queue (or press "Run next" on it), and, if nothing is
-running, press Run now.
+running, press Run now. For one task, its own Run now does both.
 
 ### Access
 
@@ -652,7 +654,8 @@ internet or the local network.
 
 The queue starts in two ways:
 
-1. **Run now** on the board, or `claude-backlog go`.
+1. **Run now** on the board, or `claude-backlog go`; also Run now on one
+   task (below), and Resume.
 2. **When I am away** (if "Starts when away" is ON): the screensaver has
    been on for N minutes (default 15) and the queue has a task that can
    run (one that does not wait for another task).
@@ -668,6 +671,27 @@ stops when:
   its windows-per-attempt limit bounds it);
 - I press Stop after this task, or Stop now;
 - I come back, if the run started because I was away (below).
+
+### Run now on a task
+
+**Run now** in the Overview of a queued task starts that task. It goes to
+the top of the queue with High priority, as with Run next, and:
+
+- when the queue is idle, the queue starts with it, and goes on with the
+  other tasks after it, as after Run now in the header;
+- when the queue runs, nothing is stopped. The task starts at once if a
+  slot is free, or else at the next free slot, before the tasks that have
+  not had their turn in this run. A run that started because I was away
+  becomes mine, as with Run now in the header.
+
+The message after the click says which of these happened. It also says when
+the task will not start in this run: the queue is stopping, or the pool of
+the task's agent has no room. The task then stays at the top of the queue.
+
+A task that waits for another task, or rests until its budget allows it
+again, cannot start now. Its button is disabled, with the reason as the
+tooltip, and the server refuses the action, so that the queue does not
+start with a different task instead.
 
 ### Pausing one task
 
