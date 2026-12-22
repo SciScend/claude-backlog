@@ -949,7 +949,7 @@ be changed by dragging without rewriting files.
 | `rest_until` | when a task whose weekly budget is spent may try again, or empty |
 | `spend`, `threshold`, `next_threshold` | from before budgets (2026-12-01); no longer used |
 | `window_limit` | from before the common 5-hour ceiling (2026-12-22), when a task had one of its own ("up to where"); no longer used |
-| `window_budget`, `rest_for` | from when a task could have a 5-hour budget (until 2026-12-22): the budget, and which budget a resting task waited for; no longer used. Schema 16 ends the rest of a task that waited for its 5-hour budget |
+| `window_budget`, `rest_for` | from when a task could have a 5-hour budget (until 2026-12-22): the budget, and which budget a resting task waited for; no longer used. Schema 16 ends the rest of a task that waited for its 5-hour budget, or for a default weekly budget I had not changed (it rose from 15% to 25%) |
 | `attempts` | attempts counted so far |
 | `created_at`, `updated_at`, `finished_at`, `seen_at` | `seen_at` drives the "new" mark |
 

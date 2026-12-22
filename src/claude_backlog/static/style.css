@@ -1178,6 +1178,7 @@ dialog.sheet form {
 /* --- a task's weekly budget in its overview ------------------------------- */
 
 .budgets { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2) var(--s4); }
+section.budgets { align-items: center; }
 .budgets dl {
   display: grid;
   grid-template-columns: auto auto;
