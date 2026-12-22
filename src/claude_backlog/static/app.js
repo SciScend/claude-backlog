@@ -94,12 +94,9 @@ function left(seconds) {
   return h ? `${h}h${String(min % 60).padStart(2, "0")}m` : `${min}m`;
 }
 
-// One usage window, e.g. "5h 84% (53m)"; no countdown without a reset time.
-function limit(name, pct, resets, now) {
-  if (pct == null) return null;
-  let s = `${name} <strong>${Math.round(pct)}%</strong>`;
-  if (resets) s += ` (${left(resets - now)})`;
-  return s;
+// Time left for the header's bars: "3d 20h", "1h 33m", "12m".
+function leftLong(seconds) {
+  return left(seconds).replace(/([dh])(?=\d)/, "$1 ");
 }
 
 function when(ts) {
@@ -129,207 +126,223 @@ function render() {
   if (openTaskId) renderPanel();
 }
 
-// "never above 95%": the hard ceiling on the week's usage (the marker).
-function stopText(threshold) {
-  return `never above ${threshold}%`;
-}
-
 const pct1 = (v) => `${Math.round(Number(v) * 10) / 10}%`;
 
-// "~2 windows" for a share of the week, from what a full 5-hour window costs.
-function windowsText(pct) {
-  const cost = state.usage.usage && state.usage.usage.window_cost;
-  if (!cost || pct == null) return "";
-  const n = Math.round((Number(pct) / cost) * 10) / 10;
-  return `~${n} window${n === 1 ? "" : "s"}`;
+// A percentage for the header and the overview: whole points.
+const pct0 = (v) => `${Math.round(Number(v))}%`;
+
+// --- usage: the two bars and the two settings (design section 3, "Header") --
+
+const isActive = (t) => ["queued", "running", "hold", "drafting"].includes(t.status);
+
+// Below this many points between "never above" and "keep for me", the tasks
+// get almost nothing until the user's share shrinks.
+const LITTLE_ROOM = 10;
+
+const littleRoom = (ceiling, reserve) => Number(ceiling) - Number(reserve) < LITTLE_ROOM;
+
+// One bar: the window's usage, a mark at the common ceiling, and the reset.
+function renderBar(name, pct, resets, ceiling, hover, markHover) {
+  const row = $(`.meter-row[data-bar="${name}"]`);
+  const known = pct != null;
+  $(".meter-pct", row).textContent = known ? pct0(pct) : "-";
+  const fill = $(".meter-fill", row);
+  fill.style.width = known ? `${Math.min(100, pct)}%` : "0";
+  fill.classList.toggle("over", known && pct >= ceiling);
+  const mark = $(".meter-mark", row);
+  mark.hidden = ceiling >= 100;
+  mark.style.left = `${ceiling}%`;
+  mark.title = markHover;
+  $(".meter-reset", row).textContent = known && resets ? `resets in ${leftLong(resets - nowSeconds())}` : "";
+  row.title = hover;
 }
 
-// How the week is shared (design section 4, "Budgets"), for the header.
-function sharesText(sh) {
-  if (!sh) return [];
-  const s = state.settings;
-  const parts = [`<button type="button" class="meter-next" id="meter-reserve" title="Kept for you now, of your ${esc(s.reserve)}%: it shrinks as the week goes by, and what you did not use is released for the tasks. Click to change your share.">kept for me ${esc(pct1(sh.kept))}</button>`];
-  if (sh.released > 0) parts.push(`<span title="Your unused share, for tasks that may use it; ${esc(pct1(sh.leftover))} of it not used yet">released ${esc(pct1(sh.released))}</span>`);
-  if (sh.max_by_reset != null) parts.push(`<span title="At most this much can still be spent before the weekly reset, at one window's cost per 5 hours">max ~${esc(pct1(sh.max_by_reset))} by the reset</span>`);
-  return parts;
-}
-
-// --- the week: the plan and what was spent (design section 3) ---------------
-
-// What each task spent this week, from nightshift's ledger, by task id.
-function weekSpentByTask() {
-  const runs = (state.usage.usage && state.usage.usage.runs) || {};
-  const by = {};
-  for (const r of Object.values(runs)) {
-    if (!r || !r.key || !r.week_spent) continue;
-    by[r.key] = (by[r.key] || 0) + Number(r.week_spent);
-  }
-  return by;
-}
-
-const isActive = (t) => t.status === "queued" || t.status === "running" || (t.status === "hold" && t.paused);
-
-// How the week is planned: kept for me, the tasks' budgets, free, above
-// "never above". `conf` gives reserve, threshold and the default budget (the
-// saved settings, or the Settings form while it is typed in). `focus` is the
-// task the overview is about: it counts with its budget until it is done,
-// even on hold, so the chart shows what it would take.
-function weekPlan(conf, focus) {
-  const spent = weekSpentByTask();
-  const budgetOf = (t) => Math.max(Number(t.budget ?? conf.budget) || 0, spent[t.id] || 0);
-  const parts = { ...spent };
-  for (const t of state.tasks) if (isActive(t)) parts[t.id] = budgetOf(t);
-  if (focus && !["done", "attention", "archived"].includes(focus.status)) parts[focus.id] = budgetOf(focus);
-  let task = 0;
-  let others = 0;
-  for (const [id, v] of Object.entries(parts)) {
-    if (focus && id === focus.id) task += v; else others += v;
-  }
-  const me = Number(conf.reserve) || 0;
-  const ceiling = Number(conf.threshold) || 0;
-  const planned = me + task + others;
-  return { task, others, me, ceiling, free: Math.max(0, ceiling - planned),
-    above: Math.max(0, 100 - ceiling), over: Math.max(0, planned - ceiling) };
-}
-
-// The week's usage split between this task, the other tasks and me, or null
-// when nightshift does not report the split.
-function weekSpending(focus) {
-  const u = state.usage.usage;
+// How the week is split, and what time still allows when that is less than
+// what the ceiling does.
+function weekHover(u, ceiling) {
   const sh = u && u.shares;
-  if (!sh || sh.tasks == null || sh.mine == null) return null;
-  const task = focus ? weekSpentByTask()[focus.id] || 0 : 0;
-  return { task, others: Math.max(0, Number(sh.tasks) - task), me: Number(sh.mine),
-    left: Math.max(0, 100 - Number(u.weekly_pct)), week: Number(u.weekly_pct) };
+  if (!sh) return "";
+  let text = `You ~${pct0(sh.mine)}, tasks ~${pct0(sh.tasks)}.`;
+  if (sh.max_by_reset != null && sh.max_by_reset < ceiling - u.weekly_pct) {
+    text += ` At most ~${pct0(sh.max_by_reset)} more can be used before the reset.`;
+  }
+  return text;
 }
 
-// Segments of the plan, in the order they are drawn: [class, name, value, note].
-function planSegments(plan, focus) {
-  const segs = [];
-  if (focus) segs.push(["seg-task", "This task", plan.task, windowsText(plan.task)]);
-  segs.push(["seg-others", focus ? "Other tasks" : "Tasks", plan.others, windowsText(plan.others)],
-    ["seg-me", "Kept for me", plan.me, ""],
-    ["seg-free", "Free", plan.free, ""],
-    ["seg-above", `Above never above (${pct1(plan.ceiling)})`, plan.above, "tasks never go here"]);
-  return segs;
+function renderUsage() {
+  const { usage, settings: s } = state;
+  const u = usage.usage;
+  const sh = u && u.shares;
+  const from5 = Math.max(0, s.window_limit - s.window_margin);
+  renderBar("window", u ? u.five_hour_pct : null, u && u.five_hour_resets, s.window_limit, "",
+    `Never above ${pct1(s.window_limit)}: the tasks begin to stop at ${pct1(from5)}.`);
+  const line = Math.max(0, (sh ? sh.ceiling : s.threshold) - (s.threshold < 100 || (sh && sh.kept > 0) ? s.week_margin : 0));
+  const kept = sh && sh.kept >= 0.5 ? `, because ${pct0(sh.kept)} is kept for you` : "";
+  renderBar("week", u ? u.weekly_pct : null, u && u.weekly_resets, s.threshold, weekHover(u, s.threshold),
+    `Never above ${pct1(s.threshold)}: the tasks begin to stop at ${pct1(line)} now${kept}.`);
+  const problem = $("#meter-problem");
+  problem.hidden = Boolean(u);
+  problem.textContent = usage.error ? `Usage unknown: ${usage.error}` : "Reading usage...";
+
+  $('[data-limit-open="threshold"] strong').textContent = pct1(s.threshold);
+  $('[data-limit-open="reserve"] strong').textContent = pct1(s.reserve);
+  $("#reserve-left").textContent = !sh || !(s.reserve > 0) ? ""
+    : sh.kept >= 0.5 ? `, ${pct0(sh.kept)} left` : ", used up";
+  renderLimitWarning();
 }
 
-function legendHtml(segs) {
-  return `<ul class="week-legend">${segs.map(([cls, name, v, note]) =>
-    `<li><span class="swatch ${cls}"></span><span class="name">${esc(name)}</span>
-      <span class="value">${esc(pct1(v))}</span>${note ? `<span class="note">${esc(note)}</span>` : ""}</li>`).join("")}</ul>`;
+// The warning shows only while one of the two settings is being changed.
+function renderLimitWarning() {
+  const value = (key) => {
+    const form = $(`form[data-limit="${key}"]`);
+    return !form.hidden && form.value.value !== "" ? form.value.value : state.settings[key];
+  };
+  const editing = $$("form[data-limit]").some((form) => !form.hidden);
+  $("#limit-warning").hidden = !(editing && littleRoom(value("threshold"), value("reserve")));
 }
 
-function overText(plan) {
-  return plan.over > 0
-    ? `<p class="note-box">The budgets and your share add up to ${esc(pct1(plan.over))} more than "never above" (${esc(pct1(plan.ceiling))}): not every task can spend its whole budget this week.</p>`
-    : "";
+function editLimit(key, open) {
+  const form = $(`form[data-limit="${key}"]`);
+  const button = $(`[data-limit-open="${key}"]`);
+  form.hidden = !open;
+  button.hidden = open;
+  if (open) {
+    form.value.value = state.settings[key];
+    form.value.select();
+  } else {
+    button.focus();
+  }
+  renderLimitWarning();
+  setHeaderHeight();
 }
 
-// One ring of the donut: segments with a small gap between them.
-function ringHtml(segs, r, width) {
-  const total = Math.max(100, segs.reduce((a, s) => a + s[2], 0));
-  const shown = segs.filter((s) => s[2] > 0);
-  const gap = shown.length > 1 ? 0.8 : 0;
-  let at = 0;
-  return shown.map(([cls, name, v]) => {
-    const len = (v / total) * 100;
-    const seg = `<circle class="${cls}" r="${r}" cx="60" cy="60" pathLength="100" stroke-width="${width}"
-      stroke-dasharray="${Math.max(0.01, len - gap)} ${100 - Math.max(0.01, len - gap)}" stroke-dashoffset="${-at}">
-      <title>${esc(name)}: ${esc(pct1(v))}</title></circle>`;
-    at += len;
-    return seg;
-  }).join("");
+async function saveLimit(key) {
+  const form = $(`form[data-limit="${key}"]`);
+  if (!form.reportValidity()) return;
+  const value = Number(form.value.value);
+  const before = state.settings[key];
+  if (value !== before) {
+    const waits = state.runner.state === "idle" && state.tasks.some((t) => t.status === "queued")
+      && (key === "threshold" ? value > before : value < before);
+    const done = key === "threshold" ? `Tasks never take the week above ${pct1(value)}.` : `${pct1(value)} of the week is kept for you.`;
+    if (!(await act(api("PUT", "/api/settings", { [key]: value }), done + (waits ? " Press Run now to go on with the queue." : "")))) return;
+  }
+  editLimit(key, false);
 }
 
-// The week in a task's overview: plan outside, spending inside.
-function weekChartHtml(focus) {
-  if (!state.usage.usage) return "";
-  const plan = weekPlan(state.settings, focus);
-  const spend = weekSpending(focus);
-  const planSegs = planSegments(plan, focus);
-  const spendSegs = spend ? [["seg-task", "This task", spend.task, ""], ["seg-others", "Other tasks", spend.others, ""],
-    ["seg-me", "Me", spend.me, ""], ["seg-free", "Left", spend.left, ""]] : [];
-  const ifRuns = focus.status === "hold" && !focus.paused ? " (on hold: if it runs)" : "";
-  return `<section class="week-chart"><h3>The week</h3>
-    <div class="week-chart-body">
-      <svg class="donut" viewBox="0 0 120 120" role="img" aria-label="The week: plan (outer ring) and spent so far (inner ring)">
-        <g transform="rotate(-90 60 60)">${ringHtml(planSegs, 51, 14)}${spend ? ringHtml(spendSegs, 33, 10) : ""}</g>
-        ${spend ? `<text x="60" y="58" class="donut-big">${esc(pct1(spend.week))}</text><text x="60" y="72" class="donut-small">spent</text>` : ""}
-      </svg>
-      <div class="week-legends">
-        <h4>Plan for the week (outer ring)${esc(ifRuns)}</h4>${legendHtml(planSegs)}
-        ${spend ? `<h4>Spent so far (inner ring)</h4>${legendHtml(spendSegs)}` : '<p class="hint">nightshift does not report who spent what of the week.</p>'}
-      </div>
-    </div>${overText(plan)}</section>`;
+function setupLimits() {
+  for (const button of $$("[data-limit-open]")) {
+    button.addEventListener("click", () => { if (state) editLimit(button.dataset.limitOpen, true); });
+  }
+  for (const form of $$("form[data-limit]")) {
+    const key = form.dataset.limit;
+    form.addEventListener("submit", (e) => { e.preventDefault(); saveLimit(key); });
+    form.addEventListener("input", () => { renderLimitWarning(); setHeaderHeight(); });
+    form.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation(); // the task panel stays open
+      editLimit(key, false);
+    });
+  }
 }
 
-// The bar of the week in Settings, from the values in the form.
-function renderSettingsWeek() {
-  const box = $("#settings-week");
-  if (!box) return;
-  const form = $("#settings-form");
-  const conf = { reserve: form.reserve.value, threshold: form.threshold.value, budget: form.budget.value };
-  const plan = weekPlan(conf, null);
-  const segs = planSegments(plan, null);
-  const total = Math.max(100, segs.reduce((a, s) => a + s[2], 0));
-  const u = state.usage.usage;
-  const now = u ? Math.min(100, (Number(u.weekly_pct) / total) * 100) : null;
-  box.innerHTML = `<div class="week-bar" role="img" aria-label="The week as planned">
-      ${segs.filter((s) => s[2] > 0).map(([cls, name, v]) =>
-        `<span class="${cls}" style="flex-grow:${v}" title="${esc(name)}: ${esc(pct1(v))}"></span>`).join("")}
-      ${now != null ? `<i class="week-now" style="left:${now}%" title="Used so far this week: ${esc(pct1(u.weekly_pct))}"></i>` : ""}
-    </div>
-    ${u ? `<p class="hint">The line marks the week's usage now: ${esc(pct1(u.weekly_pct))}. "Tasks" are the budgets of the tasks in the queue, running or paused, and what the others spent this week.</p>` : ""}
-    ${legendHtml(segs)}${overText(plan)}`;
+function setHeaderHeight() {
+  document.documentElement.style.setProperty("--header-height", `${$(".top").offsetHeight}px`);
 }
 
-// Codex's own pool (design section 15): one line under the usage bar, shown
-// only where Codex is installed. Its plan may have no 5-hour window.
+// --- a task's budgets: two lines in its overview ----------------------------
+
+// The pool a task's budgets count in: Claude's, or Codex's own.
+function poolOf(task) {
+  const chosen = task.agent || state.settings.default_agent || "claude";
+  const agent = chosen === "either" ? task.current_agent || "claude" : chosen;
+  const cache = agent === "codex" ? state.codex_usage : state.usage;
+  return (cache && cache.usage) || null;
+}
+
+// What a task used of the current 5-hour window and of the week, over all
+// its attempts, or null when that is not known.
+function usedBy(task) {
+  const live = (state.runner.tasks || []).find((r) => r.task_id === task.id);
+  if (live && live.week_spent != null) return { window: live.window_spent, week: live.week_spent };
+  const pool = poolOf(task);
+  if (!pool || !pool.runs) return null;
+  const own = Object.values(pool.runs).filter((r) => r && r.key === task.id);
+  const sum = (key) => own.reduce((total, r) => total + (Number(r[key]) || 0), 0);
+  return { window: sum("window_spent"), week: sum("week_spent") };
+}
+
+const budgetsOf = (task) => ({
+  window: Number(task.window_budget ?? state.settings.window_budget) || 0, // 0: none
+  week: Number(task.budget ?? state.settings.budget),
+});
+
+function ofBudget(used, budget) {
+  const spent = used == null ? "-" : pct1(used);
+  return budget ? `${spent} of ${pct1(budget)}` : spent;
+}
+
+function budgetsHtml(task) {
+  if (task.status === "archived") return "";
+  const used = usedBy(task);
+  const budgets = budgetsOf(task);
+  const change = ["hold", "queued", "running", "attention"].includes(task.status);
+  return `<section class="budgets" id="budgets">
+    <dl><dt>5 hours</dt><dd>${esc(ofBudget(used && used.window, budgets.window))}</dd>
+      <dt>This week</dt><dd>${esc(ofBudget(used && used.week, budgets.week))}</dd></dl>
+    ${change ? '<button class="btn small" type="button" data-budgets="open">Change</button>' : ""}</section>`;
+}
+
+const windowBudgetDefault = () => (state.settings.window_budget ? `Default (${pct1(state.settings.window_budget)})` : "Default (none)");
+const weekBudgetDefault = () => `Default (${pct1(state.settings.budget)})`;
+
+function budgetsFormHtml(task) {
+  return `<form class="budgets" id="budgets-form" data-id="${esc(task.id)}" novalidate>
+    <label>5-hour budget, % <input name="window_budget" type="number" min="0" max="100" step="any" value="${esc(task.window_budget ?? "")}" placeholder="${esc(windowBudgetDefault())}"></label>
+    <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any" value="${esc(task.budget ?? "")}" placeholder="${esc(weekBudgetDefault())}"></label>
+    <div class="budgets-actions"><button class="btn small primary" type="submit">Save</button>
+      <button class="btn small ghost" type="button" data-budgets="close">Cancel</button></div>
+    <small class="hint">Empty is the default; a 5-hour budget of 0 is none.</small>
+  </form>`;
+}
+
+async function saveBudgets(form) {
+  if (!form.reportValidity()) return;
+  const task = detail.task;
+  const changes = {};
+  for (const key of ["window_budget", "budget"]) {
+    if (String(task[key] ?? "") !== form[key].value) changes[key] = form[key].value;
+  }
+  if (Object.keys(changes).length
+      && !(await act(api("PATCH", `/api/tasks/${encodeURIComponent(task.id)}`, changes), "Budgets saved."))) return;
+  form.remove(); // so that drawing the panel again does not keep it
+  await loadDetail();
+}
+
+// Codex's own pool (design section 15): one line under the bars, shown only
+// when its usage can be read (Codex is signed in) or a task uses it. Its
+// plan may have no 5-hour window.
 function renderCodexUsage() {
   const line = $("#codex-meter-text");
   const cu = state.codex_usage;
-  line.hidden = !cu;
-  if (!cu) return;
+  const used = state.tasks.some((t) => isActive(t) && (t.agent || state.settings.default_agent || "claude") !== "claude");
+  line.hidden = !cu || !(cu.usage || used);
+  if (line.hidden) return;
   if (cu.usage) {
     const u = cu.usage;
-    const now = nowSeconds();
-    line.innerHTML = ["Codex",
-      u.five_hour_pct == null ? "" : limit("5h", u.five_hour_pct, u.five_hour_resets, now),
-      limit("7d", u.weekly_pct, u.weekly_resets, now),
-      `never above ${esc(state.settings.codex_threshold)}%`,
-    ].filter(Boolean).join(" | ");
+    const part = (name, pct, resets) => (pct == null ? ""
+      : `${name} <strong>${pct0(pct)}</strong>${resets ? ` (resets in ${leftLong(resets - nowSeconds())})` : ""}`);
+    line.innerHTML = `Codex: ${[part("5 hours", u.five_hour_pct, u.five_hour_resets),
+      part("this week", u.weekly_pct, u.weekly_resets),
+      `never above ${esc(pct1(state.settings.codex_threshold))}`].filter(Boolean).join(", ")}`;
   } else {
     line.textContent = cu.error ? `Codex usage unknown: ${cu.error}` : "Reading Codex usage...";
   }
 }
 
 function renderHeader() {
-  const { usage, settings, runner, presence, warnings } = state;
-  const threshold = settings.threshold;
-  if (!markDrag) {
-    $("#meter-mark").style.left = `${threshold}%`;
-    $("#meter-mark").setAttribute("aria-valuenow", threshold);
-  }
-  $("#meter-mark").title = `Tasks never take the week's usage above ${threshold}%. Drag to change, or click to type a value.`;
-  const fill = $("#meter-fill");
-  const text = $("#meter-text");
-  if (usage.usage) {
-    const pct = usage.usage.weekly_pct;
-    fill.style.width = `${Math.min(100, pct)}%`;
-    fill.classList.toggle("over", pct >= threshold);
-    const u = usage.usage;
-    const now = nowSeconds();
-    text.innerHTML = [
-      limit("5h", u.five_hour_pct, u.five_hour_resets, now),
-      limit("7d", pct, u.weekly_resets, now),
-      stopText(threshold),
-      ...sharesText(u.shares),
-    ].filter(Boolean).join(" | ");
-  } else {
-    fill.style.width = "0";
-    text.textContent = usage.error ? `Usage unknown: ${usage.error}` : "Reading usage...";
-  }
+  const { settings, runner, presence, warnings } = state;
+  renderUsage();
   renderCodexUsage();
 
   const busy = runner.state !== "idle";
@@ -353,7 +366,7 @@ function renderHeader() {
   const box = $("#warnings");
   box.hidden = !warnings.length;
   box.innerHTML = warnings.map((w) => `<p>${esc(w)}</p>`).join("");
-  document.documentElement.style.setProperty("--header-height", `${$(".top").offsetHeight}px`);
+  setHeaderHeight();
 }
 
 function statusLine() {
@@ -369,7 +382,7 @@ function statusLine() {
     let line = names.length
       ? `Working on ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]}, started ${why}.`
       : `Starting the queue ${why}.`;
-    if (runner.paused_until && !names.length && runner.pause_reason === "budget") line = `The tasks left have spent their weekly budgets; the first tries again ${when(runner.paused_until)}.`;
+    if (runner.paused_until && !names.length && runner.pause_reason === "budget") line = `The tasks left have spent their budgets; the first tries again ${when(runner.paused_until)}.`;
     else if (runner.paused_until && !names.length) line = `Weekly usage could not be read; trying again at ${when(runner.paused_until)}.`;
     else if (runner.paused_until && runner.pause_reason !== "budget") line += ` Weekly usage could not be read; no new task before ${when(runner.paused_until)}.`;
     if (runner.until) line += ` No new task after ${when(runner.until)}.`;
@@ -462,20 +475,28 @@ function ticket(task) {
   </article>`;
 }
 
-// What a running task has spent this week, against its weekly budget.
-function spentText(run) {
+// What a running task has used, against its budgets.
+function spentText(task, run) {
   if (!run || run.week_spent == null) return "";
-  const spent = pct1(run.week_spent);
-  return run.budget != null ? `this week ${spent} of ${pct1(run.budget)}` : `this week ${spent}`;
+  const budgets = budgetsOf(task);
+  const week = `this week ${ofBudget(run.week_spent, budgets.week)}`;
+  return budgets.window ? `5 hours ${ofBudget(run.window_spent, budgets.window)}, ${week}` : week;
 }
 
-// A queued task that rests until its weekly budget allows it again.
+// Which limit a queued task waits for, and when it tries again.
 function restText(task) {
-  if (!task.rest_until || task.rest_until <= nowSeconds()) return "";
-  return `Weekly budget spent; tries again ${when(task.rest_until)}`;
+  if (task.status !== "queued") return "";
+  if (task.rest_until && task.rest_until > nowSeconds()) {
+    const which = task.rest_for === "window" ? "5-hour" : "Weekly";
+    return `${which} budget spent; tries again ${when(task.rest_until)}`;
+  }
+  if (/^weekly ceiling reached/.test(task.note || "")) {
+    return `Weekly ceiling reached; goes on with Run now${state.settings.away_enabled ? ", or when you are away" : ""}`;
+  }
+  return "";
 }
 
-const WAIT_REASONS = { weekly: "for the weekly reset", "5-hour": "for the 5-hour reset", "window-limit": "for the 5-hour reset (the task's window limit)", "usage-endpoint": "while the usage endpoint is busy", reserve: "while the week is kept for you" };
+const WAIT_REASONS = { weekly: "for the weekly reset", "5-hour": "for the 5-hour reset", "window-limit": "5-hour ceiling reached", "usage-endpoint": "until the usage can be read again", reserve: "weekly ceiling reached, less what is kept for you" };
 
 // nightshift sleeping out a limit: "Waiting until Tue 1 Dec 08:00, for the weekly reset".
 function waitText(wait) {
@@ -543,7 +564,7 @@ function showWait(taskId) {
 function runningTicket(task) {
   const run = (state.runner.tasks || []).find((r) => r.task_id === task.id);
   const started = run && run.started_at ? run.started_at : task.updated_at;
-  const spent = spentText(run);
+  const spent = spentText(task, run);
   const wait = waitOf(task.id);
   const pausing = run && run.pausing;
   return `<article class="ticket running${wait ? " waiting" : ""}" data-id="${esc(task.id)}" tabindex="0">
@@ -792,7 +813,13 @@ function renderPanel() {
     const typed = $$("[data-q]", body).filter((el) => el.value !== el.defaultValue)
       .map((el) => [el.dataset.q, el.value]);
     const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.q : undefined;
+    const budgets = $("#budgets-form", body); // being changed: keep it
+    const active = document.activeElement;
     body.innerHTML = overviewHtml();
+    if (budgets && budgets.dataset.id === task.id && $("#budgets", body)) {
+      $("#budgets", body).replaceWith(budgets);
+      if (budgets.contains(active)) active.focus();
+    }
     for (const [q, value] of typed) {
       const el = $(`[data-q="${q}"]`, body);
       if (el) el.value = value;
@@ -838,7 +865,7 @@ function overviewHtml() {
     <div class="actions-bar">${actions.map(([a, label]) => `<button class="btn small${a === "delete" ? " danger" : a === "merge" ? " primary" : ""}" data-action="${a}">${esc(label)}</button>`).join("")}</div></section>`);
   if (task.questions && task.questions.length && task.status !== "running") parts.push(questionsHtml(task));
   parts.push(overlapsHtml(task));
-  parts.push(weekChartHtml(task));
+  parts.push(budgetsHtml(task));
   if (task.description && (task.status === "drafting" || task.draft_error)) {
     parts.push(`<section><h3>Your description</h3><pre>${esc(task.description)}</pre></section>`);
   }
@@ -990,7 +1017,7 @@ function editHtml() {
   const prompt = t.prompt || (t.description ? templateWith(t.description) : "");
   const opt = (value, label, current) => `<option value="${value}"${String(current ?? "") === value ? " selected" : ""}>${label}</option>`;
   return `<form id="edit-form" data-id="${esc(t.id)}" class="edit">
-    ${locked ? '<p class="note-box">The task is running. Only its weekly budget and 5-hour window limit can change now; stop it to edit the rest.</p>' : ""}
+    ${locked ? '<p class="note-box">The task is running. Only its budgets can change now; stop it to edit the rest.</p>' : ""}
     ${drafting ? '<p class="note-box">Claude is writing the prompt. It can be edited once the draft is done.</p>' : ""}
     <label>Title <input name="title" value="${esc(t.title)}" ${locked || drafting ? "disabled" : ""}></label>
     <label>Prompt <textarea name="prompt" rows="16" ${locked || drafting ? "disabled" : ""}>${esc(prompt)}</textarea></label>
@@ -1010,9 +1037,9 @@ function editHtml() {
       <label>Agent <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left. Another agent starts a new session." ${locked ? "disabled" : ""}>${opt("", `Default (${esc(AGENT_NAMES[state.settings.default_agent] || "Claude")})`, t.agent)}${Object.entries(AGENT_NAMES).map(([v, l]) => opt(v, l, t.agent)).join("")}</select></label>
     </div>
     <div class="row">
-      <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="0.1" value="${esc(t.budget ?? "")}" placeholder="Default (${esc(state.settings.budget)})" title="How much of the week the task may spend, over all its attempts; ${esc(windowsText(t.budget ?? state.settings.budget))}"></label>
+      <label>5-hour budget, % <input name="window_budget" type="number" min="0" max="100" step="any" value="${esc(t.window_budget ?? "")}" placeholder="${esc(windowBudgetDefault())}" title="How much the task may raise the 5-hour window before it makes room for the next task until the reset; 0 is none"></label>
+      <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any" value="${esc(t.budget ?? "")}" placeholder="${esc(weekBudgetDefault())}" title="How much of the week the task may spend, over all its attempts"></label>
       <label class="inline"><input name="use_leftover" type="checkbox" ${t.use_leftover ? "checked" : ""}> Use what I leave unused</label>
-      <label>5-hour window limit, % <input name="window_limit" type="number" min="1" max="100" step="1" value="${esc(t.window_limit ?? "")}" placeholder="Default (${esc(state.settings.window_limit)})" title="The task works in a 5-hour window only while the window's usage is below this; the rest is left for you"></label>
     </div>
     <p class="form-error" id="edit-error" hidden></p>
     <div class="actions"><button class="btn primary" type="submit">Save changes</button></div>
@@ -1098,6 +1125,17 @@ function setupPanel() {
     const action = e.target.closest("[data-action]");
     const copy = e.target.closest("[data-copy]");
     const log = e.target.closest("[data-log]");
+    const budgets = e.target.closest("[data-budgets]");
+    if (budgets) {
+      if (budgets.dataset.budgets === "open") {
+        $("#budgets").outerHTML = budgetsFormHtml(detail.task);
+        $("#budgets-form").window_budget.focus();
+      } else {
+        $("#budgets-form").remove();
+        renderPanel();
+      }
+      return;
+    }
     const answers = e.target.closest("[data-answers]");
     if (answers) return saveAnswers(answers.dataset.answers === "queue");
     const resolve = e.target.closest("[data-resolve]");
@@ -1146,12 +1184,23 @@ function setupPanel() {
     else loadDetail();
   });
   $("#panel-body").addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && e.target.closest("#budgets-form")) {
+      e.stopPropagation(); // only the budgets close, not the panel
+      $("#budgets-form").remove();
+      renderPanel();
+      return;
+    }
     if (e.key === "Enter" && e.target.matches("[data-q]")) {
       e.preventDefault();
       saveAnswers(false);
     }
   });
   $("#panel-body").addEventListener("submit", async (e) => {
+    if (e.target.id === "budgets-form") {
+      e.preventDefault();
+      saveBudgets(e.target);
+      return;
+    }
     if (e.target.id !== "edit-form") return;
     e.preventDefault();
     const form = new FormData(e.target);
@@ -1633,7 +1682,7 @@ function formData() {
   const data = Object.fromEntries(new FormData(form).entries());
   for (const k of Object.keys(data)) if (data[k] === "") delete data[k];
   if (data.max_attempts) data.max_attempts = Number(data.max_attempts);
-  if (data.use_leftover) data.use_leftover = true;
+  data.use_leftover = form.use_leftover.checked;
   if ($("#base-branch-wrap").hidden) delete data.base_branch;
   if ((data.base_branch || "").startsWith("after:")) {
     data.after_task = data.base_branch.slice("after:".length);
@@ -1719,6 +1768,9 @@ async function openSettings() {
   form.reserve.value = s.reserve;
   form.budget.value = s.budget;
   form.window_limit.value = s.window_limit;
+  form.window_budget.value = s.window_budget || "";
+  form.window_margin.value = s.window_margin;
+  form.week_margin.value = s.week_margin;
   form.codex_threshold.value = s.codex_threshold;
   form.codex_reserve.value = s.codex_reserve;
   form.default_agent.value = s.default_agent;
@@ -1739,7 +1791,7 @@ async function openSettings() {
   form.prompt_template.value = s.prompt_template;
   $("#settings-error").hidden = true;
   showSettingsTab("usage");
-  renderSettingsWeek();
+  renderSettingsWarning();
   const p = state.presence;
   $("#presence-info").textContent = !p ? "" : p.detector
     ? `Detected: ${p.detector}. ${p.away_seconds ? `The screensaver has been on for ${duration(p.away_seconds)}.` : "The screensaver is off."}`
@@ -1761,6 +1813,11 @@ async function openSettings() {
   } catch (err) { phone.textContent = err.message; }
 }
 
+function renderSettingsWarning() {
+  const form = $("#settings-form");
+  $("#settings-limit-warning").hidden = !littleRoom(form.threshold.value, form.reserve.value);
+}
+
 function showSettingsTab(name) {
   for (const b of $$("#settings-tabs [data-stab]")) {
     b.classList.toggle("active", b.dataset.stab === name);
@@ -1776,7 +1833,7 @@ function setupSettings() {
     if (b) showSettingsTab(b.dataset.stab);
   });
   $("#settings-form").addEventListener("input", (e) => {
-    if (["reserve", "threshold", "budget"].includes(e.target.name)) renderSettingsWeek();
+    if (["reserve", "threshold"].includes(e.target.name)) renderSettingsWarning();
   });
   $("#settings-save").addEventListener("click", async () => {
     const form = $("#settings-form");
@@ -1789,6 +1846,9 @@ function setupSettings() {
       reserve: Number(form.reserve.value),
       budget: Number(form.budget.value),
       window_limit: Number(form.window_limit.value),
+      window_budget: Number(form.window_budget.value), // empty: none
+      window_margin: Number(form.window_margin.value),
+      week_margin: Number(form.week_margin.value),
       codex_threshold: Number(form.codex_threshold.value),
       codex_reserve: Number(form.codex_reserve.value),
       default_agent: form.default_agent.value,
@@ -1821,100 +1881,10 @@ function setupSettings() {
   $("#template-reset").addEventListener("click", () => {
     $("#settings-form").prompt_template.value = state.default_prompt_template;
   });
-  setupMeterMark();
-  $("#meter-text").addEventListener("click", (e) => {
-    if (e.target.id !== "meter-reserve") return;
-    const value = prompt("Keep this share of the week for me (%). What I do not use is released for the tasks as the week goes by.",
-      state.settings.reserve);
-    if (value === null) return;
-    const v = Number(value.trim());
-    if (!(v >= 0 && v <= 100)) return toast("A share is a number from 0 to 100.");
-    act(api("PUT", "/api/settings", { reserve: v }), `${v}% of the week is kept for you.`);
-  });
+  setupLimits();
   $("#away-toggle").addEventListener("change", (e) => {
     const on = e.target.checked;
     act(api("PUT", "/api/settings", { away_enabled: on }), on ? "Starts by itself when you are away." : "Starts only when you press Run now.");
-  });
-}
-
-// --- stop threshold marker on the usage bar ---------------------------------
-
-// Set while the marker is being dragged, so a refresh does not move it back.
-let markDrag = null;
-
-function setThreshold(n) {
-  if (n === state.settings.threshold) return;
-  act(api("PUT", "/api/settings", { threshold: n }), `Tasks now never take the week above ${n}%.`);
-}
-
-function setupMeterMark() {
-  const mark = $("#meter-mark");
-  const track = mark.parentElement;
-  const text = $("#meter-text");
-  const valueAt = (clientX) => {
-    const box = track.getBoundingClientRect();
-    const pct = Math.round(((clientX - box.left) / box.width) * 100);
-    return Math.min(100, Math.max(1, pct));
-  };
-  const show = (n) => {
-    mark.style.left = `${n}%`;
-    mark.setAttribute("aria-valuenow", n);
-    text.textContent = stopText(n);
-  };
-
-  mark.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    mark.setPointerCapture(e.pointerId);
-    markDrag = { x: e.clientX, moved: false, value: state.settings.threshold };
-    mark.classList.add("dragging");
-  });
-  mark.addEventListener("pointermove", (e) => {
-    if (!markDrag) return;
-    if (!markDrag.moved && Math.abs(e.clientX - markDrag.x) < 3) return;
-    markDrag.moved = true;
-    markDrag.value = valueAt(e.clientX);
-    show(markDrag.value);
-  });
-  const end = (commit) => {
-    if (!markDrag) return;
-    const { moved, value } = markDrag;
-    markDrag = null;
-    mark.classList.remove("dragging");
-    if (moved) {
-      // Swallow the click that follows a drag, so the prompt does not open.
-      mark.dataset.dragged = "1";
-      setTimeout(() => { delete mark.dataset.dragged; }, 0);
-      if (commit) setThreshold(value);
-    }
-    renderHeader();
-  };
-  mark.addEventListener("pointerup", () => end(true));
-  mark.addEventListener("pointercancel", () => end(false));
-
-  mark.addEventListener("click", () => {
-    if (mark.dataset.dragged) return;
-    const value = prompt("Never let the tasks take the week's usage above (%):", state.settings.threshold);
-    if (value === null) return;
-    const n = Number(value);
-    if (!(n >= 1 && n <= 100)) return toast("Enter a number from 1 to 100.");
-    setThreshold(n);
-  });
-
-  // Arrow keys move it by 1 (Shift: 5), Home and End go to the ends.
-  mark.addEventListener("keydown", (e) => {
-    const t = Number(mark.getAttribute("aria-valuenow")) || state.settings.threshold;
-    const step = e.shiftKey ? 5 : 1;
-    const next = {
-      ArrowLeft: t - step, ArrowDown: t - step, ArrowRight: t + step, ArrowUp: t + step,
-      Home: 1, End: 100,
-    }[e.key];
-    if (next === undefined) return;
-    e.preventDefault();
-    const n = Math.min(100, Math.max(1, next));
-    show(n);
-    clearTimeout(mark.keyTimer);
-    mark.keyTimer = setTimeout(() => setThreshold(n), 400);
   });
 }
 

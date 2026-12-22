@@ -14,13 +14,32 @@
 <header class="top">
   <div class="top-row">
     <h1><img src="/static/icon.svg" alt="" width="26" height="26">Claude Backlog</h1>
-    <div class="meter" id="meter" title="Weekly usage">
-      <div class="meter-track"><div class="meter-fill" id="meter-fill"></div>
-        <button class="meter-mark" id="meter-mark" type="button" role="slider"
-                aria-label="Never above, weekly %"
-                aria-valuemin="1" aria-valuemax="100"></button></div>
-      <div class="meter-text" id="meter-text">Reading usage...</div>
-      <div class="meter-text codex-text" id="codex-meter-text" hidden></div>
+    <div class="meter" id="meter">
+      <div class="meter-row" data-bar="window">
+        <span class="meter-name">5 hours</span><strong class="meter-pct">-</strong>
+        <div class="meter-track"><div class="meter-fill"></div><i class="meter-mark" hidden></i></div>
+        <span class="meter-reset"></span>
+      </div>
+      <div class="meter-row" data-bar="week">
+        <span class="meter-name">This week</span><strong class="meter-pct">-</strong>
+        <div class="meter-track"><div class="meter-fill"></div><i class="meter-mark" hidden></i></div>
+        <span class="meter-reset"></span>
+      </div>
+      <p class="meter-text" id="meter-problem">Reading usage...</p>
+      <div class="limits">
+        <button class="limit" type="button" data-limit-open="threshold">Never above <strong></strong></button>
+        <form class="limit" data-limit="threshold" novalidate hidden>
+          <label>Never above <input name="value" type="number" inputmode="decimal" min="1" max="100" step="any" required> %</label>
+          <button class="btn small primary" type="submit">Save</button>
+        </form>
+        <button class="limit" type="button" data-limit-open="reserve"><span>Keep for me <strong></strong><span id="reserve-left"></span></span></button>
+        <form class="limit" data-limit="reserve" novalidate hidden>
+          <label>Keep for me <input name="value" type="number" inputmode="decimal" min="0" max="100" step="any" required> %</label>
+          <button class="btn small primary" type="submit">Save</button>
+        </form>
+      </div>
+      <p class="limit-warning" id="limit-warning" role="status" hidden>Tasks get almost no room at the start of the week. They get more as your share shrinks.</p>
+      <p class="meter-text" id="codex-meter-text" hidden></p>
     </div>
     <div class="controls">
       <button class="btn primary" id="new-task" type="button" data-new="queued"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New task</button>
@@ -168,16 +187,16 @@
         </div>
       </div>
       <div class="row">
-        <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="0.1"
+        <label>5-hour budget, % <input name="window_budget" type="number" min="0" max="100" step="any"
+          placeholder="Default" title="How much the task may raise the 5-hour window before it makes room for the next task until the reset; 0 is none"></label>
+        <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any"
           placeholder="Default" title="How much of the week the task may spend, over all its attempts"></label>
-        <label class="inline"><input name="use_leftover" type="checkbox"> Use what I leave unused</label>
-        <label>5-hour window limit, % <input name="window_limit" type="number" min="1" max="100" step="1"
-          placeholder="Default" title="The task works in a 5-hour window only while the window's usage is below this; the rest is left for you"></label>
         <label>Agent
           <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left; Default is the setting in Settings, Usage">
             <option value="">Default</option><option value="claude">Claude</option>
             <option value="codex">Codex</option><option value="either">Either</option></select></label>
       </div>
+      <label class="inline"><input name="use_leftover" type="checkbox" checked> Use what I leave unused</label>
       <details>
         <summary>Model, effort and limits</summary>
         <div class="row">
@@ -237,31 +256,36 @@
     </header>
     <div class="sheet-body">
     <fieldset data-stab-page="usage">
-      <legend>The week</legend>
-      <div class="week-plan" id="settings-week"></div>
+      <legend>All tasks together</legend>
       <div class="row">
-        <label>Keep for me, %
-          <input name="reserve" type="number" min="0" max="100" step="1" required></label>
-        <label>Never above, %
-          <input name="threshold" type="number" min="1" max="100" step="1" required></label>
-        <label>Weekly budget of a new task, %
-          <input name="budget" type="number" min="0.1" max="100" step="0.1" required></label>
+        <label>5 hours, never above, %
+          <input name="window_limit" type="number" min="1" max="100" step="any" required></label>
+        <label>Week, never above, %
+          <input name="threshold" type="number" min="1" max="100" step="any" required></label>
+        <label>Week, keep for me, %
+          <input name="reserve" type="number" min="0" max="100" step="any" required></label>
       </div>
-      <small class="hint">Each task may spend its weekly budget, over all its attempts;
-        it starts again at the weekly reset. Your share is kept only as far as you may
-        still need it: it shrinks as the week goes by, and what you did not use is
-        released for tasks that may use what you leave unused. A full 5-hour window
-        costs about 7-8% of the week. "Never above" is the hard ceiling.</small>
+      <p class="limit-warning" id="settings-limit-warning" role="status" hidden>Tasks get almost no room at the start of the week. They get more as your share shrinks.</p>
+      <div class="row">
+        <label>5 hours, stop early by, points
+          <input name="window_margin" type="number" min="0" max="50" step="any" required></label>
+        <label>Week, stop early by, points
+          <input name="week_margin" type="number" min="0" max="50" step="any" required></label>
+      </div>
+      <small class="hint">No task works above these, a running one included. What is
+        kept for you shrinks as the week goes by and as you use it. 100 is no ceiling.</small>
     </fieldset>
     <fieldset data-stab-page="usage">
-      <legend>The 5-hour window</legend>
+      <legend>Each task</legend>
       <div class="row">
-        <label>5-hour window limit of a new task, %
-          <input name="window_limit" type="number" min="1" max="100" step="1" required></label>
+        <label>5-hour budget, %
+          <input name="window_budget" type="number" min="0" max="100" step="any" placeholder="None"></label>
+        <label>Weekly budget, %
+          <input name="budget" type="number" min="0.1" max="100" step="any" required></label>
       </div>
-      <small class="hint">A task works in a 5-hour window only while the window's usage
-        (yours and the other tasks' included) is below its 5-hour window limit, then goes
-        on after the window's reset; 100 is no limit.</small>
+      <small class="hint">How much a task may use, unless it has a budget of its own. At
+        its 5-hour budget it makes room for the next task until the reset; at its weekly
+        budget it waits for the next week, or uses what you leave unused.</small>
     </fieldset>
     <fieldset data-stab-page="usage">
       <legend>Codex</legend>
@@ -277,7 +301,7 @@
       </div>
       <small class="hint">Codex (OpenAI's Codex CLI) has a weekly pool of its own, read
         with cclimits; these two numbers are its "keep for me" and "never above". A task's
-        weekly budget and window limit count in the pool of the agent that does it. A task
+        budgets count in the pool of the agent that does it. A task
         for "Either" moves to the other agent when its agent's week is used up.</small>
     </fieldset>
     <fieldset data-stab-page="queue" hidden>
@@ -287,7 +311,7 @@
       </div>
       <small class="hint">How many tasks run at the same time. Parallel tasks share the
         same 5-hour window and weekly pool; they do not get more usage, but a long task
-        no longer holds up the others. Each keeps to its own weekly budget.</small>
+        no longer holds up the others. Each keeps to its own budgets.</small>
     </fieldset>
     <fieldset data-stab-page="queue" hidden>
       <legend>Attempts</legend>
@@ -309,7 +333,7 @@
         <label>5-hour windows per attempt <input name="max_windows" title="How many 5-hour windows a task works in a row before the other tasks get a turn and its attempt is counted"></label>
         <label>Attempts <input name="max_attempts" type="number" min="1"></label>
       </div>
-      <small class="hint">The weekly budget and the 5-hour window limit of a new task are in Usage.</small>
+      <small class="hint">The budgets of a task are in Usage.</small>
     </fieldset>
     <fieldset data-stab-page="away" hidden>
       <legend>When I am away</legend>
