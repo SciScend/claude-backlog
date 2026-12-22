@@ -26,6 +26,13 @@ First version.
 - The board reads nightshift's events file (`logs/<run>.events.jsonl`)
   to tell that a task waits and that a session could not be continued,
   instead of reading log lines.
+- A running task's time is the time it worked: it stands still while
+  nightshift waits out a limit (a 5-hour reset, the task's window limit,
+  the part of the week kept for you, a busy usage endpoint) and goes on
+  when the wait ends, from the `wait` and `wait-end` events. The Attempts
+  table and the report give each attempt's time without its waits too
+  (recorded in the new `runs.waited` column; older attempts keep their
+  whole time).
 - The board checks nightshift's protocol (`--capabilities`) instead of
   searching its `--help` for option names. With a nightshift that does not
   belong to it, the board says so and the queue does not start (before,

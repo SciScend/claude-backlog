@@ -160,8 +160,10 @@ files, never in its log text:
   - `resume-failed`: the session given with `--resume-session` could not
     be continued; the task starts afresh.
 
-  The board says "Waiting until ..." when the last event is a `wait`, and
-  records an attempt as fresh after `resume-failed`. The log stays for
+  The board says "Waiting until ..." when the last event is a `wait`,
+  takes the waits (each `wait` to the next `wait-end`, or to now while it
+  lasts) off an attempt's time, and records an attempt as fresh after
+  `resume-failed`. The log stays for
   people to read; nothing is parsed out of it.
 - `--capabilities` prints `{"name", "version", "protocol"}`. `protocol`
   is an integer that nightshift raises whenever it changes something in
@@ -235,7 +237,7 @@ drop zones ("Drag a task here") show only while a card is being dragged.
   another group; that is how priority is changed. Arrows on the card ("to
   top", "up", "down") do the same without dragging.
 - **Running**: the tasks being worked on (up to the "Parallel tasks"
-  setting): time so far, which 5-hour window, how much of the week the
+  setting): the time it has worked so far, which 5-hour window, how much of the week the
   task has spent against its weekly budget, and the last lines of its
   log, updated live. While nightshift waits out a limit (a 5-hour reset,
   the task's 5-hour window limit, the part of the week kept for me, a
@@ -246,6 +248,12 @@ drop zones ("Drag a task here") show only while a card is being dragged.
   grey with a dashed edge, the work light stops moving, its big line counts
   down ("Goes on in 4h35m") instead of up, and the status line in the
   header says "waiting until <time>, <left> left" after the task's name.
+  The time worked stands still while nightshift waits ("worked 1h12m" on
+  the card) and goes on when the wait ends: it is the attempt's time
+  without its waits, from the same events. The Attempts table in the
+  detail panel and the report give each attempt's time the same way;
+  backlog records what an attempt waited when it ends (attempts from
+  before that was recorded keep their whole time).
   Each running card has **Pause** (section 4, "Pausing one task").
 - **Done**: finished tasks, newest first. Tasks finished since I last
   looked carry a "new" mark. The card shows the number of commits on the

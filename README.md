@@ -211,7 +211,9 @@ for the window's reset and goes on in the next one. Your own use counts
 too, so half of every window is left for you, however much of it you have
 used. Meanwhile the card turns grey, counts down to when the task goes on,
 and says "Waiting until ..., for the 5-hour reset (the task's window
-limit)"; the status line at the top says so too. With 50 a window costs about half of the usual
+limit)"; the status line at the top says so too. The time the task has
+worked stands still during such a wait, so the card, the Attempts table and
+the report give only the time Claude worked. With 50 a window costs about half of the usual
 7-8% of the week, so a weekly budget lasts about twice as many windows.
 
 The budget, "Use what I leave unused" and the 5-hour window limit of a

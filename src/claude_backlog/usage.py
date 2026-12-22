@@ -18,7 +18,7 @@ from pathlib import Path
 __all__ = ["NIGHTSHIFT_ENV", "PROTOCOL", "agent_available", "nightshift_command",
            "protocol_problem",
            "events_path", "read_events", "read_runs", "read_wait", "resume_failed",
-           "RunsCache", "UsageCache"]
+           "worked_seconds", "RunsCache", "UsageCache"]
 
 NIGHTSHIFT_ENV = "CLAUDE_BACKLOG_NIGHTSHIFT"
 
@@ -138,6 +138,30 @@ def read_wait(log_path) -> dict | None:
     reason = last.get("reason")
     return {"until": until, "reason": reason if reason in WAIT_REASONS else "5-hour",
             "line": str(last.get("message") or "")}
+
+
+def worked_seconds(log_path, start, end) -> float:
+    """How long the attempt whose log is ``log_path`` worked between ``start``
+    and ``end`` (now, or when it ended): the time minus the waits in its
+    events file. A wait runs from a ``wait`` event to the next ``wait-end``,
+    or to ``end`` when none followed yet; each wait counts only inside
+    ``start`` .. ``end``. Without a readable events file nothing is taken
+    off."""
+    waited = 0.0
+    since = None  # the start of the wait going on
+    for event in read_events(log_path):
+        try:
+            at = float(event["time"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if event["event"] == "wait" and since is None:
+            since = at
+        elif event["event"] == "wait-end" and since is not None:
+            waited += max(0.0, min(at, end) - max(since, start))
+            since = None
+    if since is not None:
+        waited += max(0.0, end - max(since, start))
+    return max(0.0, end - start - waited)
 
 
 def resume_failed(log_path) -> bool:

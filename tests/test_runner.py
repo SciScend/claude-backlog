@@ -4,8 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from claude_backlog import paths, runner, settings, tasks
+from claude_backlog import paths, report, runner, settings, tasks
 from claude_backlog.runner import Runner, map_exit
+from claude_backlog.usage import read_events, worked_seconds
 from conftest import git
 
 
@@ -852,3 +853,68 @@ def test_a_session_nightshift_could_not_resume_is_recorded(conn, plain_dir, plan
     assert [resumed(c) for c in calls()] == [None, "gone"]
     assert session_rows(conn, task["id"])[1] == (
         "fresh", "the session gone could not be continued")
+
+
+def write_events(log_path, *events):
+    Path(log_path).with_suffix(".events.jsonl").write_text(
+        "".join(json.dumps(e) + "\n" for e in events) + "not json\n", encoding="utf-8")
+
+
+def test_the_time_worked_leaves_the_waits_out(tmp_path):
+    log = tmp_path / "1.log"
+    assert worked_seconds(log, 100, 1000) == 900  # no events file: nothing taken off
+    write_events(log, {"time": 110, "event": "session"},
+                 {"time": 200, "event": "wait", "reason": "5-hour", "until": 999},
+                 {"time": 500, "event": "wait-end"})
+    assert worked_seconds(log, 100, 1000) == 900 - 300
+    # An open wait stops the time at its start, and counts only up to the end.
+    write_events(log, {"time": 200, "event": "wait", "reason": "weekly", "until": 5000})
+    assert worked_seconds(log, 100, 1000) == 100
+    assert worked_seconds(log, 100, 3000) == 100
+    write_events(log, {"time": 200, "event": "wait", "reason": "weekly", "until": 5000},
+                 {"time": 400, "event": "wait-end"},
+                 {"time": 700, "event": "wait", "reason": "reserve", "until": 800},
+                 {"time": 800, "event": "wait-end"},
+                 {"event": "wait"}, {"time": "x", "event": "wait-end"})
+    assert worked_seconds(log, 100, 1000) == 900 - 200 - 100
+
+
+def test_an_attempt_records_the_time_it_worked(conn, plain_dir, plan, make_runner):
+    t = tasks.create(conn, "x", plain_dir)
+    plan({"exit": 0, "summary": True,
+          "wait": {"reason": "5-hour", "minutes": 1, "seconds": 1.5}})
+    run_queue(make_runner())
+    row = conn.execute("SELECT * FROM runs WHERE task_id = ?", (t["id"],)).fetchone()
+    found = read_events(row["log_path"])
+    wait = next(e["time"] for e in found if e["event"] == "wait")
+    wait_end = next(e["time"] for e in found if e["event"] == "wait-end")
+    assert row["waited"] == pytest.approx(wait_end - wait, abs=0.001)
+    assert row["waited"] >= 1.5
+    attempt = runner.Attempt(t["id"], "x", 0, "done", "done", True, False,
+                             started_at=row["started_at"], ended_at=row["ended_at"],
+                             waited=row["waited"])
+    assert attempt.worked == pytest.approx(
+        row["ended_at"] - row["started_at"] - (wait_end - wait), abs=0.001)
+
+
+def test_the_report_gives_the_time_worked(conn):
+    attempt = runner.Attempt("t1", "x", 0, "done", "done", True, False,
+                             started_at=1000, ended_at=1000 + 3 * 3600,
+                             waited=2 * 3600 + 30 * 60)
+    text = report.write(conn, 1000, 1000 + 3 * 3600, "done", "run-now",
+                        [attempt]).read_text()
+    assert "| 30m |" in text and "3h00m" not in text
+
+
+def test_recover_records_the_waits_of_an_attempt_cut_short(conn, plain_dir, tmp_path):
+    t = tasks.create(conn, "x", plain_dir)
+    tasks.set_status(conn, t["id"], "running")
+    log = tmp_path / "1.log"
+    write_events(log, {"time": 200, "event": "wait", "reason": "5-hour",
+                       "until": 900})
+    conn.execute("INSERT INTO runs (task_id, started_at, log_path) VALUES (?, 100, ?)",
+                 (t["id"], str(log)))
+    runner.recover(conn)
+    row = conn.execute("SELECT * FROM runs").fetchone()
+    worked = row["ended_at"] - row["started_at"] - row["waited"]
+    assert worked == pytest.approx(100, abs=0.01)
