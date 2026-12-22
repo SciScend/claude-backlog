@@ -17,15 +17,18 @@
     <div class="meter" id="meter">
       <div class="meter-row" data-bar="window">
         <span class="meter-name">5 hours</span><strong class="meter-pct">-</strong>
-        <div class="meter-track"><div class="meter-fill"></div><i class="meter-mark" hidden></i></div>
+        <div class="meter-track"><div class="meter-fill"></div><span class="meter-mark" data-mark="window_limit"
+          role="slider" tabindex="0" aria-label="5 hours, never above" aria-valuemin="1" aria-valuemax="100" hidden></span><span class="meter-value" aria-hidden="true" hidden></span></div>
         <span class="meter-reset"></span>
       </div>
       <div class="meter-row" data-bar="week">
         <span class="meter-name">This week</span><strong class="meter-pct">-</strong>
-        <div class="meter-track"><div class="meter-fill"></div><i class="meter-mark" hidden></i></div>
+        <div class="meter-track"><div class="meter-fill"></div><span class="meter-mark" data-mark="threshold"
+          role="slider" tabindex="0" aria-label="This week, never above" aria-valuemin="1" aria-valuemax="100" hidden></span><span class="meter-value" aria-hidden="true" hidden></span></div>
         <span class="meter-reset"></span>
       </div>
       <p class="meter-text" id="meter-problem">Reading usage...</p>
+      <div class="limits-place">
       <div class="limits">
         <button class="limit" type="button" data-limit-open="threshold">Never above <strong></strong></button>
         <form class="limit" data-limit="threshold" novalidate hidden>
@@ -37,6 +40,12 @@
           <label>Keep for me <input name="value" type="number" inputmode="decimal" min="0" max="100" step="any" required> %</label>
           <button class="btn small primary" type="submit">Save</button>
         </form>
+      </div>
+      <form class="limit" id="marks-form" aria-label="Change the ceiling" hidden>
+        <span></span>
+        <button class="btn small primary" type="submit">Save</button>
+        <button class="btn small ghost" type="button">Cancel</button>
+      </form>
       </div>
       <p class="limit-warning" id="limit-warning" role="status" hidden>Tasks get almost no room at the start of the week. They get more as your share shrinks.</p>
       <p class="meter-text" id="codex-meter-text" hidden></p>

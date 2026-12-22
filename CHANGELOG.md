@@ -11,6 +11,9 @@ First version.
   tilde ("~4% of 25%"), because it is an estimate. A task has no 5-hour
   budget: one set in an older database or task file (`window-budget`) is
   ignored, and a task that rested for it may run again. Database schema 16.
+- The marks on the usage bars are handles: drag one, or move it with the
+  arrow keys, to change the common 5-hour or weekly ceiling. Save (Enter)
+  confirms the new value; Cancel (Escape) puts the mark back.
 - Run now in the Overview of a queued task: the task goes to the top of the
   queue with High priority and the queue starts with it. When the queue is
   running, nothing is stopped: the task takes the next free slot, and the
