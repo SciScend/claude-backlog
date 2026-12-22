@@ -274,12 +274,14 @@ time and keeps every group's label above its cards.
   task form can put a task here.
 - **Queue**: what will run, in the order shown, top first. A task marked
   "waits for ..." is skipped until the task it starts after is done
-  (section 6, "Tasks on the same project"). It has three priority groups:
+  (section 6, "Tasks on the same project"). One marked "waits for ... (same
+  files)" or "(files unknown)" was left out because of a running task of its
+  repository (section 4, "Several tasks at once"). It has three priority groups:
   High, Normal, Low. Dragging a card moves it within a group or into
   another group; that is how priority is changed. Arrows on the card ("to
   top", "up", "down") do the same without dragging.
 - **Running**: the tasks being worked on (up to the "Parallel tasks"
-  setting): the time it has worked so far, which 5-hour window, how much of the week the
+  setting, and up to 2 more started by hand): the time it has worked so far, which 5-hour window, how much of the week the
   task has spent against its weekly budget, and the last lines of its
   log, updated live. While nightshift waits out a limit (a 5-hour reset,
   the common 5-hour ceiling, the tasks' weekly line, a busy usage
@@ -720,13 +722,48 @@ the top of the queue with High priority, as with Run next, and:
 
 - when the queue is idle, the queue starts with it, and goes on with the
   other tasks after it, as after Run now in the header;
-- when the queue runs, nothing is stopped. The task starts at once if a
-  slot is free, or else at the next free slot. A run that started because I was away
-  becomes mine, as with Run now in the header.
+- when the queue runs, nothing is stopped, and the task starts at once,
+  next to the tasks that run, also when every slot of "Parallel tasks" is
+  taken. At most 2 tasks run above that setting this way. A run that
+  started because I was away becomes mine, as with Run now in the header.
 
-The message after the click says which of these happened. It also says when
-the task will not start in this run: the queue is stopping, or the pool of
-the task's agent has no room. The task then stays at the top of the queue.
+A task started this way is an ordinary running task: it goes on after a
+5-hour reset, and Pause, Stop now, Stop after this task, "until" and
+coming back apply to it as to every other. When a task ends, the queue
+starts no new one until fewer than "Parallel tasks" run.
+
+The task does not start, and stays at the top of the queue, when:
+
+- the queue is stopping, or the "until" time has passed;
+- the pool of its agent has no room in this run;
+- a running task of the same agent waits at a limit that all tasks share
+  (`5-hour`, `window-limit`, `weekly` or `reserve` in its events file,
+  section 2): a second task would only wait as well;
+- 2 tasks above "Parallel tasks" run already;
+- it works in a folder outside git that a running task works in. This one
+  starts as soon as the folder is free, also when another task still holds
+  the normal slot.
+
+Before a start next to a task of the same repository, the server compares
+the files of the two (section 6, "Tasks on the same project", rule 4). When
+they share files, or when it cannot tell, nothing starts and nothing moves:
+the answer to the request holds the running tasks and the files, and the
+board asks with a dialog:
+
+- **Start now** sends the request again with `confirmed`, the ids of the
+  tasks that the dialog named. The server decides again; an overlap with a
+  task that is not among them is a new question. So a page that knows
+  nothing of the question cannot skip it.
+- **Start after it** sets "start after" to that task. A task that has run
+  before has a fixed "start after", so the dialog leaves this out.
+- **Cancel** changes nothing.
+
+The message after the click says which of these happened. After a start
+next to a task of the same agent it also says that the tasks share the
+5-hour window, so it fills faster.
+
+Only the runner's loop starts tasks. Run now records the wish under the
+runner's lock and wakes the loop, so two quick clicks start a task once.
 
 A task that waits for another task, or rests until its budget allows it
 again, cannot start now. Its button is disabled, with the reason as the
@@ -1006,7 +1043,9 @@ same time. The runner keeps that many going: when one ends, the next
 runnable task starts. Running in parallel does not buy more usage: all
 tasks draw on the same 5-hour window and the same weekly pool, so the
 window just runs out sooner. What it buys is that a long task no longer
-holds up the short ones behind it.
+holds up the short ones behind it. **Run now** on a task can start up to 2
+more by hand (above, "Run now on a task"); the queue itself never goes
+above the setting.
 
 Each task has its own weekly budget (above), so parallel tasks do not
 take each other's share. The budget is enforced during a session too: a
@@ -1023,8 +1062,15 @@ Which tasks may run together:
   has its own worktree and branch. Git commands on one repository (making
   a worktree, committing leftovers) are serialized, so they do not
   collide on the repository's locks.
-- Two tasks in the same folder that is not a git repository never run
-  together; the second waits for a free slot after the first.
+- In the same repository the queue leaves out a task that will probably
+  change the same files as a running one, or when it cannot tell (section
+  6, "Tasks on the same project", rule 4), and looks at the next one. The
+  task keeps its place, its card says for whom it waits, and it starts when
+  the other task has ended. When nothing else can run, the slot stays
+  empty; the run goes on, since a task still runs. Run now asks me instead.
+- Two tasks in the same folder that is not a git repository, or in a folder
+  and one inside it, never run together, not by hand either; the second
+  waits for the first.
 - A task that starts after another one waits until that one is done, as
   before.
 
@@ -1307,7 +1353,21 @@ branches can conflict when both are merged. Five rules handle that:
    has run, the ones its prompt names. A task that already starts after
    another one gets no hint, and neither does one whose prompt names no
    files. It is only a hint: tasks stay independent unless I choose
-   otherwise. Before a prompt exists, the new task form lists the
+   otherwise.
+
+   **To run at the same time** the same files decide, with no model
+   (section 4, "Several tasks at once" and "Run now on a task"). A task's
+   files are those its prompt names and those its branch changed, for a
+   running task also the uncommitted changes in its worktree (without new
+   temporary files, which are never committed). A new file of one task that
+   the other one's prompt names counts too. Two tasks *overlap* when they
+   have a file in common; it is *unknown* when no files are known for one of
+   them. The queue starts neither kind next to the other task; Run now asks.
+   Tasks of different repositories need no check. Every file counts the same,
+   also one that nearly every task changes, such as a changelog. A guess it
+   stays: a task may change files that nothing named.
+
+   Before a prompt exists, the new task form lists the
    unmerged tasks of the repository (section 3), and the `/backlog` skill
    checks `claude-backlog list -C <folder>` (section 7).
 5. **Resolving a conflict with Claude.** For a done task, each conflict
@@ -1737,6 +1797,20 @@ Decided in review (2026-10-18):
     effect and are not turned into another one, since no value of "keep for
     me" means the same. nightshift keeps `--threshold` for use on its own, so
     the protocol stays the same.
+20. **Run now starts at once; tasks of one repository run together with
+    care** (2026-12-23). A long task can hold the only slot for hours, and
+    Run now on a second one only put it first in line. Now it starts next to
+    the running tasks, at most 2 above "Parallel tasks": a fixed number, not
+    a setting, since more tasks only fill the same 5-hour window faster. The
+    queue itself still never goes above the setting. Nothing can break in
+    the base branch, as each task has its own branch and I merge, but every
+    merge conflict costs another task or my time. So the files that rule 4
+    of section 6 already found for the hint now also decide what runs
+    together: the queue leaves a task out, Run now asks. "Unknown" counts as
+    an overlap for the queue, because a wait costs less than a conflict.
+    This replaces what item 8 says of tasks of the same repository.
+    Rejected: starting extra tasks automatically, and forecasts of how long
+    the window lasts.
 
 ## 15. Other agents (Codex)
 
