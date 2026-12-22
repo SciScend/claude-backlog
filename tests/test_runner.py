@@ -53,7 +53,7 @@ def run_queue(r, trigger="run-now", until=None):
     (5, False, 1, ("usage-unknown", "queued", False, True)),
     (6, False, 1, ("week-ended", "queued", False, True)),
     (7, False, 1, ("budget", "queued", False, False)),
-    (8, False, 1, ("window-budget", "queued", False, False)),
+    (8, False, 1, ("attention", "attention", True, False)),  # a 5-hour budget: never set
     (130, False, 1, ("interrupted", "queued", False, True)),
     (runner.PAUSED, False, 1, ("paused", "hold", False, False)),
     (-9, False, 1, ("attention", "attention", True, False)),
@@ -535,18 +535,18 @@ def test_the_weekly_limit_starts_no_new_task(conn, tmp_path, task_plans, calls,
     assert r.last_stop["reason"] == "weekly ceiling reached"
 
 
-@pytest.mark.parametrize("own, leftover, expected_budget, window, default, expected", [
-    (None, False, "15", None, 0, None),
-    (30, True, "30", 50, 0, 50),
-    (None, True, "15", None, 40, 40),  # the setting
-    (None, True, "15", 0, 40, None),  # this task: none
+@pytest.mark.parametrize("own, leftover, expected_budget, old_window_budget", [
+    (None, False, "25", None),
+    (30, True, "30", None),
+    (None, True, "25", 40),  # from when a task could have a 5-hour budget
 ])
 def test_the_budget_is_passed_to_nightshift(conn, plain_dir, calls, make_runner, own,
-                                            leftover, expected_budget, window,
-                                            default, expected):
-    settings.update(conn, {"window_budget": default})
-    t = tasks.create(conn, "x", plain_dir, budget=own, use_leftover=leftover,
-                     window_budget=window)
+                                            leftover, expected_budget,
+                                            old_window_budget):
+    t = tasks.create(conn, "x", plain_dir, budget=own, use_leftover=leftover)
+    if old_window_budget:
+        conn.execute("UPDATE tasks SET window_budget = ?", (old_window_budget,))
+        conn.execute("INSERT INTO settings VALUES ('window_budget', '30.0')")
     run_queue(make_runner())
     args = calls()[0]["args"]
     assert args[args.index("--run-id") + 1].startswith(t["id"] + "-")
@@ -560,12 +560,12 @@ def test_the_budget_is_passed_to_nightshift(conn, plain_dir, calls, make_runner,
     assert args[args.index("--week-margin") + 1] == "1"
     assert args[args.index("--min-week-left") + 1] == "2"
     assert "--hard-stop" in args
-    assert ("--window-budget" in args) == (expected is not None)
+    assert "--window-budget" not in args
     assert "--spend" not in args and "--week-of" not in args
     limits = json.loads(Path(args[args.index("--limits-file") + 1]).read_text())
     assert limits == {"threshold": 90.0, "reserve": 50.0,
                       "task_budget": float(expected_budget), "use_leftover": leftover,
-                      "window_threshold": 80.0, "window_budget": expected,
+                      "window_threshold": 80.0,
                       "window_margin": 3.0, "week_margin": 1.0}
 
 
@@ -587,16 +587,16 @@ def test_a_spent_budget_rests_the_task_and_the_queue_goes_on(conn, tmp_path, tas
     assert "rest" in r.last_stop["reason"]
 
 
-def test_a_spent_5_hour_budget_frees_the_slot_until_the_reset(conn, tmp_path, plan,
+def test_a_spent_budget_frees_the_slot_until_nightshifts_time(conn, tmp_path, plan,
                                                               calls, make_runner):
     made = []
     for name in ("one", "two"):
         (tmp_path / name).mkdir()
-        made.append(tasks.create(conn, name, tmp_path / name, window_budget=40))
+        made.append(tasks.create(conn, name, tmp_path / name))
     reset = time.time() + 2.5
     (tmp_path / "runs.json").write_text(json.dumps(
         {f"{made[0]['id']}-1": {"spent": 3.0, "retry_at": reset}}))
-    plan({"exit": 8, "session_id": "s-1"}, {"exit": 0, "summary": True},
+    plan({"exit": 7, "session_id": "s-1"}, {"exit": 0, "summary": True},
          {"exit": 0, "summary": True})
     r = make_runner()
     assert r.start("run-now")
@@ -605,14 +605,14 @@ def test_a_spent_5_hour_budget_frees_the_slot_until_the_reset(conn, tmp_path, pl
         time.sleep(0.02)
     first = tasks.get(conn, made[0]["id"])
     assert (first["status"], first["attempts"]) == ("queued", 0)
-    assert (first["rest_until"], first["rest_for"]) == (reset, "window")
-    assert first["note"] == "5-hour budget spent"
+    assert first["rest_until"] == reset
+    assert first["note"] == "weekly budget spent"
     r.wait(30)
     assert [Path(c["cwd"]).name for c in calls()] == ["one", "two", "one"]
     assert calls()[2]["start"] >= reset
-    assert resumed(calls()[2]) == "s-1", "the same session goes on after the reset"
+    assert resumed(calls()[2]) == "s-1", "the same session goes on after the rest"
     first = tasks.get(conn, made[0]["id"])
-    assert first["status"] == "done" and first["rest_for"] is None
+    assert first["status"] == "done" and first["rest_until"] is None
 
 
 def test_the_run_waits_for_a_resting_task(conn, plain_dir, plan, calls, make_runner):
@@ -659,7 +659,7 @@ def test_what_an_attempt_spent_is_recorded(conn, tmp_path, plain_dir, calls,
     row = conn.execute("SELECT spent FROM runs WHERE task_id = ?", (t["id"],)).fetchone()
     assert row["spent"] == 3.5
     report_text = sorted(paths.reports_dir().glob("*.md"))[-1].read_text()
-    assert "3.5%" in report_text
+    assert "| ~3.5% |" in report_text
 
 
 def wait_for_proc(r, task_id):
@@ -737,7 +737,6 @@ def session_rows(conn, task_id):
 @pytest.mark.parametrize("first", [
     {"exit": 4},  # windows per attempt used up (-w)
     {"exit": 7},  # weekly budget spent
-    {"exit": 8},  # 5-hour budget spent
     {"exit": 3},  # weekly limit
     {"exit": 130},  # stopped
 ])
@@ -758,6 +757,18 @@ def test_the_next_attempt_continues_an_unfinished_session(conn, plain_dir, plan,
     assert two["args"][two["args"].index("-f") + 1] == str(tdir / "prompt.md")
     assert session_rows(conn, task["id"]) == [("fresh", "first attempt"),
                                               ("continued", "abc-1")]
+
+
+def test_an_old_attempt_that_spent_a_5_hour_budget_is_continued(conn, plain_dir, plan,
+                                                                calls, make_runner):
+    task = tasks.create(conn, "x", plain_dir)
+    plan({"exit": 7, "session_id": "abc-1"}, {"exit": 0, "summary": True})
+    run_queue(make_runner(), until=time.time() + 60)
+    # As the history has it from when a task could have a 5-hour budget.
+    conn.execute("UPDATE runs SET result = 'window-budget', exit_code = 8")
+    tasks.set_status(conn, task["id"], "queued", rest_until=None)
+    run_queue(make_runner())
+    assert resumed(calls()[1]) == "abc-1"
 
 
 def test_a_paused_task_continues_its_session(conn, plain_dir, plan, calls, make_runner):

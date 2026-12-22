@@ -4,6 +4,13 @@
 
 First version.
 
+- A task works until it is finished or a common ceiling stops it (design
+  section 14, item 16). The weekly budget of a task is a safety net against
+  one that goes round in circles: its default is 25% (was 15%; a value you
+  saved in Settings stays). What a task or an attempt used is shown with a
+  tilde ("~4% of 25%"), because it is an estimate. A task has no 5-hour
+  budget: one set in an older database or task file (`window-budget`) is
+  ignored, and a task that rested for it may run again. Database schema 16.
 - The New task and Settings dialogs can be resized by dragging any edge
   or corner, and the task details panel by dragging its left edge.
 - A Claude session interrupted from outside no longer counts as a finished
@@ -13,14 +20,12 @@ First version.
   `pgrep -f`, `killall`), which can hit its own process.
 - Limits that hold (design section 4). Two rules, the same for the 5-hour
   window and the week: a common ceiling for all tasks, which now stops a
-  running task too, and a budget per task.
+  running task too, and a weekly budget per task.
   - "Never above" (default now 90%) and the new common 5-hour ceiling
     (default 80%) stop running tasks 1 and 3 points early; what is kept for
     you does too. The same session goes on later, and the stop does not
     count as an attempt. Nothing starts without 2 free points, or without a
     5-hour figure.
-  - A task can have a 5-hour budget (`--window-budget`, `window-budget`).
-    At it the task frees its slot until the reset.
   - The setting `window_limit` is now the common 5-hour ceiling and keeps
     its saved value. The 5-hour window limit of a single task is gone
     (`--window-limit`; `window-limit` in a task file is ignored).
@@ -29,7 +34,7 @@ First version.
   - Needs nightshift protocol 3; database schema 15.
 - The header has a bar each for the 5 hours and the week, and "Never above"
   and "Keep for me" are changed by a click. A task's overview shows what it
-  used against its budgets, with a way to change them. A waiting card says
+  used against its weekly budget, with a way to change it. A waiting card says
   which limit it waits for and until when. The ring chart, the number of
   windows and the bar of the week in Settings are gone, and Codex is in the
   header only when it is signed in or used.

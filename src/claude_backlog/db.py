@@ -16,7 +16,7 @@ from claude_backlog import paths
 
 __all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 MIGRATIONS = {
     1: """
@@ -152,6 +152,19 @@ MIGRATIONS = {
     ALTER TABLE tasks ADD COLUMN window_budget REAL;
     ALTER TABLE tasks ADD COLUMN rest_for TEXT;
     UPDATE tasks SET rest_for = 'week' WHERE rest_until IS NOT NULL;
+    """,
+    # A task has no 5-hour budget any more (design section 14, item 16):
+    # window_budget and rest_for are no longer used. A task that rested for
+    # its 5-hour budget may run again, and so may one that rested for the
+    # default weekly budget, which this version raises.
+    16: """
+    UPDATE tasks SET rest_until = NULL WHERE rest_for = 'window';
+    UPDATE tasks SET rest_until = NULL WHERE budget IS NULL
+        AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'budget');
+    UPDATE tasks SET rest_for = NULL;
+    UPDATE tasks SET note = NULLIF(REPLACE(REPLACE(note,
+        '5-hour budget spent; ', ''), '5-hour budget spent', ''), '')
+        WHERE note LIKE '5-hour budget spent%';
     """,
 }
 

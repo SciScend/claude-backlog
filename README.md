@@ -188,17 +188,19 @@ the away delay is reached.
 
 The limits are one pool for claude.ai, Claude Code and the queue: a 5-hour
 window and a week. **Every percentage on the board is the whole account's:
-your own use and all the tasks together.** The same two rules hold for both:
+your own use and all the tasks together.** A task normally works until it is
+finished or a common ceiling stops it. Its weekly budget is a safety net
+against a task that goes round in circles:
 
 | | 5 hours | Week | Whom it stops |
 |---|---|---|---|
 | **Never above**, the common ceiling: up to where | 80% | 90% | every task |
-| **Budget** of a task: how much | none | 15% | only that task |
+| **Budget** of a task: how much | none | 25% | only that task |
 
 Whichever is reached first stops the task, **a running one too**. Its files
 stay, and it later goes on with the same session; such a stop does not
-count as an attempt. With 90% and a budget of 15%, a task that starts at 60%
-stops at 75%, and one that starts at 80% stops near 90%.
+count as an attempt. With 90% and a budget of 25%, a task that starts at 60%
+stops at 85%, and one that starts at 80% stops near 90%.
 
 - **Never above**: usage is read every two minutes, so the tasks stop a
   little early, 3 points before the 5-hour ceiling and 1 before the weekly
@@ -212,15 +214,15 @@ stops at 75%, and one that starts at 80% stops near 90%.
   The tasks stop at "never above" less what is kept now, and start again
   when 2 points are free. If the two settings leave less than 10
   points between them, the board warns you while you change them.
-- **Weekly budget** and **5-hour budget** of a task: how much the limit may
-  rise while the task works. At its budget the task rests ("5-hour budget
-  spent; tries again 14:10") and the next one starts; it counts from 0 again
-  after the reset. What you use while a task works counts towards it too.
-  Your work can use up a small 5-hour budget in minutes, which is why there
-  is none by default.
+- **Weekly budget** of a task (default 25%): how much of the week the task
+  may use, over all its attempts. At its budget the task rests ("Weekly
+  budget spent; tries again Mon 09:00") and the next one starts; it counts
+  from 0 again after the reset. What you use while a task works counts
+  towards it too, because Anthropic reports only the whole account's usage.
+  So what a task used is an estimate, shown with a tilde: "~4%".
 - **Use what I leave unused** (on for new tasks): the task may go past its
   own weekly budget with the part of your share that is released. It never
-  goes past a ceiling, what is kept for you, or its 5-hour budget.
+  goes past a ceiling or what is kept for you.
 
 If the usage cannot be read, nothing starts, and a running task stops when
 the last figure is within 10 points of a ceiling and older than 10 minutes.
@@ -228,8 +230,8 @@ the last figure is within 10 points of a ceiling and older than 10 minutes.
 The header shows both windows, each with a mark at its ceiling, and the two
 weekly settings; click one to change it. The 5-hour ceiling is in Settings,
 Usage. Point at the week to see how it is split between you and the tasks.
-A task's overview shows what it used against its budgets ("5 hours 12% of
-40%"), with **Change** next to it. All of these can be changed while a task
+A task's overview shows what it used against its weekly budget ("This week
+~4% of 25%"), with **Change** next to it. All of these can be changed while a task
 runs, without a restart. A card that waits says which limit it waits for
 and when it goes on.
 
@@ -269,10 +271,10 @@ task goes on with the other agent (in a new session, from its `STATE.md` and
 branch). A task for Claude or for Codex always keeps that agent.
 
 Codex has a weekly pool of its own, so Settings, Usage has a "keep for me"
-and a "never above" for Codex; a task's budgets count in the
+and a "never above" for Codex; a task's budget counts in the
 pool of the agent that does it. The usage of Codex is read with cclimits and
 shown under the usage bars when Codex is signed in or a task uses it. Plans without a 5-hour window (some ChatGPT plans
-have only a weekly one) work too: the 5-hour ceiling and budget do not apply there, and
+have only a weekly one) work too: the 5-hour ceiling does not apply there, and
 "5-hour windows per attempt" counts 5 hours of work each. A free ChatGPT plan
 may not include the Codex CLI or may allow very little; the board then shows
 what cclimits reports.
@@ -289,9 +291,9 @@ more usage between them, but a long task no longer holds up the short ones.
 Tasks of the same repository can run together, each in its own worktree;
 two tasks in the same folder outside git never do.
 
-Each task keeps to its own budgets, so parallel tasks do not take each
+Each task keeps to its own weekly budget, so parallel tasks do not take each
 other's share, and all of them stop at the same common ceilings. The running
-card shows what the task used against its budgets.
+card shows what the task used against its budget.
 
 ### Results
 
@@ -386,7 +388,7 @@ claude-backlog install [--phone]     install the service, the /backlog skill and
 claude-backlog uninstall             remove them (your tasks stay)
 claude-backlog open                  open the board in the browser
 claude-backlog add [-C DIR] [-p high|normal|low] [-t TITLE] [--hold] [--after ID]
-                   [-m MODEL] [-e EFFORT] [-w N|auto] [-b PCT] [--window-budget PCT]
+                   [-m MODEL] [-e EFFORT] [-w N|auto] [-b PCT]
                    [--use-leftover | --no-use-leftover] [--resume-session yes|no] PROMPT | FILE | -
 claude-backlog list [-a] [-C DIR]    the queue, what runs, what needs attention;
                                      -C: the tasks of DIR's repository not merged yet
@@ -416,8 +418,7 @@ max-windows: 3
 Migrate every call in src/api/ from the v1 client to the v2 client. ...
 ```
 
-Optional fields: `status: hold`, `budget` (weekly %), `window-budget` (5-hour
-%, 0 for none), `use-leftover: yes|no`, `max-attempts`, `resume-session: yes|no`,
+Optional fields: `status: hold`, `budget` (weekly %), `use-leftover: yes|no`, `max-attempts`, `resume-session: yes|no`,
 `agent: claude|codex|either`,
 `base-branch`, `after` (the id of a task to start after). Without `project`, `add` uses the git root of the
 file's folder.

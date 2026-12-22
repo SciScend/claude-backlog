@@ -1,5 +1,7 @@
 import io
 
+import pytest
+
 from claude_backlog import cli, tasks
 
 
@@ -161,10 +163,32 @@ def test_add_with_an_agent(conn, plain_dir, capsys):
 
 
 def test_add_with_budgets(conn, plain_dir):
-    assert cli.main(["add", "-C", str(plain_dir), "--budget", "20", "--window-budget", "40",
+    assert cli.main(["add", "-C", str(plain_dir), "--budget", "20",
                      "--no-use-leftover", "do it"]) == 0
     t = tasks.list_tasks(conn)[0]
-    assert (t["budget"], t["window_budget"], t["use_leftover"]) == (20, 40, 0)
+    assert (t["budget"], t["use_leftover"]) == (20, 0)
     assert cli.main(["add", "-C", str(plain_dir), "and this"]) == 0
     t = next(t for t in tasks.list_tasks(conn) if t["prompt"] == "and this")
-    assert (t["budget"], t["window_budget"], t["use_leftover"]) == (None, None, 1)
+    assert (t["budget"], t["use_leftover"]) == (None, 1)
+
+
+def test_add_has_no_5_hour_budget(plain_dir, capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["add", "--help"])
+    text = capsys.readouterr().out
+    assert "--budget" in text and "window-budget" not in text
+    with pytest.raises(SystemExit):
+        cli.main(["add", "-C", str(plain_dir), "--window-budget", "40", "do it"])
+
+
+def test_the_report_marks_what_was_spent_as_an_estimate(conn):
+    from claude_backlog import report
+    from claude_backlog.runner import Attempt
+
+    attempts = [Attempt(name, name, 4, "deferred", "queued", True, False, ended_at=60.0,
+                        spent=spent)
+                for name, spent in (("a", 3.5), ("b", 0.0), ("c", None))]
+    text = report.write(conn, 0.0, 60.0, "the queue is empty", "run-now",
+                        attempts).read_text()
+    spent = [line.split(" | ")[4] for line in text.splitlines() if "deferred" in line]
+    assert spent == ["~3.5%", "~0%", "-"]

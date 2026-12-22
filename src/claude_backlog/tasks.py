@@ -55,14 +55,12 @@ RUN_AGENTS = ("claude", "codex")
 
 # Fields that can be changed while a task is not running.
 EDITABLE = {"title", "prompt", "priority", "model", "effort", "max_windows", "budget",
-            "use_leftover", "window_budget", "max_attempts", "resume_session",
-            "project_dir", "base_branch", "after_task", "agent"}
+            "use_leftover", "max_attempts", "resume_session", "project_dir",
+            "base_branch", "after_task", "agent"}
 # Fields that can be changed while it runs too: nightshift reads them again
 # from the task's limits file (design section 4, "Ceilings and budgets").
-RUNNING_EDITABLE = {"budget", "use_leftover", "window_budget"}
-# What a resting task waits for (tasks.rest_for): a change to one of these
-# lets it try again at once.
-REST_BUDGETS = {"week": {"budget", "use_leftover"}, "window": {"window_budget"}}
+# A change to one of these also lets a resting task try again at once.
+RUNNING_EDITABLE = {"budget", "use_leftover"}
 # Fields fixed once the task has started, because its branch depends on them.
 FIXED_AFTER_START = {"project_dir", "base_branch", "after_task"}
 # A task that starts after another one may start once that one is in here.
@@ -122,21 +120,6 @@ def _clean_budget(value):
         pct = 0
     if not 0 < pct <= 100:
         raise TaskError("the weekly budget must be a percentage above 0 and at most 100")
-    return pct
-
-
-def _clean_window_budget(value):
-    """A 5-hour budget in percent of the window: 0 for none, None for the
-    default."""
-    if value in (None, ""):
-        return None
-    try:
-        pct = float(str(value).strip().rstrip("%").strip())
-    except ValueError:
-        pct = -1
-    if not 0 <= pct <= 100:
-        raise TaskError("the 5-hour budget must be a percentage up to 100, or 0 for "
-                        "none")
     return pct
 
 
@@ -236,7 +219,7 @@ def waits_for(conn, task) -> dict | None:
 
 
 def resting(task, now=None) -> bool:
-    """Does the task rest until its weekly or 5-hour budget allows it again?"""
+    """Does the task rest until its weekly budget allows it again?"""
     return bool(task.get("rest_until")) and task["rest_until"] > (now or time.time())
 
 
@@ -246,16 +229,12 @@ def runnable(conn) -> list[dict]:
     return [t for t in queue(conn) if waits_for(conn, t) is None and not resting(t, now)]
 
 
-def wake_resting(conn, settings_changed) -> None:
-    """Let the resting tasks try again whose budget is a setting that has
-    changed (``budget`` or ``window_budget``)."""
-    rest_for = {"budget": "week", "window_budget": "window"}
+def wake_resting(conn) -> None:
+    """Let the resting tasks without a budget of their own try again: the
+    default budget has changed."""
     with db.transaction(conn):
-        for key in settings_changed:
-            conn.execute(f"UPDATE tasks SET rest_until = NULL, rest_for = NULL "
-                         f"WHERE {key} IS NULL "
-                         "AND rest_until IS NOT NULL AND COALESCE(rest_for, 'week') = ?",
-                         (rest_for[key],))
+        conn.execute("UPDATE tasks SET rest_until = NULL "
+                     "WHERE budget IS NULL AND rest_until IS NOT NULL")
 
 
 def rest_ends(conn) -> float | None:
@@ -331,8 +310,8 @@ def _title_from_prompt(prompt: str, skip=frozenset()) -> str:
 
 def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
            status="queued", model=None, effort=None, max_windows=None, budget=None,
-           use_leftover=True, window_budget=None, max_attempts=None, base_branch=None,
-           after_task=None, description=None, merge_ref=None,
+           use_leftover=True, max_attempts=None, base_branch=None, after_task=None,
+           description=None, merge_ref=None,
            resume_session=None, agent=None) -> dict:
     """A new task. Without a prompt but with a description, the task is
     "drafting" until Claude has written its prompt (see start_draft), and
@@ -364,19 +343,18 @@ def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
         conn.execute(
             """INSERT INTO tasks (id, title, prompt, project_dir, repo_root, subdir,
                    base_branch, after_task, status, priority, position, model, effort,
-                   max_windows, budget, use_leftover, window_budget, max_attempts,
+                   max_windows, budget, use_leftover, max_attempts,
                    resume_session, description, draft_target, merge_ref, created_at,
                    updated_at, agent)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (task_id, title, prompt, str(project),
              info.root if info else None, info.subdir if info else None,
              base_branch if info else None, after_task, status, prio,
              end_position(conn, status, prio), model or None, effort or None,
              _clean_max_windows(max_windows), _clean_budget(budget), _flag(use_leftover),
-             _clean_window_budget(window_budget), max_attempts, _choice(resume_session),
-             description,
-             draft_target, merge_ref if info else None, now, now, _clean_agent(agent)),
+             max_attempts, _choice(resume_session), description, draft_target,
+             merge_ref if info else None, now, now, _clean_agent(agent)),
         )
     return get(conn, task_id)
 
@@ -388,7 +366,7 @@ def update(conn, task_id, changes: dict) -> dict:
         raise TaskError(f"cannot change {', '.join(sorted(unknown))}")
     if task["status"] == "running" and set(changes) - RUNNING_EDITABLE:
         raise TaskError("the task is running; stop it before editing (only its "
-                        "budgets can change while it runs)")
+                        "weekly budget can change while it runs)")
     if task["status"] == "drafting" and {"title", "prompt"} & set(changes):
         raise TaskError("Claude is still writing the prompt; edit it once the draft "
                         "is done")
@@ -410,8 +388,6 @@ def update(conn, task_id, changes: dict) -> dict:
             value = _flag(value)
         elif key == "resume_session":
             value = _choice(value)
-        elif key == "window_budget":
-            value = _clean_window_budget(value)
         elif key == "agent":
             value = _clean_agent(value)
             if value != task["agent"]:
@@ -447,9 +423,9 @@ def update(conn, task_id, changes: dict) -> dict:
     if task["draft_error"] and clean.get("prompt"):
         clean["draft_error"] = None  # written by hand instead
         clean["draft_retry_at"] = None
-    if task["rest_until"] and REST_BUDGETS[task["rest_for"] or "week"] & set(clean):
+    if task["rest_until"] and RUNNING_EDITABLE & set(clean):
         # A new budget: try again at once.
-        clean["rest_until"] = clean["rest_for"] = None
+        clean["rest_until"] = None
     if not clean:
         return task
     clean["updated_at"] = db.now()
@@ -652,11 +628,11 @@ def delete(conn, task_id) -> None:
 # --- task files ---------------------------------------------------------------
 
 FILE_FIELDS = ("title", "project", "priority", "status", "model", "effort",
-               "max-windows", "budget", "use-leftover", "window-budget", "max-attempts",
-               "resume-session", "base-branch", "after", "agent")
-# Fields of older task files: read and ignored. A window-limit was "up to
-# where", not the "how much" of a window-budget.
-OLD_FILE_FIELDS = ("spend", "threshold", "next-threshold", "window-limit")
+               "max-windows", "budget", "use-leftover", "max-attempts", "resume-session",
+               "base-branch", "after", "agent")
+# Fields of older task files: read and ignored.
+OLD_FILE_FIELDS = ("spend", "threshold", "next-threshold", "window-limit",
+                   "window-budget")
 
 
 def parse_task_file(text: str, default_project=None) -> dict:
@@ -696,7 +672,6 @@ def parse_task_file(text: str, default_project=None) -> dict:
         kwargs["status"] = "hold"
     for src, dst in (("model", "model"), ("effort", "effort"),
                      ("max-windows", "max_windows"), ("budget", "budget"),
-                     ("window-budget", "window_budget"),
                      ("base-branch", "base_branch"), ("after", "after_task")):
         if meta.get(src):
             kwargs[dst] = meta[src]
@@ -722,7 +697,6 @@ def format_task_file(task: dict) -> str:
         lines.append("status: hold")
     for key, field in (("agent", "agent"), ("model", "model"), ("effort", "effort"),
                        ("max-windows", "max_windows"), ("budget", "budget"),
-                       ("window-budget", "window_budget"),
                        ("max-attempts", "max_attempts"), ("base-branch", "base_branch"),
                        ("after", "after_task")):
         if task.get(field) not in (None, ""):

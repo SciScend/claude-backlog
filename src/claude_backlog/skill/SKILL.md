@@ -97,11 +97,10 @@ next agent session will know, so it must stand on its own.
 
    Add `--hold` if the user wants it on hold rather than in the queue, and
    `--agent claude|codex|either` if the user chose an agent.
-   Leave the budgets at the board's settings unless the user asks for a
+   Leave the weekly budget at the board's setting unless the user asks for a
    number: `--budget PCT` is how much of the week the task may use (over
-   all its attempts), `--window-budget PCT` how much of each 5-hour window
-   (0 is none), and `--no-use-leftover` keeps it from going past its weekly
-   budget with what the user leaves unused. These percentages include what
+   all its attempts), and `--no-use-leftover` keeps it from going past that
+   budget with what the user leaves unused. The percentage includes what
    the user uses while the task works. No task works above the common
    ceilings for the 5 hours and the week, which are settings of the board,
    not of a task.

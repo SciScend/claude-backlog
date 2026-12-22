@@ -44,10 +44,9 @@ DEFAULTS = {
     # The share of the week kept for me, released as the week goes by
     # (--reserve).
     "reserve": 50.0,
-    # What a task may spend of the week (--task-budget) and of each 5-hour
-    # window (--window-budget; 0 is none) when it has no budget of its own.
-    "budget": 15.0,
-    "window_budget": 0.0,
+    # What a task may spend of the week (--task-budget) when it has no budget
+    # of its own: a safety net against a task that goes round in circles.
+    "budget": 25.0,
     # Never above and keep for me for Codex's own weekly pool (design section 15).
     "codex_threshold": 90.0,
     "codex_reserve": 50.0,
@@ -110,8 +109,6 @@ def _validate(key, value):
             raise ValueError(f"{key} must be between 0 and 100")
         if key == "budget" and not 0 < value <= 100:
             raise ValueError("budget must be more than 0 and at most 100")
-        if key == "window_budget" and not 0 <= value <= 100:
-            raise ValueError("window_budget must be between 0 (none) and 100")
         if key in ("window_margin", "week_margin") and not 0 <= value <= 50:
             raise ValueError(f"{key} must be between 0 and 50")
         if key == "window_limit" and not 0 < value <= 100:
