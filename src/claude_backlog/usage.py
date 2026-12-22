@@ -212,6 +212,11 @@ class UsageCache:
                 self._read()
             return {"usage": self.value, "error": self.error, "read_at": self.read_at}
 
+    def expire(self) -> None:
+        """The next ``get`` reads again."""
+        with self._lock:
+            self.read_at = 0.0
+
     def _read(self) -> None:
         self.read_at = time.time()
         try:

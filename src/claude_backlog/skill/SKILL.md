@@ -101,9 +101,9 @@ next agent session will know, so it must stand on its own.
    number: `--budget PCT` is how much of the week the task may use (over
    all its attempts), and `--no-use-leftover` keeps it from going past that
    budget with what the user leaves unused. The percentage includes what
-   the user uses while the task works. No task works above the common
-   ceilings for the 5 hours and the week, which are settings of the board,
-   not of a task.
+   the user uses while the task works. The common ceiling for the
+   5 hours and the share of the week kept for the user hold for every task;
+   they are settings of the board, not of a task.
    If step 3 found a task to start after and the user agreed, add
    `--after <its id>`: the task then waits for that task and starts from
    its branch.

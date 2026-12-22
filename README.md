@@ -2,8 +2,8 @@
 
 A backlog board for Claude Code. Put long tasks that Claude can do on its
 own into a queue, each with a prompt and a priority. When you leave, Claude
-works through them one by one, each on its own git branch, and stops at the
-share of your weekly limit that you choose.
+works through them one by one, each on its own git branch, and leaves you
+the share of your weekly limit that you choose.
 
 ![The board: tasks on hold, the queue in three priority groups, the running task, and what is done or needs attention](docs/images/board.png)
 
@@ -21,8 +21,8 @@ share of your weekly limit that you choose.
 - **Runs while you are away.** Press **Run now** before you leave, or just
   walk away: when the screensaver has been on for a while (15 minutes by
   default) the queue starts by itself, and it stops when you come back.
-- **Stops at a weekly limit you set** (50% by default), so the rest of the
-  week stays yours.
+- **Keeps a share of the week for you** (50% by default) and uses the rest.
+  The kept share shrinks towards the reset, so what you do not use is not lost.
 - **One task at a time, each on its own branch.** Every task runs in its own
   git worktree on a branch `backlog/<task>`. Your working copy is never
   touched; you review the result as a diff and merge what you want.
@@ -170,7 +170,7 @@ before any task gets a second one.
   current task instead.) A run you started with Run now is not stopped when
   you come back.
 
-The queue stops when the week's usage reaches "never above", when it is
+The queue stops when the week is used up, when it is
 empty, or when you press **Stop after this task** or **Stop now**. When
 the tasks left have spent their budgets, it waits for the first one that
 may go on.
@@ -189,31 +189,35 @@ the away delay is reached.
 The limits are one pool for claude.ai, Claude Code and the queue: a 5-hour
 window and a week. **Every percentage on the board is the whole account's:
 your own use and all the tasks together.** A task normally works until it is
-finished or a common ceiling stops it. Its weekly budget is a safety net
+finished or a limit for all tasks stops it. Its weekly budget is a safety net
 against a task that goes round in circles:
 
 | | 5 hours | Week | Whom it stops |
 |---|---|---|---|
-| **Never above**, the common ceiling: up to where | 80% | 90% | every task |
+| **All tasks**: up to where | never above 80% | all that is not kept for you now ("Keep for me", 50%) | every task |
 | **Budget** of a task: how much | none | 25% | only that task |
 
 Whichever is reached first stops the task, **a running one too**. Its files
 stay, and it later goes on with the same session; such a stop does not
-count as an attempt. With 90% and a budget of 25%, a task that starts at 60%
-stops at 85%, and one that starts at 80% stops near 90%.
+count as an attempt. With 20% kept for you now and a budget of 25%, a task that
+starts at 40% stops at 65%, and one that starts at 70% stops near 80%.
 
-- **Never above**: usage is read every two minutes, so the tasks stop a
-  little early, 3 points before the 5-hour ceiling and 1 before the weekly
-  one (both in Settings). At the 5-hour ceiling they wait for the window's
-  reset; at the weekly one the queue stops, and goes on with Run now or
-  when you are away. The tasks do not work above a ceiling. The usage itself
-  can still pass it, because you use Claude too.
-- **Keep for me** (default 50%): your own share of the week. Only the part
-  you may still need is kept: it shrinks as the week goes by and as you use
-  it, so near the end of the week what is left goes to the tasks by itself.
-  The tasks stop at "never above" less what is kept now, and start again
-  when 2 points are free. If the two settings leave less than 10
-  points between them, the board warns you while you change them.
+- **5 hours, never above** (default 80%): the common ceiling of the 5-hour
+  window. At it the tasks wait for the window's reset. They do not work above
+  it, but the usage itself can still pass it, because you use Claude too.
+- **Keep for me** (default 50%): your own share of the week, and the only
+  common setting for the week. The tasks may use everything else. Only the
+  part you may still need is kept: it shrinks as the week goes by and as you
+  use it, so near the end of the week what is left goes to the tasks by
+  itself. With 50%, 6.3 days left and 5% used by you, 45% is kept and the
+  tasks stop at about 54%. They go on when 2 points are free. If you want to
+  give them more room now, lower "Keep for me"; the board warns you when it
+  leaves the tasks less than 10% of the week.
+- **A little early**: usage is read every two minutes, so the tasks stop 3
+  points before the 5-hour ceiling and 1 before what is kept for you (both in
+  Settings). When nothing is kept any more they stop at 99%. With fewer than
+  2 points free below that, the week is used up: the queue stops, and goes on
+  after the reset with Run now or when you are away.
 - **Weekly budget** of a task (default 25%): how much of the week the task
   may use, over all its attempts. At its budget the task rests ("Weekly
   budget spent; tries again Mon 09:00") and the next one starts; it counts
@@ -222,15 +226,19 @@ stops at 85%, and one that starts at 80% stops near 90%.
   So what a task used is an estimate, shown with a tilde: "~4%".
 - **Use what I leave unused** (on for new tasks): the task may go past its
   own weekly budget with the part of your share that is released. It never
-  goes past a ceiling or what is kept for you.
+  goes past the 5-hour ceiling or what is kept for you.
 
 If the usage cannot be read, nothing starts, and a running task stops when
-the last figure is within 10 points of a ceiling and older than 10 minutes.
+the last figure is within 10 points of where the tasks stop and older than 10
+minutes.
 
-The header shows both windows, each with a mark at its ceiling, and the two
-weekly settings; click one to change it. Drag a mark to change its ceiling, or
-move it with the arrow keys: Save (Enter) confirms the new value, Cancel
-(Escape) puts the mark back. The ceilings are in Settings, Usage, too. Point at the week to see how it is split between you and the tasks.
+The header shows both windows and "Keep for me"; click it to change it. The
+handle on "5 hours" is the ceiling: drag it, or move it with the arrow keys;
+Save (Enter) confirms the new value, Cancel (Escape) puts it back. The thin
+line on "This week" shows where the tasks stop now. It moves by itself as your
+share shrinks; point at it to see how much is kept for you. Both settings are
+in Settings, Usage, too. Point at the week to see how it is split between you
+and the tasks.
 A task's overview shows what it used against its weekly budget ("This week
 ~4% of 25%"), with **Change** next to it. All of these can be changed while a task
 runs, without a restart. A card that waits says which limit it waits for
@@ -277,13 +285,13 @@ attempt starts a new session, as before.
 A task can be done by OpenAI's Codex CLI instead of Claude: choose the agent
 in the new task form or the task's panel, give `--agent codex` to
 `claude-backlog add`, or `agent: codex` in a task file. **Either** lets the
-queue use whichever agent has usage left: when the task's agent reaches
-"never above", its budget there is spent, or its usage cannot be read, the
+queue use whichever agent has usage left: when the week of the task's agent is
+used up, its budget there is spent, or its usage cannot be read, the
 task goes on with the other agent (in a new session, from its `STATE.md` and
 branch). A task for Claude or for Codex always keeps that agent.
 
 Codex has a weekly pool of its own, so Settings, Usage has a "keep for me"
-and a "never above" for Codex; a task's budget counts in the
+for Codex; a task's budget counts in the
 pool of the agent that does it. The usage of Codex is read with cclimits and
 shown under the usage bars when Codex is signed in or a task uses it. Plans without a 5-hour window (some ChatGPT plans
 have only a weekly one) work too: the 5-hour ceiling does not apply there, and
@@ -304,7 +312,7 @@ Tasks of the same repository can run together, each in its own worktree;
 two tasks in the same folder outside git never do.
 
 Each task keeps to its own weekly budget, so parallel tasks do not take each
-other's share, and all of them stop at the same common ceilings. The running
+other's share, and all of them stop at the same limits. The running
 card shows what the task used against its budget.
 
 ### Results

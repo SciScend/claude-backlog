@@ -53,9 +53,12 @@ KNOWN_EXITS = {COMPLETED, FAILED, BAD_ARGS, WEEKLY_LIMIT, RUN_BUDGET, USAGE_UNKN
 UNFINISHED = {"limit", "deferred", "usage-unknown", "week-ended", "budget",
               "window-budget", "interrupted", "paused"}
 # The results that move an "either" task to the other agent: that pool
-# reached "never above" (exit 3), its usage could not be read (exit 5), or
+# is used up for the week (exit 3), its usage could not be read (exit 5), or
 # the task's weekly budget in it is spent (exit 7). Design section 15.
 SWITCH_RESULTS = {"limit", "usage-unknown", "budget"}
+# nightshift's weekly ceiling (-t): the whole week. What the tasks leave free
+# is what is kept for me (--reserve) and the margin (design section 4).
+WEEK_LIMIT = 100.0
 # The points that must be free below where the tasks stop, in the week and in
 # the 5-hour window, for a session to start (design section 4).
 ROOM_TO_START = 2
@@ -139,7 +142,7 @@ def map_exit(code, summary_exists, windows_used, max_windows) -> Mapping:
                        "nightshift rejected its arguments (exit 2): see the log")
     if code == WEEKLY_LIMIT:
         return Mapping("limit", "queued", False, True,
-                       "weekly ceiling reached")
+                       "the week is used up")
     if code == RUN_BUDGET:
         if windows_used >= max_windows:
             return Mapping("attention", "attention", True, False,
@@ -550,7 +553,7 @@ class Runner:
                 if attempt.result not in ("usage-unknown", "interrupted"):
                     pool["retries"] = 0
                 if attempt.result == "limit" and not halt:
-                    # "Never above" reached in this agent's pool: no new task
+                    # The week is used up in this agent's pool: no new task
                     # of that agent starts; the other agent's tasks go on.
                     pool["blocked"] = attempt.note
                     continue
@@ -1056,13 +1059,13 @@ def append_log_line(log_path, text) -> None:
 
 def limits_of(conf, task, agent=None) -> dict:
     """The limits nightshift reads from a task's limits file (design
-    section 4, "Ceilings and budgets"). "Never above" and "keep for me" are
-    those of the pool of the agent that does the task (design section 15)."""
+    section 4, "Ceilings and budgets"). "Keep for me" is that of the pool of
+    the agent that does the task (design section 15)."""
     agent = agent or tasks.agent_of(task, conf.get("default_agent", "claude"))
     prefix = "" if agent == "claude" else f"{agent}_"
     budget = task.get("budget")
     return {
-        "threshold": float(conf[f"{prefix}threshold"]),
+        "threshold": WEEK_LIMIT,
         "reserve": float(conf[f"{prefix}reserve"]),
         "task_budget": float(budget if budget is not None else conf["budget"]),
         "use_leftover": bool(task.get("use_leftover")),
@@ -1085,7 +1088,7 @@ def write_limits(conf, task, agent=None) -> Path:
 
 
 def budget_args(conf, task, limits_file, agent=None) -> list[str]:
-    """nightshift's options for the common ceilings, which hold during a
+    """nightshift's options for the limits of all tasks, which hold during a
     session too, and the task's weekly budget."""
     limits = limits_of(conf, task, agent)
     args = ["--reserve", f"{limits['reserve']:g}", "--task-key", task["id"],

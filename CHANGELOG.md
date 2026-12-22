@@ -4,6 +4,17 @@
 
 First version.
 
+- The week has one common setting, "Keep for me" (design section 14, item
+  19). The weekly "never above" is gone, for Claude and for Codex: the tasks
+  may use everything that is not kept for you at the moment. Before, what is
+  kept was subtracted from "never above", and with 60% and 50% the tasks
+  stopped at about 15%.
+  - With the defaults the tasks now stop up to 10 points later than before,
+    and at 99% when nothing is kept any more. A saved "never above" for the
+    week has no effect; if you had lowered it, look at "Keep for me".
+  - The mark on "This week" shows where the tasks stop now and is no handle
+    any more. The 5-hour ceiling and its handle stay as they are.
+  - A queue that stops at the end of the week says "the week is used up".
 - One limit for a task's length, "Max 5-hour windows" (default 6), instead
   of "5-hour windows per attempt" and "Attempts" (design section 4, "How long
   a task may work"). It is the total for the task: the task works, waits for
@@ -31,9 +42,9 @@ First version.
   something is kept. Measured usage and settings have none.
 - The first cards of all columns are at the same height: the label of the
   first priority group is on the line of the column's name.
-- The marks on the usage bars are handles: drag one, or move it with the
-  arrow keys, to change the common 5-hour or weekly ceiling. Save (Enter)
-  confirms the new value; Cancel (Escape) puts the mark back.
+- The mark on the "5 hours" bar is a handle: drag it, or move it with the
+  arrow keys, to change the common 5-hour ceiling. Save (Enter) confirms the
+  new value; Cancel (Escape) puts the mark back.
 - Run now in the Overview of a queued task: the task goes to the top of the
   queue with High priority and the queue starts with it. When the queue is
   running, nothing is stopped: the task takes the next free slot, and the

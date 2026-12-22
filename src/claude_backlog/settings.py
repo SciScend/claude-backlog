@@ -31,24 +31,21 @@ PROMPT_TEMPLATE = """\
 """
 
 DEFAULTS = {
-    # Ceilings and budgets (design section 4). The common ceilings, for the
-    # whole account's usage: no task works above them. The week's ("never
-    # above", nightshift -t) and the 5-hour window's (--window-threshold; 100
-    # is none).
-    "threshold": 90.0,
+    # Ceilings and budgets (design section 4). The common ceiling of the 5-hour
+    # window, for the whole account's usage: no task works above it
+    # (--window-threshold; 100 is none).
     "window_limit": 80.0,
-    # How many points before each the tasks stop: usage is read with a delay
-    # (--week-margin, --window-margin).
+    # How many points early the tasks stop, in the week and in the 5-hour
+    # window: usage is read with a delay (--week-margin, --window-margin).
     "week_margin": 1.0,
     "window_margin": 3.0,
     # The share of the week kept for me, released as the week goes by
-    # (--reserve).
+    # (--reserve). The tasks may use all the rest.
     "reserve": 50.0,
     # What a task may spend of the week (--task-budget) when it has no budget
     # of its own: a safety net against a task that goes round in circles.
     "budget": 25.0,
-    # Never above and keep for me for Codex's own weekly pool (design section 15).
-    "codex_threshold": 90.0,
+    # Keep for me for Codex's own weekly pool (design section 15).
     "codex_reserve": 50.0,
     # Who does a task whose agent is not set: claude, codex, or either
     # (whichever pool has room).
@@ -94,6 +91,12 @@ CHOICES = {
 }
 
 
+def _gone(key) -> bool:
+    """The weekly ceiling of a pool, which is no setting since 2026-12-23. A page
+    that was open during the update still sends it: it has no effect."""
+    return key.removeprefix("codex_") == "threshold"
+
+
 def _validate(key, value):
     if key not in DEFAULTS:
         raise ValueError(f"unknown setting {key!r}")
@@ -104,8 +107,6 @@ def _validate(key, value):
     elif isinstance(default, (int, float)):
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(f"{key} must be a number")
-        if key in ("threshold", "codex_threshold") and not 1 <= value <= 100:
-            raise ValueError(f"{key} must be between 1 and 100")
         if key in ("reserve", "codex_reserve") and not 0 <= value <= 100:
             raise ValueError(f"{key} must be between 0 and 100")
         if key == "budget" and not 0 < value <= 100:
@@ -143,7 +144,8 @@ def get(conn: sqlite3.Connection, key: str):
 
 def update(conn: sqlite3.Connection, changes: dict) -> dict:
     """Validate and store ``changes``; returns all settings."""
-    clean = {key: _validate(key, value) for key, value in changes.items()}
+    clean = {key: _validate(key, value) for key, value in changes.items()
+             if not _gone(key)}
     with db.transaction(conn):
         for key, value in clean.items():
             conn.execute(

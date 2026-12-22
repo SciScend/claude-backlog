@@ -3,9 +3,11 @@
 tests stands in for must hold for the real one."""
 
 import sys
+import time
 
 import pytest
 from claude_nightshift import agents, budget, cli, events, ledger
+from claude_nightshift.usage import Usage
 
 from claude_backlog import runner, settings, tasks, usage
 from claude_backlog.runner import Runner
@@ -97,3 +99,62 @@ def test_every_exit_code_the_runner_maps_is_nightshifts():
     from claude_nightshift.runner import Outcome
     codes = {int(o) for o in Outcome} | {runner.BAD_ARGS}
     assert codes == runner.KNOWN_EXITS
+
+
+DAY = 24 * 3600
+
+
+def _budget(conn, plain_dir, tmp_path, monkeypatch, tasks_spent, reserve=50):
+    """nightshift's budget with the limits file that backlog writes."""
+    monkeypatch.setenv("NIGHTSHIFT_LEDGER_PATH", str(tmp_path / "ledger.json"))
+    settings.update(conn, {"reserve": reserve})
+    task = tasks.create(conn, "x", plain_dir)
+    limits = runner.write_limits(settings.get_all(conn), task)
+    book = ledger.Ledger("t-1", key="t")
+    monkeypatch.setattr(book, "week", lambda: {"tasks": tasks_spent, "overspent": 0.0,
+                                               "keys": {}})
+    # As backlog passes them, with other numbers than the file has.
+    b = budget.Budget(50, reserve=1, ledger=book, hard_stop=True, limits_file=str(limits),
+                      min_week_left=runner.ROOM_TO_START)
+    b.reload_limits()
+    return b
+
+
+def _reading(week, days_left):
+    return Usage(weekly_pct=week, weekly_resets=time.time() + days_left * DAY,
+                 five_hour_pct=5.0, five_hour_resets=time.time() + 3600, source="test")
+
+
+def test_the_tasks_stop_at_what_is_not_kept_for_me(conn, plain_dir, tmp_path,
+                                                   monkeypatch):
+    """6.3 of 7 days left and 5% used by me: 45% is kept, the line is 55%."""
+    b = _budget(conn, plain_dir, tmp_path, monkeypatch, tasks_spent=0.0)
+    b.ledger.week = lambda: {"tasks": b.week_now - 5, "overspent": 0.0, "keys": {}}
+    b.week_now = 51.9
+    assert b.check(_reading(51.9, 6.3))[0]
+    assert round(b.shares.ceiling - b.week_margin, 1) == 54.0
+    b.week_now = 52.1  # fewer than 2 points below 54
+    assert not b.check(_reading(52.1, 6.3))[0]
+    assert b.stop_kind == "wait_reserve"
+    for week, stops in ((53.9, False), (54.1, True)):  # a running session
+        b.week_now = week
+        reading = _reading(week, 6.3)
+        monkeypatch.setattr(b.ledger, "last_reading", lambda r=reading: {
+            "at": time.time(), "weekly_pct": r.weekly_pct,
+            "weekly_resets": r.weekly_resets, "five_hour_pct": r.five_hour_pct,
+            "five_hour_resets": r.five_hour_resets})
+        assert (b.session_stop() or (None,))[0] == ("week_line" if stops else None)
+
+
+@pytest.mark.parametrize("reserve, mine", [(50, 50), (0, 0)])
+def test_with_nothing_kept_the_tasks_use_the_week_almost_to_the_end(
+        conn, plain_dir, tmp_path, monkeypatch, reserve, mine):
+    b = _budget(conn, plain_dir, tmp_path, monkeypatch, tasks_spent=0.0, reserve=reserve)
+    b.ledger.week = lambda: {"tasks": b.week_now - mine, "overspent": 0.0, "keys": {}}
+    for week in (90.0, 97.0):
+        b.week_now = week
+        assert b.check(_reading(week, 3))[0], week
+        assert b.compute_shares(week, time.time() + 3 * DAY).kept == 0
+    b.week_now = 97.5  # fewer than 2 points below 99
+    assert not b.check(_reading(97.5, 3))[0]
+    assert b.stop_kind == "weekly_limit", "exit 3: the queue stops"

@@ -74,13 +74,12 @@ def test_task_files_carry_the_agent(conn, plain_dir):
 
 
 def test_settings_for_the_codex_pool(conn):
-    conf = settings.update(conn, {"default_agent": "either", "codex_threshold": 80,
-                                  "codex_reserve": 30})
-    assert conf["default_agent"] == "either" and conf["codex_threshold"] == 80.0
+    conf = settings.update(conn, {"default_agent": "either", "codex_reserve": 30})
+    assert conf["default_agent"] == "either" and conf["codex_reserve"] == 30.0
     with pytest.raises(ValueError):
         settings.update(conn, {"default_agent": "robot"})
     with pytest.raises(ValueError):
-        settings.update(conn, {"codex_threshold": 0})
+        settings.update(conn, {"codex_reserve": 101})
 
 
 # --- running ---
@@ -88,13 +87,13 @@ def test_settings_for_the_codex_pool(conn):
 
 def test_a_codex_task_runs_with_codex_and_its_pool(conn, plain_dir, plan, calls,
                                                    make_runner):
-    settings.update(conn, {"codex_threshold": 80, "codex_reserve": 30})
+    settings.update(conn, {"codex_reserve": 30})
     task = tasks.create(conn, "x", plain_dir, agent="codex")
     plan({"exit": 0, "summary": True})
     run_queue(make_runner())
     (call,) = calls()
     assert agent_of_call(call) == "codex"
-    assert option(call, "-t") == "80" and option(call, "--reserve") == "30"
+    assert option(call, "-t") == "100" and option(call, "--reserve") == "30"
     assert run_rows(conn, task["id"])[0][0] == "codex"
     assert tasks.get(conn, task["id"])["status"] == "done"
 
@@ -105,11 +104,11 @@ def test_a_claude_task_keeps_the_claude_pool(conn, plain_dir, plan, calls, make_
     run_queue(make_runner())
     (call,) = calls()
     assert agent_of_call(call) == "claude"
-    assert option(call, "-t") == "90" and option(call, "--reserve") == "50"
+    assert option(call, "-t") == "100" and option(call, "--reserve") == "50"
 
 
-def test_never_above_in_one_pool_lets_the_other_go_on(conn, plain_dir, plan, calls,
-                                                      make_runner):
+def test_a_used_up_week_in_one_pool_lets_the_other_go_on(conn, plain_dir, plan, calls,
+                                                         make_runner):
     first = tasks.create(conn, "claude one", plain_dir, priority="high")
     second = tasks.create(conn, "claude two", plain_dir)
     third = tasks.create(conn, "codex one", plain_dir, agent="codex", priority="low")
@@ -120,7 +119,7 @@ def test_never_above_in_one_pool_lets_the_other_go_on(conn, plain_dir, plan, cal
     assert tasks.get(conn, first["id"])["status"] == "queued"
     assert tasks.get(conn, second["id"])["status"] == "queued"
     assert tasks.get(conn, third["id"])["status"] == "done"
-    assert r.last_stop["reason"] == "weekly ceiling reached"
+    assert r.last_stop["reason"] == "the week is used up"
 
 
 def test_unreadable_usage_waits_only_for_that_pool(conn, plain_dir, plan, calls,
@@ -154,8 +153,8 @@ def test_either_moves_to_the_other_agent_when_its_budget_is_spent(conn, plain_di
     assert done["status"] == "done" and done["current_agent"] == "codex"
 
 
-def test_either_moves_when_its_pool_reached_never_above(conn, plain_dir, plan, calls,
-                                                        make_runner):
+def test_either_moves_when_the_week_of_its_pool_is_used_up(conn, plain_dir, plan, calls,
+                                                           make_runner):
     task = tasks.create(conn, "x", plain_dir, agent="either")
     plan({"exit": 3}, {"exit": 0, "summary": True})
     run_queue(make_runner())
