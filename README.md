@@ -228,8 +228,9 @@ If the usage cannot be read, nothing starts, and a running task stops when
 the last figure is within 10 points of a ceiling and older than 10 minutes.
 
 The header shows both windows, each with a mark at its ceiling, and the two
-weekly settings; click one to change it. The 5-hour ceiling is in Settings,
-Usage. Point at the week to see how it is split between you and the tasks.
+weekly settings; click one to change it. Drag a mark to change its ceiling, or
+move it with the arrow keys: Save (Enter) confirms the new value, Cancel
+(Escape) puts the mark back. The ceilings are in Settings, Usage, too. Point at the week to see how it is split between you and the tasks.
 A task's overview shows what it used against its weekly budget ("This week
 ~4% of 25%"), with **Change** next to it. All of these can be changed while a task
 runs, without a restart. A card that waits says which limit it waits for

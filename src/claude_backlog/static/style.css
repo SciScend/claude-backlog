@@ -167,7 +167,7 @@ svg.icon {
 /* Both rows share one grid, so the bars start and end at the same place. */
 .meter-row {
   display: grid;
-  grid-template-columns: 5.2em 2.8em minmax(60px, 1fr) 8.6em;
+  grid-template-columns: 5.2em 2.8em minmax(60px, 1fr) 9em;
   align-items: center;
   gap: var(--s2);
   font-size: var(--t-sm);
@@ -177,6 +177,7 @@ svg.icon {
 }
 .meter-name { color: var(--ink-2); }
 .meter-pct { color: var(--ink); text-align: right; }
+.meter-reset { padding-left: 5px; } /* room for a mark at 100 */
 
 .meter-track {
   position: relative;
@@ -196,21 +197,44 @@ svg.icon {
 
 .meter-fill.over { background: var(--alert); }
 
-/* Only a sign of the common ceiling: nothing to drag or click. */
+/* The handle of the common ceiling: dragged, or moved with the arrow keys. */
 .meter-mark {
   position: absolute;
-  top: -4px;
-  width: 4px;
-  height: 16px;
-  margin-left: -2px;
-  border-radius: 2px;
-  background: var(--work);
+  top: -5px;
+  width: 12px;
+  height: 18px;
+  margin-left: -6px;
+  border: 1px solid var(--work-ink);
+  border-radius: 4px;
+  background: linear-gradient(90deg, transparent 2px, var(--work-ink) 2px 3px, transparent 3px 7px, var(--work-ink) 7px 8px, transparent 8px)
+    center / 10px 8px no-repeat var(--work);
   box-shadow: 0 0 0 2px var(--header);
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
+/* What the pointer can take: wider than what is drawn. */
 .meter-mark::after {
   content: "";
   position: absolute;
   inset: -4px -8px;
+}
+.meter-mark:hover, .meter-mark.unsaved { box-shadow: 0 0 0 2px var(--header), 0 0 0 4px var(--focus-ring); }
+.meter-mark.unsaved { border-color: var(--focus); }
+
+/* The value while the mark is dragged. */
+.meter-value {
+  position: absolute;
+  z-index: 6;
+  top: 19px;
+  padding: 1px 8px;
+  border-radius: var(--r1);
+  background: var(--ink);
+  color: var(--ticket);
+  box-shadow: var(--shadow-2);
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 
 .meter-text {
@@ -221,6 +245,12 @@ svg.icon {
 }
 .meter-text strong { color: var(--ink); }
 
+/* What the marks propose takes the place of the two settings, so the header
+   keeps its height. */
+.limits-place { display: grid; }
+.limits-place > * { grid-area: 1 / 1; }
+.limits-place > form.limit { place-self: start; }
+.limits.covered { visibility: hidden; }
 .limits { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .limit {
   display: inline-flex;
@@ -842,6 +872,10 @@ details .row { margin-top: var(--s3); }
   }
   .top-row { gap: var(--s3); }
   .meter { order: 3; flex-basis: 100%; max-width: none; }
+  /* Room for a finger: the two marks can be taken 44px apart. */
+  .meter-row { min-height: 38px; }
+  .meter-mark::after { inset: -14px -17px; }
+  .meter-value { top: auto; bottom: 25px; }
   #open-settings { order: 1; margin-left: auto; padding: 0 var(--s2); }
   .controls { order: 2; flex-basis: 100%; margin-left: 0; }
   .status-row { margin-top: var(--s3); }

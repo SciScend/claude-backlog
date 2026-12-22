@@ -141,8 +141,18 @@ const LITTLE_ROOM = 10;
 
 const littleRoom = (ceiling, reserve) => Number(ceiling) - Number(reserve) < LITTLE_ROOM;
 
-// One bar: the window's usage, a mark at the common ceiling, and the reset.
-function renderBar(name, pct, resets, ceiling, hover, markHover) {
+// The ceilings the user moved with the marks and has not saved yet, by the
+// name of the setting, and the drag that is going on.
+const proposed = {};
+let drag = null; // {key, x, width, from, before}
+
+// The marks' settings, and how a value of each is read out.
+const MARKS = { window_limit: "in 5 hours", threshold: "this week" };
+
+// One bar: the window's usage, the mark of the setting `key` (the common
+// ceiling), and the reset.
+function renderBar(name, pct, resets, key, hover, markHover) {
+  const ceiling = state.settings[key];
   const row = $(`.meter-row[data-bar="${name}"]`);
   const known = pct != null;
   $(".meter-pct", row).textContent = known ? pct0(pct) : "-";
@@ -150,9 +160,18 @@ function renderBar(name, pct, resets, ceiling, hover, markHover) {
   fill.style.width = known ? `${Math.min(100, pct)}%` : "0";
   fill.classList.toggle("over", known && pct >= ceiling);
   const mark = $(".meter-mark", row);
-  mark.hidden = ceiling >= 100;
-  mark.style.left = `${ceiling}%`;
-  mark.title = markHover;
+  const value = proposed[key] ?? ceiling;
+  const text = `Never above ${pct1(value)}`;
+  mark.hidden = false;
+  mark.style.left = `${value}%`;
+  mark.classList.toggle("unsaved", key in proposed);
+  mark.title = key in proposed ? `${text}: not saved yet.` : markHover;
+  mark.setAttribute("aria-valuenow", value);
+  mark.setAttribute("aria-valuetext", text);
+  const bubble = $(".meter-value", row);
+  bubble.hidden = !(drag && drag.key === key);
+  bubble.style.left = `${value}%`;
+  bubble.textContent = text;
   $(".meter-reset", row).textContent = known && resets ? `resets in ${leftLong(resets - nowSeconds())}` : "";
   row.title = hover;
 }
@@ -173,12 +192,16 @@ function renderUsage() {
   const { usage, settings: s } = state;
   const u = usage.usage;
   const sh = u && u.shares;
+  for (const key of Object.keys(proposed)) {
+    if (proposed[key] === s[key] && !(drag && drag.key === key)) delete proposed[key];
+  }
   const from5 = Math.max(0, s.window_limit - s.window_margin);
-  renderBar("window", u ? u.five_hour_pct : null, u && u.five_hour_resets, s.window_limit, "",
-    `Never above ${pct1(s.window_limit)}: the tasks begin to stop at ${pct1(from5)}.`);
+  renderBar("window", u ? u.five_hour_pct : null, u && u.five_hour_resets, "window_limit", "",
+    s.window_limit >= 100 ? "Never above 100%: no ceiling."
+      : `Never above ${pct1(s.window_limit)}: the tasks begin to stop at ${pct1(from5)}.`);
   const line = Math.max(0, (sh ? sh.ceiling : s.threshold) - (s.threshold < 100 || (sh && sh.kept > 0) ? s.week_margin : 0));
   const kept = sh && sh.kept >= 0.5 ? `, because ${pct0(sh.kept)} is kept for you` : "";
-  renderBar("week", u ? u.weekly_pct : null, u && u.weekly_resets, s.threshold, weekHover(u, s.threshold),
+  renderBar("week", u ? u.weekly_pct : null, u && u.weekly_resets, "threshold", weekHover(u, s.threshold),
     `Never above ${pct1(s.threshold)}: the tasks begin to stop at ${pct1(line)} now${kept}.`);
   const problem = $("#meter-problem");
   problem.hidden = Boolean(u);
@@ -188,20 +211,23 @@ function renderUsage() {
   $('[data-limit-open="reserve"] strong').textContent = pct1(s.reserve);
   $("#reserve-left").textContent = !sh || !(s.reserve > 0) ? ""
     : sh.kept >= 0.5 ? `, ${pct0(sh.kept)} left` : ", used up";
+  renderMarksForm();
   renderLimitWarning();
 }
 
 // The warning shows only while one of the two settings is being changed.
 function renderLimitWarning() {
+  if (drag) return; // the header keeps its height during a drag
   const value = (key) => {
+    if (key in proposed) return proposed[key];
     const form = $(`form[data-limit="${key}"]`);
     return !form.hidden && form.value.value !== "" ? form.value.value : state.settings[key];
   };
-  const editing = $$("form[data-limit]").some((form) => !form.hidden);
+  const editing = $$("form[data-limit]").some((form) => !form.hidden) || "threshold" in proposed;
   $("#limit-warning").hidden = !(editing && littleRoom(value("threshold"), value("reserve")));
 }
 
-function editLimit(key, open) {
+function editLimit(key, open, focus = true) {
   const form = $(`form[data-limit="${key}"]`);
   const button = $(`[data-limit-open="${key}"]`);
   form.hidden = !open;
@@ -209,23 +235,36 @@ function editLimit(key, open) {
   if (open) {
     form.value.value = state.settings[key];
     form.value.select();
-  } else {
+  } else if (focus) {
     button.focus();
   }
   renderLimitWarning();
   setHeaderHeight();
 }
 
+// What the board says after a limit is saved. Call it before saving: it
+// compares the new value with the old one.
+function limitSaved(key, value) {
+  if (key === "reserve") return `${pct1(value)} of the week is kept for you.`;
+  if (key === "threshold") return `No task works with the week above ${pct1(value)}.`;
+  return value >= 100 ? "The 5 hours have no ceiling." : `No task works with the 5 hours above ${pct1(value)}.`;
+}
+
+// More room does not start a queue that has stopped.
+function runNowHint(changes) {
+  const room = Object.entries(changes).some(([key, value]) => (
+    key === "reserve" ? value < state.settings[key] : value > state.settings[key]));
+  const waits = state.runner.state === "idle" && state.tasks.some((t) => t.status === "queued");
+  return room && waits ? " Press Run now to go on with the queue." : "";
+}
+
 async function saveLimit(key) {
   const form = $(`form[data-limit="${key}"]`);
   if (!form.reportValidity()) return;
   const value = Number(form.value.value);
-  const before = state.settings[key];
-  if (value !== before) {
-    const waits = state.runner.state === "idle" && state.tasks.some((t) => t.status === "queued")
-      && (key === "threshold" ? value > before : value < before);
-    const done = key === "threshold" ? `No task works with the week above ${pct1(value)}.` : `${pct1(value)} of the week is kept for you.`;
-    if (!(await act(api("PUT", "/api/settings", { [key]: value }), done + (waits ? " Press Run now to go on with the queue." : "")))) return;
+  if (value !== state.settings[key]) {
+    const changes = { [key]: value };
+    if (!(await act(api("PUT", "/api/settings", changes), limitSaved(key, value) + runNowHint(changes)))) return;
   }
   editLimit(key, false);
 }
@@ -244,6 +283,116 @@ function setupLimits() {
       editLimit(key, false);
     });
   }
+}
+
+// --- the marks on the bars: they propose a ceiling, Save confirms it --------
+
+// The proposal, in the place of the two settings below the bars. It appears
+// when the mark is released.
+function renderMarksForm() {
+  const form = $("#marks-form");
+  const keys = Object.keys(MARKS).filter((key) => key in proposed);
+  if (keys.length) {
+    $("span", form).textContent = `Never above ${keys.map((key) => `${pct1(proposed[key])} ${MARKS[key]}`).join(", ")}`;
+  }
+  if (drag || form.hidden === !keys.length) return;
+  if (keys.length) {
+    for (const other of $$("form[data-limit]")) {
+      if (!other.hidden) editLimit(other.dataset.limit, false, false);
+    }
+  }
+  const focused = form.contains(document.activeElement);
+  form.hidden = !keys.length;
+  $(".limits").classList.toggle("covered", keys.length > 0);
+  if (focused) $(`[data-mark="${form.dataset.last}"]`).focus();
+}
+
+function propose(key, value) {
+  proposed[key] = value;
+  $("#marks-form").dataset.last = key;
+  renderUsage();
+  setHeaderHeight();
+}
+
+function cancelMarks() {
+  drag = null;
+  for (const key of Object.keys(proposed)) delete proposed[key];
+  renderUsage();
+  setHeaderHeight();
+}
+
+async function saveMarks() {
+  const changes = { ...proposed };
+  const keys = Object.keys(changes);
+  if (drag || !keys.length) return;
+  const done = keys.map((key) => limitSaved(key, changes[key])).join(" ") + runNowHint(changes);
+  // The proposal goes away when the board is drawn with the saved value.
+  await act(api("PUT", "/api/settings", changes), done);
+  setHeaderHeight();
+}
+
+// Whole percents. The setting itself may have a fraction (from Settings), and
+// the mark can be put back on it.
+function markValue(key, raw) {
+  const old = state.settings[key];
+  return Math.abs(raw - old) < 0.5 ? old : Math.min(100, Math.max(1, Math.round(raw)));
+}
+
+function setupMarks() {
+  for (const mark of $$("[data-mark]")) setupMark(mark, mark.dataset.mark);
+  const form = $("#marks-form");
+  form.addEventListener("submit", (e) => { e.preventDefault(); saveMarks(); });
+  $('button[type="button"]', form).addEventListener("click", cancelMarks);
+  form.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.stopPropagation(); // the task panel stays open
+    cancelMarks();
+  });
+}
+
+function setupMark(mark, key) {
+  mark.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || drag) return;
+    mark.setPointerCapture(e.pointerId);
+    drag = {
+      key, x: e.clientX, width: mark.parentElement.getBoundingClientRect().width,
+      from: proposed[key] ?? state.settings[key], before: proposed[key],
+    };
+    renderUsage(); // shows the value
+  });
+  mark.addEventListener("pointermove", (e) => {
+    if (!drag || drag.key !== key) return;
+    const value = markValue(key, drag.from + ((e.clientX - drag.x) / drag.width) * 100);
+    if (value !== (proposed[key] ?? state.settings[key])) propose(key, value);
+  });
+  // The browser took the pointer away: as if the mark was not moved.
+  mark.addEventListener("pointercancel", () => {
+    if (!drag || drag.key !== key) return;
+    if (drag.before === undefined) delete proposed[key];
+    else proposed[key] = drag.before;
+  });
+  // The end of every drag, also of a cancelled one.
+  mark.addEventListener("lostpointercapture", () => {
+    if (!drag || drag.key !== key) return;
+    drag = null;
+    renderUsage();
+    setHeaderHeight();
+  });
+  mark.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === "Escape" && (drag || Object.keys(proposed).length)) {
+      e.stopPropagation(); // the task panel stays open
+      cancelMarks();
+    } else if (e.key === "Enter") {
+      saveMarks();
+    }
+    const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    if (drag) return;
+    const value = proposed[key] ?? state.settings[key];
+    propose(key, Math.min(100, Math.max(1, step > 0 ? Math.floor(value) + 1 : Math.ceil(value) - 1)));
+  });
 }
 
 function setHeaderHeight() {
@@ -1931,6 +2080,7 @@ function setupSettings() {
     $("#settings-form").prompt_template.value = state.default_prompt_template;
   });
   setupLimits();
+  setupMarks();
   $("#away-toggle").addEventListener("change", (e) => {
     const on = e.target.checked;
     act(api("PUT", "/api/settings", { away_enabled: on }), on ? "Starts by itself when you are away." : "Starts only when you press Run now.");
