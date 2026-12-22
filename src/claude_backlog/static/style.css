@@ -885,7 +885,7 @@ details .row { margin-top: var(--s3); }
 
 dialog.sheet { width: min(760px, calc(100% - 32px)); overflow: hidden; }
 /* The same height on every tab, so the dialog does not jump. */
-@media (min-width: 861px) { #settings-dialog form { height: min(820px, calc(100dvh - 32px)); } }
+@media (min-width: 861px) { #settings-dialog form { height: var(--h, min(820px, calc(100dvh - 32px))); } }
 dialog.sheet form {
   display: flex;
   flex-direction: column;
@@ -1109,6 +1109,40 @@ dialog.sheet form {
   .sheet-foot .actions .btn:not(.primary) { flex: 1; }
   .commit-box .actions .btn { flex: 1; }
   fieldset { padding: 14px; }
+}
+
+/* --- resizing by a grip (setupResizing in app.js) -------------------------- */
+
+.grip { display: none; }
+@media (min-width: 861px) {
+  .grip { display: block; position: absolute; z-index: 4; touch-action: none; }
+  dialog .grip {
+    right: 0;
+    bottom: 0;
+    width: 18px;
+    height: 18px;
+    color: var(--muted);
+    background: linear-gradient(135deg, transparent 9px, currentColor 9px 10px, transparent 10px 13px, currentColor 13px 14px, transparent 14px) 0 0 / 14px 14px no-repeat;
+    cursor: nwse-resize;
+  }
+  dialog .grip:hover { color: var(--ink); }
+  .panel .grip { top: 0; bottom: 0; left: 0; width: 8px; cursor: ew-resize; }
+  .panel .grip:hover, .panel .grip:active { box-shadow: inset 3px 0 var(--line-strong); }
+
+  .panel.resized { width: var(--w); min-width: 440px; max-width: 100%; }
+  .panel.resized .summary { max-width: none; }
+
+  dialog.resized { width: var(--w); min-width: 440px; max-width: calc(100% - 32px); }
+  dialog.resized form {
+    height: var(--h);
+    min-height: min(360px, calc(100dvh - 34px));
+    max-height: calc(100dvh - 34px);
+  }
+  /* The field that grows takes the height the others leave. */
+  dialog.resized .sheet-body[data-step] { display: flex; flex-direction: column; min-height: 0; }
+  dialog.resized .sheet-body[data-step] > * { flex: none; }
+  dialog.resized .sheet-body[data-step] > .grow { flex: 1 0 auto; grid-template-rows: auto 1fr auto; }
+  dialog.resized .grow textarea { height: auto !important; resize: none; }
 }
 
 /* The model input sits under its list when "Other" is chosen. */

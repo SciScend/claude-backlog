@@ -772,6 +772,41 @@ function modelPicker(input, defaultLabel) {
   input.placeholder = "Full model name";
 }
 
+// --- resizing the dialogs and the panel -------------------------------------
+
+// Each dialog gets a grip in its corner, the panel one along its left edge.
+// The size is kept in --w and --h, so the limits and the phone layout stay in
+// the style sheet. A dialog is centered: it grows on both sides, by twice the
+// drag, and so its corner follows the pointer.
+function setupResizing() {
+  for (const box of [...$$("dialog"), $("#panel")]) {
+    const form = box.matches("dialog") && box.querySelector("form");
+    const grip = document.createElement("div");
+    grip.className = "grip";
+    grip.setAttribute("aria-hidden", "true");
+    box.append(grip);
+    let start = null;
+    // Keep the focus and the selection where they are.
+    grip.addEventListener("mousedown", (e) => e.preventDefault());
+    grip.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      grip.setPointerCapture(e.pointerId);
+      start = { x: e.clientX, y: e.clientY, w: box.offsetWidth, h: form && form.offsetHeight };
+    });
+    grip.addEventListener("pointermove", (e) => {
+      if (!start) return;
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      if (!dx && !dy) return;
+      // CSS ignores a negative size.
+      box.style.setProperty("--w", `${Math.max(0, start.w + (form ? 2 * dx : -dx))}px`);
+      if (form) box.style.setProperty("--h", `${Math.max(0, start.h + 2 * dy)}px`);
+      box.classList.add("resized");
+    });
+    grip.addEventListener("lostpointercapture", () => { start = null; });
+  }
+}
+
 // --- the detail panel -------------------------------------------------------
 
 async function openTask(id, tab) {
@@ -1974,6 +2009,7 @@ function listen() {
 }
 
 setupDragAndDrop();
+setupResizing();
 setupPanel();
 setupNewTask();
 setupSettings();

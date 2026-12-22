@@ -316,6 +316,12 @@ it shows the error (and, after a usage limit, when Claude tries again by
 itself), and when Claude asked questions it shows how many and whether
 one blocks the task.
 
+The dialogs (New task, Settings) are resized by dragging the grip in their
+bottom right corner, the side panel (width only) by its left edge. They
+stay within the window, the description or prompt field takes the extra
+height, and the size lasts until the page is reloaded. The phone layout
+has no resizing.
+
 Clicking a card opens a side panel:
 
 - after a draft, Claude's questions with their assumptions and an answer
