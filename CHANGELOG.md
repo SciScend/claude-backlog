@@ -4,6 +4,28 @@
 
 First version.
 
+- Limits that hold (design section 4). Two rules, the same for the 5-hour
+  window and the week: a common ceiling for all tasks, which now stops a
+  running task too, and a budget per task.
+  - "Never above" (default now 90%) and the new common 5-hour ceiling
+    (default 80%) stop running tasks 1 and 3 points early; what is kept for
+    you does too. The same session goes on later, and the stop does not
+    count as an attempt. Nothing starts without 2 free points, or without a
+    5-hour figure.
+  - A task can have a 5-hour budget (`--window-budget`, `window-budget`).
+    At it the task frees its slot until the reset.
+  - The setting `window_limit` is now the common 5-hour ceiling and keeps
+    its saved value. The 5-hour window limit of a single task is gone
+    (`--window-limit`; `window-limit` in a task file is ignored).
+  - "Use what I leave unused" is on for new tasks; existing tasks keep
+    theirs. The hidden reserve of 8 points before a start is gone.
+  - Needs nightshift protocol 3; database schema 15.
+- The header has a bar each for the 5 hours and the week, and "Never above"
+  and "Keep for me" are changed by a click. A task's overview shows what it
+  used against its budgets, with a way to change them. A waiting card says
+  which limit it waits for and until when. The ring chart, the number of
+  windows and the bar of the week in Settings are gone, and Codex is in the
+  header only when it is signed in or used.
 - The board shows each task's number before its title ("53. Fix the
   imports"): on the cards, in the panel and where another task is named.
   It is the number at the end of the task's id.

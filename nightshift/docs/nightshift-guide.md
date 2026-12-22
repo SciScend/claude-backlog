@@ -137,11 +137,13 @@ instead of spending a budgeted window on it:
 
 A wait is not a retry and not a window — it costs nothing but time. Three
 consecutive waits that fail to clear the window means something is wrong with
-the reading, so the session starts anyway rather than looping.
+the reading, so the session starts anyway rather than looping. With
+`--window-threshold` it never does: above that limit the run keeps waiting.
 
 `--min-window-left 0` disables the gate. An unreadable 5-hour figure, or one
-with no credible reset time to wait for, always reads as ready: this gate can
-only ever block on a number it actually has.
+with no credible reset time to wait for, reads as ready: this gate only blocks
+on a number it has. With `--window-threshold` or `--window-budget` it is the
+other way round: without a figure nothing starts.
 
 **A stub is also not a window for accounting.** A session that hits the limit
 within 15 minutes ran in a window that was already spent, so it is neither
@@ -184,7 +186,7 @@ This is not an exit. Such a window counts towards `-w` (when that uses up
 `-w`, the run exits `4` at once rather than wait for a reset it may not
 use), but it is not a sample of what a full window costs. The figure comes
 in whole percent and is checked every two minutes, so a run can go a few
-percent past the limit. `--limits-file` can change the limit
+percent past the limit; `--window-margin 3` stops it that much earlier. `--limits-file` can change the limit
 (`window_threshold`) while the run goes on, also while it waits for the
 reset: the file is read every 30 seconds then, and a new limit ends the wait
 at once, so the run looks again and goes on if the window is now below it.
@@ -343,6 +345,7 @@ why the run stopped, so a script can decide what to do next:
 | `5` | Weekly usage could not be read (a rate-limited or unreachable endpoint after an hour of waiting), so no session was started. | Stop; it is an environment problem (login, network), not the task. |
 | `6` | The week ended: the weekly limit reset after `--week-of` (with `--next-threshold`: reset a second time). | Stop; start again when you want to spend the new week. |
 | `7` | The task's weekly budget (`--task-budget`) is spent, and nothing of the `--reserve` is released for it. | Let the task rest until the `retry_at` the ledger gives (`--runs-json`), and run other tasks meanwhile. |
+| `8` | The task's 5-hour budget (`--window-budget`) is spent in this window. | The same: `retry_at` is just after the window's reset. |
 | `130` | Interrupted (Ctrl-C). | Stop. |
 
 ### For a program that runs nightshift
@@ -464,6 +467,9 @@ Everything after `--` is passed to `claude` verbatim; nightshift only adds
 | `--reserve PCT` | 0 | Keep PCT% of the week for you, the part you may still need. |
 | `--task-key KEY` | the run id | Runs with the same key share one `--task-budget`. |
 | `--task-budget PCT` | off | The task may spend PCT% of the week, over all its runs; then exit 7. |
+| `--window-budget PCT` | off | The task may spend PCT% of each 5-hour window; then exit 8. |
+| `--window-margin`, `--week-margin` | 0 | Stop this many points before `--window-threshold` and before `--threshold`. |
+| `--min-week-left` | 0 | Points of the week that must be free for a session to start. |
 | `--use-leftover` | off | With `--task-budget`: go on with the released part of the reserve. |
 | `--limits-file FILE` | - | JSON with limits that are read again before and during sessions. |
 | `-r, --max-retries` | 10 | Resume attempts across limits and turn caps. |
@@ -479,16 +485,22 @@ Everything after `--` is passed to `claude` verbatim; nightshift only adds
 | `--dry-run` | off | Print the command that would run, then exit. |
 | `--week-of EPOCH\|now` | off | Stop when the weekly limit resets after this moment (exit 6). |
 | `--next-threshold PCT` | off | With `--week-of`: go on into the next week up to PCT%; reaching `-t` first waits for the weekly reset. |
-| `--hard-stop` | off | Kill a *running* session at the threshold. Destroys in-progress work — see below. |
-| `-i, --interval` | 300 | Poll interval, `--hard-stop` only. |
+| `--hard-stop` | off | Stop a *running* session at the threshold, see below. |
+| `-i, --interval` | 300 | Poll interval, `--hard-stop` without `--run-id` only. |
 
 ### `--hard-stop`
 
 By default the threshold is a **gate before a session starts**; a session
-already running always finishes. `--hard-stop` restores the old behaviour of
-polling and killing mid-session. It loses unsaved work and prevents the status
-file from being written, so the compressed-resume handoff breaks. Off for a
-reason.
+already running always finishes. With `--hard-stop` a running session stops there
+too.
+
+With `--run-id` the usage is checked every `--spend-interval` seconds, less often
+when another run has just read it. The session also stops at what `--reserve` keeps
+below the threshold. The run then waits until there is room and goes on with the
+same session, or exits `3` when only the weekly reset would help.
+
+Without `--run-id` it polls every `--interval` seconds and ends the run. The
+status file may then not be written, so the compressed-resume handoff breaks.
 
 ---
 

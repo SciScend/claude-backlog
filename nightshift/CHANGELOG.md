@@ -2,6 +2,19 @@
 
 ## 1.1.0 - unreleased
 
+- Protocol 3: ceilings that hold while a session runs.
+  - With `--run-id`, `--hard-stop` stops the session at `--threshold`, or at
+    `--threshold` less what `--reserve` keeps; the run waits there and goes
+    on with the same session, or exits `3` when waiting cannot help. Without
+    `--run-id` it works as before.
+  - `--window-margin` and `--week-margin` stop that many points early;
+    `--min-week-left` is what must be free of the week to start.
+  - `--window-budget PCT`: what a task may spend of each 5-hour window; exit
+    `8` when it is spent. `--runs-json` gives `window_spent`.
+  - With `--window-threshold` or `--window-budget`, no session starts without
+    a 5-hour figure, and none starts "anyway" above the threshold after
+    three waits. An old reading near a ceiling stops the session.
+  - `--limits-file` takes `window_budget`, `window_margin` and `week_margin`.
 - `--agent codex` runs OpenAI's Codex CLI (`codex exec --json`) instead of
   Claude Code. Codex usage is read with `cclimits --codex --json`, windows
   told apart by their length (plans with only a weekly window work too), and
