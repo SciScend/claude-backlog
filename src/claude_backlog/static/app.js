@@ -430,7 +430,7 @@ function ticket(task) {
   const isNew = task.new && (task.status === "done" || task.status === "attention");
   return `<article class="ticket ${task.status}${task.paused ? " paused" : ""}" data-id="${esc(task.id)}"
       draggable="${movable || task.status === "done" || task.status === "attention"}" tabindex="0">
-    <div class="title">${esc(numbered(task.id, task.title))}${isNew ? '<span class="new">new</span>' : ""}</div>
+    <div class="title">${esc(numbered(task.id, task.title))}${isNew ? '<span class="new" title="Finished since you last opened it">new</span>' : ""}</div>
     <div class="meta">${meta.join("")}</div>
     ${restText(task) ? `<div class="note">${esc(restText(task))}</div>` : task.note && task.status !== "done" ? `<div class="note">${esc(task.note)}</div>` : ""}
     ${task.draft_error ? `<div class="note">${esc(task.draft_error)}${task.draft_retry_at ? `<br>${esc(draftRetryText(task))}` : ""}</div>` : ""}
