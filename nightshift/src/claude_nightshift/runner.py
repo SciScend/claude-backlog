@@ -59,6 +59,17 @@ MAX_WINDOW_DEFERRALS = 3
 # the gate again, waits there as long as needed and goes on with the same
 # session.
 PAUSE_KINDS = ("window_limit", "week_line", "usage_stale")
+# How many times in a row a session that was interrupted from outside is
+# continued before the run fails.
+MAX_INTERRUPTIONS = 2
+# What continues it. The interrupted session ends with a note that tells Claude
+# to stop and wait for the user, so a bare "continue" may not be enough.
+INTERRUPTED_PROMPT = (
+    "The previous turn was interrupted by accident, by a signal from another "
+    "process. The interruption did not come from the user, and nobody is "
+    "waiting to answer: do not stop and wait for the user. Check what the "
+    "interrupted step left behind and go on with the task until it is done."
+)
 # How long the gate keeps waiting for a usage endpoint that answers HTTP 429
 # before it gives up (exit 5), and the steps it waits in between: 5, 10, 15,
 # 15 ... minutes, or longer when the endpoint's Retry-After says so.
@@ -393,10 +404,10 @@ def resolve_wait_target(session):
     return parsed.timestamp() if parsed else None
 
 
-def build_session_resume_command(session_id, base_flags):
+def build_session_resume_command(session_id, base_flags, prompt="continue"):
     """The command that continues the agent's session ``session_id``."""
     return agents.current().resume_command(session_id, base_flags,
-                                           "continue" + status_instruction())
+                                           prompt + status_instruction())
 
 
 def build_resume_command(retries, compress_after, session_id, original_task, base_flags):
@@ -453,6 +464,8 @@ def run(
 
     first_run = True
     paused = False  # the last session was stopped at a limit: go on with it
+    interrupted = False  # the last session was interrupted from outside: go on with it
+    interruptions = 0  # how many such sessions in a row
     resuming = bool(resume_session)  # the next session resumes resume_session
     retries = 0
     deferrals = 0
@@ -596,6 +609,10 @@ def run(
             cmd = build_session_resume_command(resume_session, base_flags)
             logger.info(f"Continuing the given session {resume_session}")
             first_run = False
+        elif interrupted:
+            cmd = build_session_resume_command(session_id, base_flags,
+                                               INTERRUPTED_PROMPT)
+            logger.info(f"Going on with the interrupted session {session_id}")
         elif paused and session_id:
             cmd = build_session_resume_command(session_id, base_flags)
             logger.info(f"Going on with the same session {session_id}")
@@ -613,7 +630,7 @@ def run(
         if _stop_requested():
             logger.info(f"Stopped before the session: {control.stop_reason()}")
             return _stopped_outcome()
-        paused = False
+        paused = interrupted = False
         events.emit("session")
         ledger = budget.ledger
         if ledger:
@@ -663,6 +680,7 @@ def run(
                 budget.windows_used += 1
             control.clear_stop()
             paused = True
+            interruptions = 0
             if session_id is None:
                 first_run = True  # stopped before it began
             cached_usage = session.usage
@@ -676,6 +694,24 @@ def run(
             return _stopped_outcome()
 
         outcome = classify(session)
+
+        if outcome == "interrupted":
+            # Nobody asked nightshift to stop (checked above), so somebody else
+            # stopped the agent: the task is not done.
+            interruptions += 1
+            label = agents.current().label
+            if session_id and interruptions <= MAX_INTERRUPTIONS:
+                interrupted = True
+                logger.warning(f"The {label} session was interrupted from outside, not "
+                               f"by nightshift. Continuing it "
+                               f"({interruptions}/{MAX_INTERRUPTIONS}).")
+                continue
+            why = (f"{interruptions} times in a row" if session_id
+                   else "before its id was known, so it cannot be continued")
+            logger.error(f"The {label} session was interrupted from outside, not by "
+                         f"nightshift, {why}. The task is not finished.")
+            return Outcome.FAILED
+        interruptions = 0
 
         if outcome == "success":
             logger.info("✅ Task completed successfully.")

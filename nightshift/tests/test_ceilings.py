@@ -7,6 +7,7 @@ stand-in agent process and a usage "account" the test controls.
 
 import json
 import os
+import signal
 import sys
 import threading
 import time
@@ -16,7 +17,14 @@ import pytest
 from claude_nightshift import agents, cli, control, events, runner, share
 from claude_nightshift.budget import STALE_SECONDS, Budget
 from claude_nightshift.ledger import Ledger, ledger_path, read_runs
-from claude_nightshift.runner import Outcome, run, spend_watch_thread, window_ready
+from claude_nightshift.runner import (
+    INTERRUPTED_PROMPT,
+    Outcome,
+    run,
+    spend_watch_thread,
+    window_ready,
+)
+from claude_nightshift.status import status_instruction
 from claude_nightshift.usage import Usage
 
 HOUR = 3600
@@ -649,3 +657,92 @@ def test_the_waits_are_in_the_events_file(world, tmp_path):
     assert world.run(window_threshold=80) == Outcome.COMPLETED
     kinds = [json.loads(line)["event"] for line in path.read_text().splitlines()]
     assert kinds == ["wait", "wait-end", "session"]
+
+
+# An agent that ends an interrupted session as Claude does: the result
+# error_during_execution and exit code 0.
+
+
+def prompt_of(call):
+    return call[call.index("-p") + 1]
+
+
+POLITE_AGENT = """
+import signal
+def on_stop(*_):
+    print(json.dumps({"type": "result", "subtype": "error_during_execution",
+                      "is_error": True, "session_id": "sess-1"}), flush=True)
+    os._exit(0)
+signal.signal(signal.SIGTERM, on_stop)
+signal.signal(signal.SIGINT, on_stop)
+"""
+
+
+@pytest.fixture
+def polite(world, tmp_path):
+    imports, rest = AGENT.lstrip().split("\n", 1)
+    (tmp_path / "agent.py").write_text(imports + POLITE_AGENT + rest)
+    return world
+
+
+def test_an_outside_signal_to_a_real_process(polite):
+    def interrupt():
+        polite.when_running(2, polite.finish)
+        control.get_current_process().send_signal(signal.SIGINT)
+
+    # The agent's handlers are in place once it has recorded its call.
+    polite.when_running(1, interrupt)
+    assert polite.run() == Outcome.COMPLETED
+    first, second = polite.calls()
+    assert not resumed(first) and resumed(second)
+    assert prompt_of(second).startswith(INTERRUPTED_PROMPT)
+
+
+def test_with_that_result_stop_and_pause_end_the_run(polite):
+    """Both are a SIGINT to nightshift."""
+    before = signal.getsignal(signal.SIGINT)
+    cli.install_sigint_handler()
+    agent = []
+
+    def stop():
+        agent.append(control.get_current_process())
+        signal.pthread_kill(threading.main_thread().ident, signal.SIGINT)
+
+    try:
+        polite.when_running(1, stop)
+        with pytest.raises(SystemExit) as stopped:
+            polite.run()
+    finally:
+        signal.signal(signal.SIGINT, before)
+    agent[0].stdout.close()  # the real nightshift is gone by now
+    assert agent[0].returncode == 0, "it ended with the result, not by the signal"
+    assert stopped.value.code == Outcome.INTERRUPTED
+    assert len(polite.calls()) == 1
+
+
+def test_with_that_result_the_weekly_ceiling_ends_the_run(polite):
+    polite.when_running(1, lambda: setattr(polite.account, "week", 89.0))
+    assert polite.run() == Outcome.WEEKLY_LIMIT
+    assert len(polite.calls()) == 1
+
+
+def test_with_that_result_the_5_hour_ceiling_waits_and_goes_on(polite):
+    polite.when_running(1, lambda: setattr(polite.account, "five", 77.0))
+
+    def reset(number):
+        polite.account.five = 0.0
+        polite.account.five_resets = time.time() + 5 * HOUR
+        polite.finish()
+
+    polite.on_wait = reset
+    assert polite.run(window_threshold=80) == Outcome.COMPLETED
+    assert [reason for reason, _ in polite.waits] == ["window-limit"]
+    second = polite.calls()[1]
+    assert resumed(second)
+    assert prompt_of(second) == "continue" + status_instruction()
+
+
+def test_with_that_result_a_spent_budget_ends_the_run(polite):
+    polite.when_running(1, lambda: setattr(polite.account, "five", 31.0))
+    assert polite.run(window_budget=10) == Outcome.WINDOW_BUDGET
+    assert len(polite.calls()) == 1

@@ -7,7 +7,7 @@ import pytest
 
 from claude_nightshift import cli, control, runner, session
 from claude_nightshift.budget import FIVE_HOURS, Budget
-from claude_nightshift.runner import SKIP_PERMISSIONS_FLAG, Outcome, run
+from claude_nightshift.runner import INTERRUPTED_PROMPT, SKIP_PERMISSIONS_FLAG, Outcome, run
 from claude_nightshift.session import SessionResult, run_session, set_session_file
 from claude_nightshift.status import status_instruction
 from claude_nightshift.usage import Usage
@@ -351,3 +351,74 @@ def test_cli_passes_no_session_by_default(monkeypatch):
     assert seen["resume_session"] is None
     assert session._session_file is None
 
+
+# (5) a session that somebody else interrupted is not a finished task
+
+
+def interrupted(session_id="sess-1"):
+    """What claude does on SIGINT: this result, and exit code 0."""
+    s = SessionResult()
+    s.returncode = 0
+    s.session_id = session_id
+    s.assistant_seen = True
+    s.result = {"type": "result", "subtype": "error_during_execution",
+                "is_error": True, "num_turns": 69}
+    s.duration = 1374
+    return s
+
+
+def run_task(**options):
+    return run(["claude", "-p", "do it"], Budget(70.0), **options)
+
+
+def continues(cmd, session_id="sess-1"):
+    return (cmd[cmd.index("--resume") + 1] == session_id
+            and prompt_of(cmd) == INTERRUPTED_PROMPT + status_instruction())
+
+
+def test_an_interrupted_session_is_continued_by_its_id(monkeypatch):
+    script = Script(monkeypatch, [usage()] * 2, [interrupted(), done("sess-1")])
+    assert run_task() == Outcome.COMPLETED
+    assert len(script.commands) == 2
+    assert continues(script.commands[1])
+    assert "did not come from the user" in INTERRUPTED_PROMPT
+
+
+def test_after_two_continued_sessions_the_run_fails(monkeypatch, caplog):
+    script = Script(monkeypatch, [usage()] * 3, [interrupted()] * 3)
+    assert run_task() == Outcome.FAILED
+    assert len(script.commands) == 3
+    assert all(continues(cmd) for cmd in script.commands[1:])
+    assert "interrupted from outside" in caplog.records[-1].message
+    assert "3 times in a row" in caplog.records[-1].message
+
+
+def test_only_interruptions_in_a_row_count_and_none_is_a_retry(monkeypatch):
+    script = Script(monkeypatch, [usage()] * 6,
+                    [interrupted(), interrupted(), limited("sess-1"),
+                     interrupted(), interrupted(), done("sess-1")])
+    assert run_task(max_retries=2) == Outcome.COMPLETED
+    # After the limit it is the usual message again.
+    assert prompt_of(script.commands[3]) == "continue" + status_instruction()
+
+
+def test_the_message_is_kept_while_the_gate_waits(monkeypatch):
+    script = Script(monkeypatch, [usage(), usage(five=100.0, five_resets_in=900), usage()],
+                    [interrupted(), done("sess-1")])
+    assert run_task() == Outcome.COMPLETED
+    assert len(script.commands) == 2 and continues(script.commands[1])
+
+
+def test_an_interrupted_resume_is_no_missing_session(monkeypatch):
+    early = interrupted()
+    early.assistant_seen = False
+    script = Script(monkeypatch, [usage()] * 2, [early, done("sess-1")])
+    assert run_task(resume_session="sess-1") == Outcome.COMPLETED
+    assert continues(script.commands[1])
+
+
+def test_without_a_session_id_the_run_fails(monkeypatch, caplog):
+    script = Script(monkeypatch, [usage()], [interrupted(session_id=None)])
+    assert run_task() == Outcome.FAILED
+    assert len(script.commands) == 1
+    assert "interrupted from outside" in caplog.text

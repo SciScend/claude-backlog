@@ -41,6 +41,13 @@ def test_prompt_without_git_forbids_commits():
     assert "worktree" not in text
 
 
+def test_prompt_forbids_stopping_processes_by_command_line_text():
+    for t in (task(), task(worktree="/w/x", branch="backlog/x-1", base_branch="main")):
+        text = build_prompt(t, "/data/tasks/x-1")
+        assert "(`pkill -f`, `pgrep -f`, `killall`)" in text
+        assert "stop only that id" in text
+
+
 def test_decisions_count():
     summary = """# Summary
 - not a decision

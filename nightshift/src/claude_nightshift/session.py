@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import signal
 import subprocess
 import time
 
@@ -40,6 +41,11 @@ TRANSIENT_PATTERNS = (
 # Errors of a Codex session that are worth a retry.
 CODEX_TRANSIENT = ("stream disconnected", "connection reset", "timed out",
                    "error sending request", "500 internal server error")
+
+# How a `claude` process ends that somebody else stopped with SIGINT or
+# SIGTERM: killed by the signal, or its own exit code for it.
+INTERRUPTED_CODES = (-signal.SIGINT, -signal.SIGTERM,
+                     128 + signal.SIGINT, 128 + signal.SIGTERM)
 
 _MAX_TURNS_RE = re.compile(r"reached max turns", re.IGNORECASE)
 
@@ -376,7 +382,9 @@ def run_session(cmd, structured=True, ledger=None) -> SessionResult:
 def classify(session: SessionResult) -> str:
     """Decide what a finished session means.
 
-    Returns one of ``success``, ``limit``, ``max_turns``, ``transient``, ``failed``.
+    Returns one of ``success``, ``limit``, ``max_turns``, ``interrupted``,
+    ``transient``, ``failed``. ``interrupted`` does not tell who did it: the
+    caller knows whether nightshift itself stopped the session.
     """
     result = session.result
 
@@ -408,7 +416,13 @@ def classify(session: SessionResult) -> str:
     if session.text_limit_seen:
         return "limit"
 
-    if session.returncode == 0:
+    if session.returncode in INTERRUPTED_CODES or (
+            session.returncode == 0 and result is not None
+            and result.get("subtype") == "error_during_execution"):
+        # An interrupted claude ends its stream with this result and exits 0.
+        return "interrupted"
+
+    if session.returncode == 0 and result is None:
         return "success"
 
     # "Error: Reached max turns (N)" in raw text mode

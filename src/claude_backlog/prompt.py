@@ -69,6 +69,10 @@ OUTRO = """\
   scratch data, notes for later) in {task_dir}/tmp, not in the project, and
   tell any agents you start to do the same. Remove them when they are no
   longer needed.
+- Do not look for or stop processes by the text of their command line
+  (`pkill -f`, `pgrep -f`, `killall`): your own process carries this prompt
+  on its command line, so you can find and stop yourself. Save the process
+  id when you start something, and stop only that id.
 - Do not end your turn while any agent you started is still running. Wait
   for all of them to finish.
 - Before you finish, check every completion criterion of the task (its

@@ -4,6 +4,11 @@
 
 First version.
 
+- A Claude session interrupted from outside no longer counts as a finished
+  task: nightshift continues the same session, at most twice in a row, and
+  then fails (Needs attention). The unattended preamble tells Claude not to
+  look for or stop processes by their command line text (`pkill -f`,
+  `pgrep -f`, `killall`), which can hit its own process.
 - Limits that hold (design section 4). Two rules, the same for the 5-hour
   window and the week: a common ceiling for all tasks, which now stops a
   running task too, and a budget per task.
