@@ -6,6 +6,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from claude_backlog import paths, settings, tasks
+from claude_backlog.runner import Runner
 from claude_backlog.server import MAX_CHANGED_FILES, STATIC, Service, create_app
 from conftest import git
 
@@ -772,3 +773,167 @@ def test_start_fresh_forgets_the_kept_session(client, plain_dir):
     assert post(client, action, {"action": "fresh"}).status_code == 200
     assert not session.exists()
     assert not client.get(f"/api/tasks/{t['id']}").json()["session_kept"]
+
+
+# --- Run now on a task (design section 4) -------------------------------------
+
+DONE = {"exit": 0, "summary": True}
+SLOW = {"sleep": True, "sleep_seconds": 1.5, **DONE}
+
+
+class Inhibitor:
+    available = True
+
+    def start(self, why):
+        return True
+
+    def stop(self):
+        pass
+
+
+@pytest.fixture
+def live(backlog_home):
+    """The board with a real runner, on the fake nightshift."""
+    runner = Runner(inhibitor=Inhibitor(), notifier=lambda title, body: None)
+    service = Service(runner_=runner, usage=NoUsage(), port=8765)
+    with TestClient(create_app(service), base_url=LOCAL) as c:
+        c.service = service
+        c.runner = runner
+        yield c
+    runner.shutdown()
+    service.close()
+
+
+@pytest.fixture
+def make_task(conn, tmp_path):
+    """A task in a folder of its own, so that tasks can run side by side."""
+    def make(name, **kwargs):
+        (tmp_path / name).mkdir()
+        return tasks.create(conn, name, tmp_path / name, **kwargs)["id"]
+    return make
+
+
+def run_now(client, task_id):
+    return post(client, f"/api/tasks/{task_id}/action", {"action": "run-now"})
+
+
+def detail_of(client, task_id):
+    return client.get(f"/api/tasks/{task_id}").json()
+
+
+def ran(calls):
+    """The tasks nightshift was started for, in order."""
+    return [c["args"][c["args"].index("--task-key") + 1] for c in calls()]
+
+
+def wait_for(condition):
+    deadline = time.time() + 10
+    while not condition():
+        assert time.time() < deadline, "timed out"
+        time.sleep(0.02)
+
+
+def test_run_now_starts_an_idle_queue_with_this_task(live, conn, make_task, calls):
+    high = make_task("high", priority="high")
+    normal = make_task("normal")
+    last = make_task("last", priority="low")
+    data = run_now(live, last).json()
+    assert data["started"]
+    assert data["message"] == "The queue started with this task."
+    assert data["task"]["priority_name"] == "high"
+    live.runner.wait(30)
+    assert ran(calls) == [last, high, normal]  # the queue goes on after it
+    assert live.runner.last_stop["trigger"] == "run-now"
+
+
+def test_run_now_waits_for_a_slot_when_the_queue_is_busy(live, conn, make_task, calls,
+                                                         task_plans):
+    first = make_task("first", priority="high")
+    high = make_task("high", priority="high")
+    last = make_task("last", priority="low")
+    task_plans({first: [SLOW]})
+    # Also in a run that started because I was away, which becomes mine.
+    assert live.runner.start("away")
+    wait_for(lambda: tasks.get(conn, first)["status"] == "running")
+    data = run_now(live, last).json()
+    assert not data["started"]
+    assert "starts when a running task makes room" in data["message"]
+    assert live.runner.trigger == "run-now"
+    assert tasks.get(conn, last)["status"] == "queued"
+    live.runner.wait(30)
+    assert ran(calls) == [first, last, high]
+    assert tasks.get(conn, first)["status"] == "done"  # not interrupted
+
+
+def test_run_now_takes_a_free_slot_of_a_running_queue(live, conn, make_task, calls,
+                                                      task_plans):
+    settings.update(conn, {"parallel": 2})
+    first = make_task("first")
+    task_plans({first: [SLOW]})
+    assert live.runner.start("run-now")
+    wait_for(lambda: tasks.get(conn, first)["status"] == "running")
+    other = make_task("other", status="hold")
+    tasks.move(conn, other, "queued")
+    data = run_now(live, other).json()
+    assert "in a moment" in data["message"]
+    wait_for(lambda: other in ran(calls))
+    assert tasks.get(conn, first)["status"] == "running"
+
+
+def test_run_now_says_when_the_queue_is_stopping(live, conn, make_task, calls,
+                                                 task_plans):
+    first = make_task("first")
+    other = make_task("other")
+    task_plans({first: [SLOW]})
+    assert live.runner.start("run-now")
+    wait_for(lambda: tasks.get(conn, first)["status"] == "running")
+    live.runner.stop()
+    data = run_now(live, other).json()
+    assert not data["started"]
+    assert "the queue is stopping" in data["message"]
+    live.runner.wait(30)
+    assert ran(calls) == [first]
+
+
+def test_run_now_says_when_the_pool_has_no_room(live, conn, make_task, calls,
+                                                task_plans):
+    settings.update(conn, {"parallel": 2})
+    slow = make_task("slow", agent="codex")
+    limited = make_task("limited")
+    task_plans({slow: [SLOW], limited: [{"exit": 3}]})
+    assert live.runner.start("run-now")
+    wait_for(lambda: (live.runner.pools.get("claude") or {}).get("blocked"))
+    message = run_now(live, limited).json()["message"]
+    assert "cannot start in this run: weekly ceiling reached" in message
+
+
+def test_run_now_refuses_a_task_that_cannot_start(live, conn, make_task, calls):
+    before = make_task("before")
+    waits = tasks.create(conn, "waits", tasks.get(conn, before)["project_dir"],
+                         after_task=before)["id"]
+    rests = make_task("rests")
+    tasks.set_status(conn, rests, "queued", rest_until=time.time() + 3600)
+    held = make_task("held", status="hold")
+    for task_id, why in ((waits, 'waits for "before"'), (rests, "rests until"),
+                         (held, "not in the queue")):
+        r = run_now(live, task_id)
+        assert r.status_code == 400 and why in r.json()["error"]
+        task = tasks.get(conn, task_id)
+        assert task["priority_name"] == "normal"  # it stays where it was
+        # The Overview has the same reason for the disabled button.
+        detail = detail_of(live, task_id)
+        assert detail["run_now_problem"] == r.json()["error"]
+    assert detail_of(live, before)["run_now_problem"] is None
+    assert tasks.get(conn, held)["status"] == "hold"
+    assert live.runner.state == "idle" and live.runner.last_stop is None
+    assert calls() == []
+
+
+def test_run_now_with_the_wrong_nightshift_is_refused(live, conn, make_task,
+                                                      monkeypatch):
+    task_id = make_task("one")
+    monkeypatch.setenv("FAKE_NS_PROTOCOL", "1")
+    r = run_now(live, task_id)
+    assert r.status_code == 400 and "protocol" in r.json()["error"]
+    assert tasks.get(conn, task_id)["priority_name"] == "normal"
+    assert live.runner.state == "idle"

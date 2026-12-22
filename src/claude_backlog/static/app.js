@@ -632,6 +632,13 @@ async function pauseTask(id) {
     "Pausing: the task goes on hold in a few seconds.");
 }
 
+// The service says what happened: the queue started, or when the task will start.
+async function runTaskNow(id) {
+  const result = await act(api("POST", `/api/tasks/${encodeURIComponent(id)}/action`, { action: "run-now" }));
+  if (result) toast(result.message);
+  return result;
+}
+
 async function resumeTask(id) {
   const result = await act(api("POST", `/api/tasks/${encodeURIComponent(id)}/action`, { action: "resume" }));
   if (!result) return null;
@@ -868,12 +875,21 @@ function renderPanel() {
 
 const STATUS_NAMES = { drafting: "Claude is writing the prompt", hold: "On hold", queued: "In the queue", running: "Running", done: "Done", attention: "Needs attention", archived: "Archived" };
 
+const ACTION_STYLES = { delete: " danger", merge: " primary", "run-now": " work" };
+
+// Run now on a queued task: disabled, with the reason, when it cannot start now.
+function runNowAttrs() {
+  const problem = detail.run_now_problem;
+  if (problem) return ` disabled title="Cannot start now: ${esc(problem)}"`;
+  return ' title="To the top of the queue with High priority; starts the queue if it is not running"';
+}
+
 function overviewHtml() {
   const { task, runs, commits } = detail;
   const merge = detail.merge;
   const actions = [];
   if (merge && merge.ok) actions.push(["merge", `Merge into ${merge.base}`]);
-  if (task.status === "queued") actions.push(["run-next", "Run next"], ["hold", "Put on hold"]);
+  if (task.status === "queued") actions.push(["run-now", "Run now"], ["run-next", "Run next"], ["hold", "Put on hold"]);
   if (task.status === "hold" && task.draft_error) actions.push(["redraft", "Retry the draft"], ["write", "Write it myself"]);
   else if (task.status === "hold" && task.paused) actions.push(["resume", "Resume"], ["queue", "Add to the queue"]);
   else if (task.status === "hold") actions.push(["queue", "Add to the queue"], ["run-next", "Run next"]);
@@ -894,7 +910,7 @@ function overviewHtml() {
     ${task.note ? `<p class="note-box">${esc(task.note)}</p>` : ""}
     ${task.status === "drafting" ? '<p class="drafting-mark">Claude is writing the prompt from your description. This usually takes 10 to 20 seconds.</p>' : ""}
     ${task.draft_error ? `<p class="note-box">${esc(task.draft_error)}<br>${task.draft_retry_at ? `${esc(draftRetryText(task))} Or retry the draft now, or write the prompt yourself.` : "Retry the draft, or write the prompt yourself."}</p>` : ""}
-    <div class="actions-bar">${actions.map(([a, label]) => `<button class="btn small${a === "delete" ? " danger" : a === "merge" ? " primary" : ""}" data-action="${a}">${esc(label)}</button>`).join("")}</div></section>`);
+    <div class="actions-bar">${actions.map(([a, label]) => `<button class="btn small${ACTION_STYLES[a] || ""}" data-action="${a}"${a === "run-now" ? runNowAttrs() : ""}>${esc(label)}</button>`).join("")}</div></section>`);
   if (task.questions && task.questions.length && task.status !== "running") parts.push(questionsHtml(task));
   parts.push(overlapsHtml(task));
   parts.push(budgetsHtml(task));
@@ -1204,6 +1220,10 @@ function setupPanel() {
     if (name === "merge") return mergeBranch();
     if (name === "pause" || name === "resume") {
       if (await (name === "pause" ? pauseTask : resumeTask)(openTaskId)) loadDetail();
+      return;
+    }
+    if (name === "run-now") {
+      if (await runTaskNow(openTaskId)) loadDetail();
       return;
     }
     if (name === "delete" && !confirm("Delete this task? Its branch is kept; the task and its history are removed.")) return;

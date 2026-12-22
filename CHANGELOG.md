@@ -11,6 +11,11 @@ First version.
   tilde ("~4% of 25%"), because it is an estimate. A task has no 5-hour
   budget: one set in an older database or task file (`window-budget`) is
   ignored, and a task that rested for it may run again. Database schema 16.
+- Run now in the Overview of a queued task: the task goes to the top of the
+  queue with High priority and the queue starts with it. When the queue is
+  running, nothing is stopped: the task takes the next free slot, and the
+  message says so. For a task that waits for another one, or rests until its
+  budget allows it again, the button is disabled and says why.
 - The New task and Settings dialogs can be resized by dragging any edge
   or corner, and the task details panel by dragging its left edge.
 - A Claude session interrupted from outside no longer counts as a finished
