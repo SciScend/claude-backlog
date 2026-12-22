@@ -150,10 +150,12 @@ files, never in its log text:
   (`--limits-file`, read again during the run), the status file
   (`--status-file`), the session file (`--session-file`) and the events
   file (`--events-file`, below).
-- JSON on stdout: `--usage-json` (the usage bars), `--runs-json` (what each
-  run spent of the week and, `window_spent`, of the current 5-hour window,
-  and `windows`, the 5-hour windows it counted, from the ledger) and
-  `--capabilities`.
+- JSON on stdout: `--usage-json` (the usage bars, and the last reading of
+  a 5-hour window, section 5), `--runs-json` (what each run spent of the
+  week and, `window_spent`, of the current 5-hour window, `window_total`,
+  the same over all its windows, `weight`, its tokens priced in US dollars,
+  `model`, the model its sessions reported, and `windows`, the 5-hour
+  windows it counted, from the ledger) and `--capabilities`.
 - The events file: one JSON object per line, appended as things happen,
   each with `time` (epoch seconds) and `event`:
   - `wait`: nightshift sleeps; `reason` is `5-hour`, `window-limit`,
@@ -233,6 +235,15 @@ Changes backlog needed from nightshift so far, all made in nightshift:
    When the last one is used up the run exits `4` at once, without waiting
    for the reset, and with `-w N` a wait for a reset uses up none of
    `--max-retries`.
+11. What the history needs (protocol 5; section 5, "The history of the
+   usage"): `weight`, `window_total` and `model` per run in `--runs-json`;
+   `five_hour_at` and `weekly_at` (when each figure was read) and
+   `requested` (whether this call asked for the usage) in `--usage-json`;
+   and `--usage-request`, which says whether `--usage-json` may ask:
+   `always` as before, `never` (only the ledger's last reading), or
+   `shared`, which follows the rule of the runs: a recent reading of a run
+   will do, only one process asks per interval, and the answer goes into
+   the ledger for the runs.
 
 ## 3. The board
 
@@ -1126,7 +1137,9 @@ be changed by dragging without rewriting files.
 `exit_code`, `result`, `log_path`, `trigger` (`run-now` or `away`),
 `spent` (weekly percent the attempt spent, from nightshift's ledger),
 `session` (`continued` or `fresh`) and `session_note` (the session id it
-continued, or why it started fresh), section 6, "Continuing the session".
+continued, or why it started fresh), section 6, "Continuing the session";
+`agent`; `waited` (seconds nightshift waited out limits); and, for the
+history (below), `weight`, `window_spent`, `worked`, `model` and `effort`.
 
 An attempt from when a task could have a 5-hour budget may have the result
 `window-budget` (exit `8`); it is still shown, and the next attempt still
@@ -1144,6 +1157,75 @@ unfinished task keeps its place, so a high-priority one is picked up again
 first, in the same run too (when its rest is over, for example). There are
 no turns: a task works until it is done or its windows are used up (section
 4, "How long a task may work").
+
+### The history of the usage
+
+Backlog keeps for good what each attempt used and how each 5-hour window
+ended. It is only recorded: nothing starts because of it and the board does
+not show it. It is there because two things are planned that need a history
+which nothing else keeps: extra tasks near the end of a 5-hour window whose
+usage would be lost, and perhaps forecasts on the cards. nightshift's ledger
+forgets a run 7 days after it ended, and nobody recorded how a window ended.
+All values are numbers, ids and codes.
+
+**Per attempt**, in `runs`, when it ends, whatever its result:
+
+| Column | Meaning |
+|---|---|
+| `weight` | its tokens priced in US dollars; Claude's exact cost for every session that ended by itself |
+| `spent` | weekly percent (as before) |
+| `window_spent` | 5-hour percent, summed over all windows it worked in, so it can be above 100 |
+| `worked` | seconds it worked, without the waits. Empty when that is not known: no events were recorded, or the computer slept during the attempt. An attempt from before waits were recorded has none |
+| `agent`, `model`, `effort` | what they were for this attempt, since the task's settings can change later. `model` is the one the session reported, else the one that was asked for; `effort` the one that was asked for. Empty: the agent's own default, which is not known |
+
+An attempt that was running when the service died is recorded at the next
+start; it worked until the service last saw it (`activity`, below). Deleting
+a task still deletes its attempts; the windows stay.
+
+**Per 5-hour window and agent**, in `windows`, one row for each window in
+which the queue ran for that agent: a task of the agent ran, or the queue
+was on and held one.
+
+| Column | Meaning |
+|---|---|
+| `agent`, `resets_at` | which window; reset times that differ by less than 30 minutes are the same window |
+| `five_hour_pct`, `read_at` | the last 5-hour percent before the reset, and when it was read |
+| `weekly_pct`, `weekly_read_at`, `weekly_resets`, `weekly_line`, `window_cost` | the week with that reading: usage, when it was read, reset, where the tasks' weekly line was (100 less what is kept, before the margin), and what a full window costs in weekly percent |
+| `window_limit`, `window_margin` | the 5-hour ceiling and margin in the last 5 minutes |
+| `could_start`, `could_start_code` | 1 when, at the last reading, a queued task could have run next to the running ones; else 0 and why (below) |
+| `minutes_worked`, `minutes_waited`, `minutes_idle`, `minutes_unknown` | of the 300 minutes: at least one task worked; tasks ran but all waited; none ran; the computer slept while the queue was on |
+| `asked_at` | when the service asked for the usage itself, or empty |
+| `closed_at` | when the row was completed, after the reset |
+
+The check behind `could_start` is the one of "Run now on a task" (section
+4). The codes: `queue-empty` (no task of this agent in the queue),
+`not-running` (there are, but the queue is off), `resting` (they all wait for
+another task or rest), `stopping`, `no-pool`, `folder`, `same-files`,
+`files-unknown`, `limit-wait` (a running task waits at a limit that all
+share) and `too-many` (2 above "Parallel tasks" run). With several tasks that
+could not start, it is the code of the first in the queue.
+
+**The last reading** must be from the last 5 minutes before the reset. The
+service looks at the ledger during those minutes (`--usage-request never`)
+and at what the board has read. If there is no such reading 90 seconds
+before the reset, it asks itself, once per window and agent
+(`--usage-request shared`). `asked_at` is stored before the request, so a
+restart does not lead to a second one. When the request fails, the computer
+slept or the service was off, the row stays without the figures: nothing is
+estimated. A window that is not known (no run and no board read its reset
+time while the queue ran) gets no row, and a pool without a 5-hour window has
+none.
+
+**The minutes** come from the table `activity`: per agent the intervals in
+which the queue was on, with `state` `work`, `wait`, `none` or `slept`. The
+service extends the current interval every 30 seconds and when the runner
+changes, so a restart, a crash or a deleted task loses at most that much, and
+a window that spans a restart adds up. `minutes_idle` is the rest of the
+window.
+
+This runs in a thread of the service (`history.Recorder`), apart from the
+runner. An error in it is logged and never reaches a task. With the queue off
+and no window open it starts no process and makes no request.
 
 ### Task files (import and export)
 
@@ -1811,6 +1893,11 @@ Decided in review (2026-10-18):
     This replaces what item 8 says of tasks of the same repository.
     Rejected: starting extra tasks automatically, and forecasts of how long
     the window lasts.
+21. **A history first, before any rule for extra tasks** (2026-12-23). Item
+    20 rejected starting tasks automatically and forecasts, because nothing
+    says how often usage is lost at a reset or how much a task uses. Now that
+    is recorded (section 5, "The history of the usage"), with no effect on
+    the queue or the board. A rule can be judged against it later.
 
 ## 15. Other agents (Codex)
 
