@@ -641,7 +641,15 @@ function toggleAway() {
 
 // --- run controls ----------------------------------------------------------------------------
 
+// Says so instead of starting a run that would end at once.
+function queueIsEmpty() {
+  if (state.runner.state !== "idle" || state.tasks.some((t) => t.status === "queued")) return false;
+  toast("The queue is empty: add a task first.");
+  return true;
+}
+
 function startQueue() {
+  if (queueIsEmpty()) return null;
   const keep = state.runner.state !== "idle";
   return act(api("POST", "/api/run", {}), keep ? "It keeps running when you come back." : "The queue is started.");
 }
@@ -670,6 +678,7 @@ function setupRunControls() {
       return;
     }
     closeMenu(true);
+    if (queueIsEmpty()) return;
     act(api("POST", "/api/run", { until }), `Started. No new task after ${until}.`);
   };
   $("#run-until-go").addEventListener("click", runUntil);

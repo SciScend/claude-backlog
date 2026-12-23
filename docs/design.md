@@ -540,8 +540,10 @@ queue; section 4, "Run now on a task"), Run next, Put on hold, Add to the queue,
 Pause, Resume, Run again with or without a note, Merge into <base branch>, as far
 as the state allows them. Under **More** are the rarer ones: Start fresh next
 time (section 6, "Continuing the session"), Archive, Delete the branch, Delete the
-task. What the banner offers already is not repeated. While the prompt or a
-setting is being changed, Save and Discard are in their place.
+task. A finished task with nothing left to merge or to decide has Archive first
+instead. Only the next step is highlighted; what the banner offers already is not
+repeated. While the prompt or a setting is being changed, Save and Discard are in
+their place.
 
 Below are up to six tabs: **Overview**, **Decisions** (only when there are any),
 **Prompt**, **Log**, **Changes** and **Usage**. Each fact has one place in it; a

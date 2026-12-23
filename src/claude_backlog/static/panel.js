@@ -208,6 +208,9 @@ function bannerHtml({ task, decisions }) {
 // Whether the banner has the buttons for the next step, such as Run again.
 const bannerHasNext = (task) => ["failed", "windows", "draft"].includes(task.needs);
 
+// A finished task with nothing left to merge or to decide.
+const isSettled = (task) => task.status === "done" && !task.needs && Boolean(task.merged || task.included_in || !task.commits);
+
 // The next steps of a task by its state: [action, label].
 function nextSteps(task) {
   switch (task.status) {
@@ -217,7 +220,10 @@ function nextSteps(task) {
       if (task.paused) return [["resume", "Resume"], ["queue", "Add to the queue"]];
       return task.blocking ? [] : [["queue", "Add to the queue"], ["run-next", "Run next"]];
     case "running": return [["pause", "Pause"], ...(openTab === "log" ? [] : [["note", "Write a note"]])];
-    case "done": case "attention": return [["retry", "Run again"], ["retry-note", "Run again with a note"]];
+    case "done": case "attention": {
+      const again = [["retry", "Run again"], ["retry-note", "Run again with a note"]];
+      return isSettled(task) ? [["archive", "Archive"], ...again] : again;
+    }
     case "archived": return [["retry", "Run again"]];
     default: return [];
   }
@@ -233,7 +239,7 @@ function actionsOf({ task, merge, session_kept: sessionKept }) {
   const most = isPhone() || (merge && merge.ok) ? 2 : 3;
   while (main.length > most) rare.unshift(main.pop());
   if (sessionKept && task.status !== "running") rare.push(["fresh", "Start fresh next time"]);
-  if (!["running", "archived", "drafting"].includes(task.status)) rare.push(["archive", "Archive"]);
+  if (!["running", "archived", "drafting"].includes(task.status) && !isSettled(task)) rare.push(["archive", "Archive"]);
   if (task.branch && !["running", "queued"].includes(task.status)) rare.push(["delete-branch", "Delete the branch"]);
   if (task.status !== "running") rare.push(["delete", "Delete the task"]);
   return { main, rare };
@@ -255,7 +261,11 @@ function renderFoot() {
     let more = "";
     if (name === "run-now") more = problem ? ` disabled title="Cannot start now: ${esc(problem)}"` : ' title="Starts at once, also next to the tasks that run; starts the queue if it is not running"';
     if (name === "pause") more = `${live && live.pausing ? " disabled" : ""} title="Stop this task now and put it on hold; its branch keeps its progress. The other tasks go on."`;
-    return `<button type="button" class="btn${i || bannerHasNext(task) ? "" : name === "run-now" || name === "resume" ? " good" : name === "pause" ? "" : " primary"}" data-key="${name}" data-action="${name}"${more}>${icon(ACTION_ICONS[name])}${esc(name === "pause" && live && live.pausing ? "Pausing..." : label)}</button>`;
+    // Only the next step is highlighted, and a finished task has none but the merge.
+    const quiet = i || bannerHasNext(task) || name === "pause" || (task.status === "done" && name !== "merge");
+    const tone = quiet ? "" : name === "run-now" || name === "resume" ? " good" : " primary";
+    const text = name === "pause" && live && live.pausing ? "Pausing..." : name === "retry-note" && isPhone() ? "With a note" : label;
+    return `<button type="button" class="btn${tone}" data-key="${name}" data-action="${name}"${more}>${icon(ACTION_ICONS[name])}${esc(text)}</button>`;
   };
   setHtml($("#panel-actions"), main.map(button).join(""));
   $("#panel-more").hidden = editing || !rare.length;

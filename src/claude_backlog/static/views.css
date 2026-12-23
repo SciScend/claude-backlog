@@ -80,7 +80,7 @@ th button:hover .sort-mark { opacity: 1; }
 .item-top .num { font-family: var(--mono); }
 .item-top .tag, .item-when { margin-left: auto; }
 .item-when { color: var(--muted); font-size: var(--t0); }
-.item-title { font-size: var(--t2); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
+.item-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: var(--t2); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
 .item-text { overflow: hidden; color: var(--muted); font-size: var(--t1); text-overflow: ellipsis; white-space: nowrap; }
 .item.in-settled { padding-block: 7px; background: none; }
 .item.in-settled .item-title { display: none; }
@@ -252,7 +252,7 @@ i.is-unknown { background: repeating-linear-gradient(135deg, var(--line-strong) 
   .list-table .c-box { grid-row: 1 / 5; width: auto; padding: 1px 0 0 9px; }
   .list-table .c-box input { width: 18px; height: 18px; }
   .list-table .c-title { grid-column: 2 / 5; grid-row: 1; }
-  .list-table .c-title .row-title { display: inline; white-space: normal; overflow-wrap: anywhere; }
+  .list-table .c-title .row-title { -webkit-line-clamp: 3; }
   .list-table .c-number { grid-column: 4; grid-row: 2; align-self: center; color: var(--muted); text-align: right; }
   .list-table .c-project { grid-column: 2; grid-row: 2; }
   .list-table .c-project .project-mark { max-width: 100%; }
@@ -277,7 +277,7 @@ i.is-unknown { background: repeating-linear-gradient(135deg, var(--line-strong) 
   .live-view { padding: 12px 12px calc(84px + env(safe-area-inset-bottom)); }
   .tiles, .tiles:not(.one) { grid-auto-rows: auto; }
   .tile-log { flex: none; height: 230px; overscroll-behavior: auto; }
-  .tile-title h2 { white-space: normal; overflow-wrap: anywhere; }
+  .tile-title h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; overflow-wrap: anywhere; }
   .tile-facts { flex-wrap: wrap; gap: 4px 14px; }
   .tile-facts .truncate { flex-basis: 100%; }
   .tile-wait { flex-wrap: wrap; gap: 2px 8px; }

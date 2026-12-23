@@ -53,6 +53,7 @@ span.status-select { display: inline-flex; align-items: center; padding-right: 1
 .panel-tabs button:hover { color: var(--text); }
 .panel-tabs button[aria-selected="true"] { border-bottom-color: var(--brand); color: var(--text); }
 .panel-tabs button:focus-visible { outline-offset: -2px; }
+.panel-tabs .n:empty { display: none; }
 .panel-tabs .n:not(:empty) { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--amber-soft); color: var(--amber); font-family: var(--mono); font-size: var(--t0); text-align: center; }
 
 .panel-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 18px 20px 28px; }
@@ -268,7 +269,7 @@ details[open] > summary { margin-bottom: 10px; }
   .panel-head h2 { margin: 11px 16px 0; font-size: 1.0625rem; }
   .panel-meta { margin: 9px 16px 0; }
   .fact { font-size: var(--t1); } .fact .mono { font-size: var(--t0); }
-  .status-select { min-height: 34px; font-size: 16px !important; }
+  .status-select { max-width: 200px; min-height: 34px; font-size: 16px !important; }
   .banner, .panel-foot { padding-inline: 16px; }
   .panel-body { padding: 16px; }
   .panel-tabs { padding: 0 4px; }
