@@ -1,0 +1,168 @@
+"""What a finished task leaves for the user: the sections "Decisions for me" and
+"Choices made" of its SUMMARY.md, and which questions are settled (design
+section 3, "The task's Decisions tab")."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from functools import lru_cache
+from typing import NamedTuple
+
+from markdown_it import MarkdownIt
+
+from claude_backlog import db
+
+__all__ = ["Question", "Report", "render", "settle", "settled", "split"]
+
+QUESTIONS, CHOICES = "decisions for me", "choices made"
+
+_markdown = MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table")
+
+# A number or marks before the name of a section, and what else its heading says.
+_HEADING = re.compile(rf"[\s*_`]*(?:\d+[.)]\s*)?[\s*_`]*({QUESTIONS}|{CHOICES})"
+                      r"(?![^\W_])[\s*_`:.-]*(.*)", re.IGNORECASE | re.DOTALL)
+# "None", "None needed.", "There are no open questions for you."
+_NONE = re.compile(
+    r"(?:there (?:is|are|was|were) )?"
+    r"(?:none|nothing|n/?a|not applicable|no (?:open |other |further |more |new )?"
+    r"(?:decisions?|questions?|choices?|actions?|answers?|input))"
+    r"(?: (?:is|are|was|were|needed|required|necessary|open|left|pending|made|here|"
+    r"for (?:you|me|the user|now)|from (?:you|me|the user)|"
+    r"to (?:decide|make|note|report)|at (?:this|the) (?:time|moment)|this time))*"
+    r"(?:[.,;:]? \(?see (?:the )?\W?choices made\W?(?: below)?\)?)?", re.IGNORECASE)
+
+
+class Question(NamedTuple):
+    key: str  # from its text: the same question has the same one in a new summary
+    number: str  # in a numbered list, or ""
+    html: str
+
+
+class Report(NamedTuple):
+    """A summary in parts. Everything in it is in one of them."""
+
+    rest: str  # what is not in the two sections
+    lead: str  # text before the questions
+    questions: tuple[Question, ...]
+    choices: str
+
+
+def render(text) -> str:
+    return _markdown.render(text)
+
+
+def _blocks(tokens) -> list[list]:
+    """The tokens of each block (a heading, a paragraph, a whole list ...)."""
+    blocks, level = [], 0
+    for token in tokens:
+        if level == 0:
+            blocks.append([])
+        blocks[-1].append(token)
+        level += token.nesting
+    return blocks
+
+
+def _text(tokens) -> str:
+    return " ".join(" ".join(t.content for t in tokens if t.content).split())
+
+
+def _nothing(tokens) -> bool:
+    text = _text(tokens).strip("*_`~ .!-")
+    return not text or bool(_NONE.fullmatch(text))
+
+
+def _section_of(block) -> tuple[str, str] | None:
+    """Which of the two sections a heading opens, and what else it says."""
+    found = block[0].type == "heading_open" and _HEADING.match(_text(block))
+    return (found[1].lower(), found[2]) if found else None
+
+
+def _items(blocks) -> tuple[list, list[tuple[str, list]]]:
+    """The text before the first list, and the items: (number, tokens) each. Text
+    between lists belongs to the item before it, from a heading on to the next."""
+    lead, items, ahead = [], [], []
+    for block in blocks:
+        if block[0].type in ("bullet_list_open", "ordered_list_open"):
+            for item in _blocks(block[1:-1]):
+                if not _nothing(item[1:-1]):
+                    items.append((item[0].info, ahead + item[1:-1]))
+                    ahead = []
+        elif ahead or block[0].type == "heading_open":
+            ahead += block
+        else:
+            (items[-1][1] if items else lead).extend(block)
+    if items:
+        items[-1][1].extend(ahead)
+        return lead, items
+    alone = lead + ahead
+    return [], [] if _nothing(alone) else [("", alone)]
+
+
+@lru_cache(maxsize=500)
+def split(summary: str) -> Report | None:
+    """The parts of a summary, or None for one of the old kind (without "Choices
+    made") and for one that cannot be split safely: it is shown whole."""
+    if CHOICES not in summary.lower():
+        return None
+    env: dict = {}
+    rest = []
+    found: dict[str, list] = {QUESTIONS: [], CHOICES: []}
+    extra: dict[str, list] = {QUESTIONS: [], CHOICES: []}
+    inside, depth, new = None, 0, False
+    # The whole text is parsed at once, so that links find their references.
+    for block in _blocks(_markdown.parse(summary, env)):
+        if block[0].type == "heading_open":
+            section, level = _section_of(block), int(block[0].tag[1])
+            if section:
+                inside, depth = section[0], level
+                new = new or inside == CHOICES
+                if not _nothing(block) and section[1] and not _NONE.fullmatch(
+                        section[1].strip("*_`~ .!-()")):
+                    extra[inside] += block
+                continue
+            if QUESTIONS in _text(block).lower():
+                return None
+            if level <= depth:
+                inside, depth = None, 0
+        if inside is None:
+            rest += block
+        elif block[0].type != "hr":
+            found[inside].append(block)
+    if not new:
+        return None
+
+    def html(tokens):
+        return _markdown.renderer.render(tokens, _markdown.options, env)
+
+    lead, items = _items(found[QUESTIONS])
+    has_choices = bool(_items(found[CHOICES])[1])
+    if (extra[QUESTIONS] and not items) or (extra[CHOICES] and not has_choices):
+        return None  # the heading itself says something, and has no item to go with
+    questions, seen = [], {}
+    for number, tokens in items:
+        key = hashlib.sha256(_text(tokens).encode()).hexdigest()[:20]
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] > 1:
+            key += f"-{seen[key]}"
+        questions.append(Question(key, number, html(tokens)))
+    choices = [t for block in found[CHOICES] for t in block]
+    return Report(html(rest), html(extra[QUESTIONS] + lead), tuple(questions),
+                  html(extra[CHOICES] + choices) if has_choices else "")
+
+
+def settled(conn, task_id) -> set[str]:
+    """The keys of the task's settled questions, also of an earlier summary."""
+    return {row["key"] for row in conn.execute(
+        "SELECT key FROM settled_decisions WHERE task_id = ?", (task_id,))}
+
+
+def settle(conn, task_id, key, value: bool) -> None:
+    """Mark a question as settled, or as open again. Nothing else changes."""
+    with db.transaction(conn):
+        if value:
+            conn.execute("INSERT OR IGNORE INTO settled_decisions (task_id, key, at) "
+                         "VALUES (?, ?, ?)", (task_id, key, db.now()))
+        else:
+            conn.execute("DELETE FROM settled_decisions WHERE task_id = ? AND key = ?",
+                         (task_id, key))

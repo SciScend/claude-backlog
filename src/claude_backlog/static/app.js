@@ -542,7 +542,9 @@ function ticket(task) {
   if (task.status === "done") {
     meta.push(`<span>done ${when(task.finished_at)}</span>`);
     if (task.commits) meta.push(`<span>${task.commits} commit${task.commits === 1 ? "" : "s"}</span>`);
-    if (task.decisions) meta.push(`<span>${task.decisions} decision${task.decisions === 1 ? "" : "s"} for you</span>`);
+    const decisions = `${plural(task.decisions, "decision")} for you`;
+    if (task.decisions && task.decisions_tab) meta.push(`<button type="button" class="link" data-decisions>${decisions}</button>`);
+    else if (task.decisions) meta.push(`<span>${decisions}</span>`);
   }
   if (task.merged) meta.push("<span>merged</span>");
   if (task.included_in) meta.push(`<span>in the branch of ${esc(numbered(task.included_in.task_id, task.included_in.with))}</span>`);
@@ -1045,7 +1047,16 @@ function renderPanel() {
   if (!detail) return;
   const task = detail.task;
   $("#panel-title").textContent = numbered(task.id, task.title);
-  for (const b of $$("#panel-tabs button")) b.classList.toggle("active", b.dataset.tab === openTab);
+  const found = detail.decisions;
+  if (openTab === "decisions" && !found && task.id === openTaskId) openTab = "overview";
+  $('#panel-tabs [data-tab="decisions"]').hidden = !found;
+  $("#decisions-count").textContent = (found && openDecisions().length) || "";
+  for (const b of $$("#panel-tabs button")) {
+    const active = b.dataset.tab === openTab;
+    // On a very narrow screen the tabs scroll.
+    if (active && !b.classList.contains("active")) b.scrollIntoView({ block: "nearest", inline: "nearest" });
+    b.classList.toggle("active", active);
+  }
   const body = $("#panel-body");
   if (openTab === "overview") {
     // Keep answers being typed when the panel is drawn again.
@@ -1066,6 +1077,7 @@ function renderPanel() {
   if (openTab === "log") renderLog(body);
   if (openTab === "changes") renderChanges(body);
   if (openTab === "usage") renderTaskUsage(body);
+  if (openTab === "decisions" && found) renderDecisions(body);
 }
 
 function showTab(name) {
@@ -1105,9 +1117,11 @@ function overviewHtml() {
     : "";
   const limit = limitReached(task);
   const note = limit ? limit.note : task.note;
+  const open = detail.decisions ? openDecisions().length : 0;
   const agentName = AGENT_NAMES[task.agent || state.settings.default_agent] || "Claude";
   const agentNow = task.current_agent && (task.agent || state.settings.default_agent) === "either" ? `, now ${AGENT_NAMES[task.current_agent]}` : "";
   parts.push(`<section><p>${esc(STATUS_NAMES[task.status])}, ${esc(task.priority_name)} priority. Project <span class="mono">${esc(task.project_dir)}</span>. Agent: ${esc(agentName)}${esc(agentNow)}.</p>
+    ${open ? `<p><button type="button" class="link" data-open-tab="decisions">${plural(open, "decision")} for you</button></p>` : ""}
     ${after}
     ${limit ? `<p${task.status === "running" ? "" : ' class="note-box"'}>${esc(limit.text)}${limit.usage ? `${/[.]$/.test(limit.text) ? "" : "."} ${usageLink()}` : ""}</p>` : ""}
     ${note ? `<p class="note-box">${esc(note)}</p>` : ""}
@@ -1138,6 +1152,51 @@ function overviewHtml() {
   if (detail.state_md) parts.push(`<section><h3>Progress notes (STATE.md)</h3><pre>${esc(detail.state_md)}</pre></section>`);
   parts.push(`<section><p class="hint">Task files: <span class="mono">${esc(detail.task_dir)}</span></p></section>`);
   return parts.join("");
+}
+
+// --- the task's Decisions tab (design section 3) -----------------------------
+
+const openDecisions = () => detail.decisions.questions.filter((q) => !q.settled);
+
+// The html of the questions and choices comes from the service, which renders
+// the summary without raw HTML.
+function decisionsHtml() {
+  const { lead, questions, choices } = detail.decisions;
+  const item = (q) => `<li class="decision${q.settled ? " settled" : ""}">
+    ${q.number ? `<span class="decision-number">${esc(q.number)}.</span>` : ""}
+    <div class="summary" id="decision-${esc(q.key)}">${q.html}</div>
+    <button type="button" class="btn small" data-settle="${esc(q.key)}" data-settled="${!q.settled}" data-key="${esc(q.key)}" aria-describedby="decision-${esc(q.key)}">${q.settled ? "Open again" : "Mark as settled"}</button></li>`;
+  const list = (title, items) => (items.length ? `<section><h3>${title}</h3><ul class="decisions">${items.map(item).join("")}</ul></section>` : "");
+  const open = openDecisions();
+  return [
+    lead ? `<section><div class="summary">${lead}</div></section>` : "",
+    open.length ? "" : '<section><p class="hint">Nothing waits for you here.</p></section>',
+    list("Decisions for you", open),
+    list("Settled", questions.filter((q) => q.settled)),
+    choices ? `<section class="choices"><h3>Choices made</h3><div class="summary">${choices}</div></section>` : "",
+  ].join("");
+}
+
+// Drawn again only when something changed, so a selection and the focus stay.
+function renderDecisions(body) {
+  const html = decisionsHtml();
+  const { id } = detail.task;
+  const box = $("#task-decisions", body);
+  if (box && box.dataset.id === id && box.drawn === html) return;
+  const active = document.activeElement;
+  const key = box && box.dataset.id === id && box.contains(active) && active.dataset.key;
+  body.innerHTML = `<div id="task-decisions" data-id="${esc(id)}">${html}</div>`;
+  $("#task-decisions", body).drawn = html;
+  // The settled question moves; the page does not scroll after it.
+  const again = key && $(`[data-key="${key}"]`, body);
+  if (again) again.focus({ preventScroll: true });
+}
+
+async function settleDecision(button) {
+  const { settle: key, settled } = button.dataset;
+  const result = await act(api("POST", `/api/tasks/${encodeURIComponent(openTaskId)}/action`,
+    { action: "settle", key, settled: settled === "true" }));
+  if (!result) loadDetail(); // the summary changed meanwhile
 }
 
 // The task's list of steps, as it stands in its notes, and the hint that the
@@ -1722,6 +1781,8 @@ function setupPanel() {
     const link = e.target.closest("[data-open-tab]");
     if (link) return showTab(link.dataset.openTab);
     if (openTab === "usage" && usageClick(e.target)) return;
+    const settle = e.target.closest("[data-settle]");
+    if (settle) return settleDecision(settle);
     const answers = e.target.closest("[data-answers]");
     if (answers) return saveAnswers(answers.dataset.answers === "queue");
     const resolve = e.target.closest("[data-resolve]");
@@ -2536,7 +2597,7 @@ function setupBoard() {
       moveTask(card.dataset.id, move.dataset.move);
       return;
     }
-    if (card) openTask(card.dataset.id);
+    if (card) openTask(card.dataset.id, e.target.closest("[data-decisions]") ? "decisions" : "overview");
   });
   $("#board").addEventListener("keydown", (e) => {
     const card = e.target.closest(".ticket");

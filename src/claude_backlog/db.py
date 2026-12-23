@@ -17,7 +17,7 @@ from claude_backlog import paths
 
 __all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 
 
 def _one_limit(conn) -> None:
@@ -292,6 +292,16 @@ MIGRATIONS = {
     # of steps"): [[time, ticked], ...] as JSON; NULL from before that rule.
     21: """
     ALTER TABLE runs ADD COLUMN steps_log TEXT;
+    """,
+    # The questions of a task's summary that I marked as settled (design section
+    # 3, "The task's Decisions tab"); key is a hash of the question's text.
+    22: """
+    CREATE TABLE settled_decisions (
+        task_id TEXT NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+        key TEXT NOT NULL,
+        at REAL NOT NULL,
+        PRIMARY KEY (task_id, key)
+    );
     """,
 }
 

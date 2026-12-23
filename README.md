@@ -149,8 +149,15 @@ you). You can change it in Settings; `claude-backlog template` prints it.
 claude-backlog adds its own rules to every prompt: work without asking,
 keep progress notes in `STATE.md` so the work can be resumed, work in small
 checked steps and commit them on the task's branch only, do not weaken
-tests to make them pass, and finish with a `SUMMARY.md` that lists the
-decisions left for you.
+tests to make them pass, and finish with a `SUMMARY.md` that keeps the
+decisions left for you apart from the choices the task made itself.
+
+The board shows these two in the tab **Decisions** of the task's panel, when
+there are any. The card says "2 decisions for you"; a click on that opens the
+tab. **Mark as settled** takes a question out of the number, and **Open again**
+puts it back; neither starts or changes a task. After **Run again**, a question
+with the same text stays settled. Reports from before this tab, without a
+section "Choices made", are shown whole in **Overview**.
 
 Every task also keeps a list of its steps in `STATE.md` (a section `## Steps`
 with `- [x]` and `- [ ]` lines), and the board shows it. The card of a running

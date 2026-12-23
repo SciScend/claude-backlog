@@ -272,7 +272,9 @@ Uses what you leave unused: yes                    [Change]
    Ако ти трябва Claude спешно, натисни **Pause** на картата или **Stop now**
    горе.
 5. **Прегледай и слей.** Готовата задача е в Done, с `SUMMARY.md`, списък
-   с commits и diff. **Merge into main** слива branch-а.
+   с commits и diff. Ако на картата пише "2 decisions for you", кликни го: в
+   таба **Decisions** са въпросите, които чакат теб. **Mark as settled** отбелязва
+   въпрос като решен. **Merge into main** слива branch-а.
 
 ## 10. Готови настройки за типични случаи
 

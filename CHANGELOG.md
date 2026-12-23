@@ -4,6 +4,17 @@
 
 First version.
 
+- What a finished task leaves for you to decide is in a tab of its own,
+  **Decisions**, next to Overview (design section 3, "The task's Decisions tab").
+  Each question can be marked as settled and opened again; the choices the task
+  made itself are below them. The number on the card counts only open questions,
+  and a click on it opens the tab.
+  - Every task is told to write two sections in its `SUMMARY.md`: "Decisions for
+    me", only what needs your answer or action, and "Choices made". Reports from
+    before, without "Choices made", look and count as they did.
+  - The rules before every prompt changed, so an unfinished task that would go on
+    with its session starts a new one once.
+  - Database schema 22.
 - The card of a running task shows how far it is: a bar with one segment for each
   step and "3 of 6" (design section 3, "Task card and detail panel"). Overview
   shows the same steps as a list with ticks, for finished tasks too.
