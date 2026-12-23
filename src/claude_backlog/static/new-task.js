@@ -38,13 +38,13 @@ function nameDefault(select, value) {
 
 // The options of a model field: Default, the current models, and the older ones under
 // "More models". `kept` are names that stay although they are not in the list; `stored`
-// is what is saved, in its own spelling.
-function modelOptions(models, stored, kept) {
+// is what is saved, in its own spelling. `extra` is one more choice: [value, name].
+function modelOptions(models, stored, kept, extra) {
   const option = (value, name, note = "") => `<option value="${esc(value)}"${note ? ` data-note="${esc(note)}"` : ""}${value === stored ? " selected" : ""}>${esc(name)}</option>`;
   const listed = (more) => models.filter((m) => m.more === more)
     .map((m) => option(m.value === modelName(stored) ? stored : m.value, m.name, m.note)).join("");
   const older = listed(true);
-  return option("", "Default") + kept.map((name) => option(name, `${name} (not in the list)`)).join("")
+  return option("", "Default") + (extra ? option(...extra) : "") + kept.map((name) => option(name, `${name} (not in the list)`)).join("")
     + listed(false) + (older ? `<optgroup label="More models" data-more>${older}</optgroup>` : "");
 }
 
@@ -52,13 +52,13 @@ function modelOptions(models, stored, kept) {
 // `stored`, the saved model, chosen at first. Call it at every drawing: it does something
 // only when the agent or the lists changed. What is chosen stays, but a model that the
 // new agent does not have becomes Default, until the first agent is chosen again.
-function fillModels(select, agent, stored = "") {
+function fillModels(select, agent, stored = "", extra = null) {
   const kind = agent === "codex" ? "codex" : "claude";
   const models = state.models[kind];
   const key = JSON.stringify([kind, models, stored]);
   const last = select.filled;
   if (last && last.key === key) return;
-  const listed = (name) => models.some((m) => m.value === modelName(name));
+  const listed = (name) => (extra && extra[0] === name) || models.some((m) => m.value === modelName(name));
   const filled = { key, kind, first: last ? last.first : kind, dropped: last ? last.dropped : "" };
   let value = last ? select.value : stored;
   if (last && last.kind !== kind) {
@@ -66,7 +66,7 @@ function fillModels(select, agent, stored = "") {
     value = listed(wanted) || (kind === filled.first && wanted === stored) ? wanted : "";
     filled.dropped = value ? "" : wanted;
   }
-  select.innerHTML = modelOptions(models, stored, [...new Set([stored, value])].filter((name) => name && !listed(name)));
+  select.innerHTML = modelOptions(models, stored, [...new Set([stored, value])].filter((name) => name && !listed(name)), extra);
   select.value = value;
   select.filled = filled;
 }
@@ -149,6 +149,7 @@ async function openNewTask(status) {
   form.budget.placeholder = defaultLabel(pct1(s.budget));
   form.max_windows.placeholder = defaultLabel(s.max_windows);
   form.agent.options[0].textContent = defaultLabel(AGENT_NAMES[s.default_agent]);
+  form.decision_mode.options[0].textContent = defaultLabel(DECISION_NAMES[s.decision_mode]);
   form.resume_session.options[0].textContent = defaultLabel(s.resume_session ? "yes" : "no");
   updateSubmitLabel();
   $("#project-info").textContent = "";

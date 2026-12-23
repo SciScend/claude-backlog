@@ -8,7 +8,7 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 
 - A page in the browser with a menu and six views, in a dark and a light theme:
   **Board**, **List** (all tasks in a table, also the archived ones, with actions
-  for several at once), **Inbox** (questions, failed tasks and decisions that wait
+  for several at once), **Inbox** (questions and failed tasks that wait
   for you), **Live runs**, **Statistics** and **Settings**. The design is in
   `docs/design.md`, section 3.
 - The columns On hold, Queue (High, Normal, Low), Running, Needs attention and Done,
@@ -22,7 +22,7 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 - Search, filters (such as "Not merged"), a choice of project, Cmd/Ctrl+K and keys
   ("?" lists them). The address of the page names the view and the open task.
 - Cmd/Ctrl+K lists the projects above the views, which the menu already shows.
-- A task's panel with the tabs Overview, Decisions, Prompt, Settings, Log, Changes and
+- A task's panel with the tabs Overview, Choices, Prompt, Settings, Log, Changes and
   Usage. Settings has everything that can be set for the task, its limits too; Prompt
   only the title and the prompt, Usage only figures.
 - The head of the panel always says model and effort, and marks what is not the task's
@@ -31,6 +31,8 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   (design section 3, "Model and effort").
   Its width can be changed by its left edge, and the size of the New task form by any
   edge or corner.
+- An empty field in Settings means the default, and names it. The database stores only
+  values of your own, so a new default in an update reaches every setting you left alone.
 - On a phone: one column at a time, large buttons in place of dragging, and access
   through `tailscale serve`, limited to one Tailscale login.
 - Plain HTML, CSS and JavaScript without a build step, with one script for each view.
@@ -66,6 +68,11 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 - **Run now** on one task starts it at once, next to the running ones, also when all
   "Parallel tasks" places are taken: at most 2 above that setting.
 - **Pause** and **Resume** for one task, while the queue goes on.
+- Who decides in a task: **Decide itself** (the default) or **Stop and ask me**. A task
+  that asks goes on hold with its questions, frees its place in the queue, and continues
+  the same session once you have answered. The mode can be set for each task (the form,
+  its settings, `add --decisions`, `decisions:` in a task file) and in Settings (design
+  section 6, "Deciding or asking"). Tasks from before decide themselves.
 - Several tasks at once ("Parallel tasks", default 1). The queue does not run two
   tasks of one repository together when they may change the same files; Run now asks.
 - The next attempt of an unfinished task continues its Claude session (setting
@@ -106,9 +113,10 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 
 - Overview shows the task's report, its steps, its branch and the files it used;
   Changes the diff; Log every action live and the full log, for each attempt.
-- What a finished task leaves for you to decide is in the tab Decisions, apart from
-  the choices it made itself (design section 3, "The task's Decisions tab"). A question
-  can be marked as settled.
+- The tab Choices has what a task decided itself and what you answered it (design
+  section 3, "The task's Choices tab"). What only you can do is at the top of the report.
+  A report from before the two modes of decision keeps its "Decisions for me", which can
+  be marked as settled.
 - The board checks finished branches for merge conflicts with their base branch and
   with each other, and warns before a task runs that it may change the same files as
   another one. A task can start after another one, from its branch.

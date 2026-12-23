@@ -88,6 +88,9 @@ Everything lives in one data folder, by default
     STATE.md                    progress across attempts (written by Claude)
     SUMMARY.md                  the result and done signal (written by Claude)
     NOTES.md                    my notes to the task (section 6)
+    QUESTIONS.json              what the task asks me, when it may (section 6,
+                                "Deciding or asking")
+    ANSWERS.md                  my answers (written by the board)
     limits.json                 its limits, which nightshift reads again as it runs
     nightshift-status.md        nightshift's status file
     session-id                  the last Claude session of the task (nightshift
@@ -496,8 +499,8 @@ one take no room: their drop zones appear only while a card is dragged. An empty
 queue says so and offers New task.
 
 - **On hold**: tasks that exist but must not run yet (drafts, waiting for
-  something, or waiting for an answer to a blocking question). The new task form
-  can put a task here.
+  something, or waiting for an answer to a question: of the draft, or of the task
+  itself, section 6, "Deciding or asking"). The new task form can put a task here.
 - **Queue**: what will run, in the order shown, top first. A task marked "waits
   for ..." is skipped until the task it starts after is done (section 6, "Tasks
   on the same project"). One marked "waits for ... (same files)" or "(files
@@ -538,9 +541,10 @@ From top to bottom, in every column:
    - a running task: its last action with the file ("Edit src/parser.py"), or
      "Waiting until 14:20, for the 5-hour reset"; then the card is grey with a
      dashed edge;
-   - what needs me: questions to answer before it can run, a failed draft (and
-     when Claude tries again by itself), why it failed, decisions for me (a click
-     opens that tab; the same tasks as in the Inbox);
+   - what needs me: questions to answer before it can run or go on (for those of
+     the task itself also the first question), a failed draft (and
+     when Claude tries again by itself), why it failed, the decisions of an older
+     report (a click opens their tab; the same tasks as in the Inbox);
    - what it waits for: another task, the same files as a running one, its
      weekly budget ("tries again Mon 09:00"), the end of the week;
    - finished work that is on its own branch only: "Not merged", in a quiet tone;
@@ -554,7 +558,7 @@ From top to bottom, in every column:
    defaults, the agent when it is not Claude, "attempt 2", "no branch"; at the
    right the time worked and the cost. A finished card has the time it was
    finished, its commits, and "merged" or "in the branch of 58". A report from
-   before the Decisions tab adds its number, "4 decisions", without a strip: it
+   before the Choices tab adds its number, "4 decisions", without a strip: it
    does not tell questions from choices.
 
 The **time worked** is without the waits: it stands still while nightshift waits
@@ -595,17 +599,21 @@ their place, and whatever leads to another tab or task, or closes the panel, ask
 before the changes are dropped. New data does not touch them, and Save sends only
 the fields that were changed here.
 
-Below are up to seven tabs: **Overview**, **Decisions** (only when there are any),
+Below are up to seven tabs: **Overview**, **Choices** (only when there are any),
 **Prompt**, **Settings**, **Log**, **Changes** and **Usage**. Each fact has one place in it; a
 tab that needs a fact of another one links to it.
 
 - **Overview**:
+  - when the task stopped to ask, its questions: each with why it recommends what
+    it recommends, a button for each answer with the recommended one marked, and a
+    field for an answer of my own; and "Send answers" (section 6, "Deciding or
+    asking");
   - after a draft, Claude's questions with their assumptions and an answer field
     each; what is typed survives a redraw;
   - for a task that has not started, the files it shares with other unmerged
     tasks, with "Start after it";
-  - `SUMMARY.md` rendered, when there is one, without the two sections that the
-    Decisions tab shows;
+  - `SUMMARY.md` rendered, when there is one, without what the Choices tab shows.
+    What only I can do ("## Only you can do") stays here;
   - **Steps**: the list of the task's steps, with ticks at the finished ones and
     a mark at the current one while the task runs. Steps that are open after the
     end stay open. While a task runs without a list it says "No steps yet".
@@ -627,8 +635,9 @@ tab that needs a fact of another one links to it.
     raised.
 - **Prompt**: the title and the prompt, editable while the task is not running.
 - **Settings**: everything else that can be set for the task, in two groups:
-  - **Task**: folder, "start after"; agent, model and effort on one line; priority
-    and "Continue the previous session". Locked while the task runs, with a note that
+  - **Task**: folder, "start after"; agent, model and effort on one line; priority,
+    decisions ("Decide itself" or "Stop and ask me") and "Continue the previous
+    session". Locked while the task runs, with a note that
     says why; the folder and "start after" stay fixed once it has run.
   - **Limits**: weekly budget, "Max 5-hour windows" and "Use what I leave
     unused". They can be changed while the task runs too. An empty field is the
@@ -730,28 +739,36 @@ stays when a later reading fails, unless Claude Code is gone.
 and task files: without spaces around them and in lower case ("Opus" is `opus`).
 Any other name is stored as it was typed. Tasks from before keep what they have.
 
-### The task's Decisions tab
+### The task's Choices tab
 
-What a finished task leaves for me to decide, apart from the report. Every task
-ends its `SUMMARY.md` with two sections (section 6, "The unattended preamble"):
-"## Decisions for me", only what needs my answer or action, and "## Choices
-made", what the task decided itself.
+What was decided in the task, apart from the report: by the task, and by me.
 
-- The tab stands directly after Overview and only when one of the two sections
-  has an item. Its label has the number of open questions, when there are any.
-- First the open questions, each with its full formatted text and a button
-  **Mark as settled**. The settled ones are below them, dimmed but readable,
-  with **Open again**. Below those "Choices made", quieter and without buttons.
-- Settling only changes the number here, in Overview and on the card. It starts
-  and changes no task, and the board never writes to `SUMMARY.md`.
-- Both sections are left out of the summary in Overview, so nothing stands
-  twice, and nothing is lost: each part of the file is in one of the two tabs.
+- The tab stands directly after Overview and only when it has something to show.
+- **Your answers**: the questions the task stopped with and what I answered
+  (section 6, "Deciding or asking"). They stay here after the end.
+- **Choices the task made**: "## Choices made" of its `SUMMARY.md`. That section is
+  left out of the summary in Overview, so nothing stands twice, and nothing is
+  lost: each part of the file is in one of the two tabs.
+- Nothing here waits for me, so there are no buttons and no number.
+
+**Older reports.** Until 2026-12-23 every report also had "## Decisions for me":
+questions of a task that was already done, with no way to answer them. A task does
+not write that section any more. For a report that has it nothing changes: the tab
+is named **Decisions** and has the number of open questions; first come the open
+ones, each with **Mark as settled**, then the settled ones, dimmed, with **Open
+again**, then "Choices made". Settling only changes the number here, in Overview and
+on the card. It starts and changes no task, and the board never writes to
+`SUMMARY.md`. Whether a report is an older one is told by the task's last attempt,
+which has no `decision_mode` (section 5, runs). Should a newer task write the section
+all the same, it stays in Overview as a part of the report, and nothing waits for me.
 
 How the summary is split:
 
 - The heading "Choices made" says that a report is of the new kind. Without it
   nothing is split: no tab, the whole summary in Overview, and the number on the
   card is every list item under "Decisions for me", in its foot.
+- In a newer report only "Choices made" is a section of its own; the rules about
+  questions below are for the older ones.
 - It works on the parsed Markdown, not on lines, so a "#" in a code block is no
   heading. A section goes up to the next heading of the same or a higher level,
   or to the other section. Level, case, a number before the heading and a text
@@ -851,6 +868,7 @@ what the task is, then the task's settings:
 | Model, effort | from Settings, else Claude Code's own | always in sight, after the agent; "Default" names its value; the model is chosen from the models of this computer ("Model and effort" above) |
 | Max 5-hour windows | from Settings (6) | folded away, under "5-hour windows and session"; how many 5-hour windows the task may use in all before it goes to Needs attention (section 4, "How long a task may work") |
 | Continue the previous session | from Settings (yes) | folded away; section 6, "Continuing the session" |
+| Decisions | from Settings (Decide itself) | "Decide itself" or "Stop and ask me", with one sentence about each (section 6, "Deciding or asking") |
 | Weekly budget | from Settings (25) | how much of the week the task may spend, over all its attempts: a safety net (section 4, "Ceilings and budgets") |
 | Use what I leave unused | on | the task may go past its own weekly budget while there is room below the weekly line; never past a common ceiling or what is kept for me |
 
@@ -933,7 +951,7 @@ Devin's and GitHub Copilot's task guides):
 | Milestones | for long tasks, steps that can each be checked on their own, so work across sessions stays incremental |
 | When unsure | which choices Claude may make alone, which to leave for me, and what to do when something blocks the task |
 
-Rules that hold for every task (no questions, STATE.md, small checked
+Rules that hold for every task (who decides, STATE.md, small checked
 steps, not weakening tests, SUMMARY.md) are in the preamble (section 6),
 not in the template.
 
@@ -1034,13 +1052,14 @@ not work for some, the message says for which and why; those stay selected.
 What waits for me, one item for each task, at the left; its details with the
 actions at the right. In this order:
 
-1. **Question**: a draft with a question that must be answered before the task
-   can run. The questions with their assumptions; "Save answers and queue it".
+1. **Question**: a task that stopped to ask, with its questions as in Overview; or
+   a draft with a question that must be answered before the task can run, with the
+   assumptions and "Save answers and queue it".
 2. **Failed**, **Windows used up**, **Draft failed**: the reason, the end of the
    report, and Run again (with or without a note to the task), Retry the draft,
    Write it myself, or Archive.
-3. **Decision**: the open questions of a finished task ("The task's Decisions
-   tab"), each with "Mark as settled", and Merge when it is possible.
+3. **Decision**: the open questions of a finished task with an older report ("The
+   task's Choices tab"), each with "Mark as settled", and Merge when it is possible.
 
 These are counted in the menu and the header. Below them, without a count, are
 "Can also be answered": the drafts whose questions have an assumption that is
@@ -1111,6 +1130,16 @@ themselves. When something was changed, a bar with Save settings and Discard app
 at the bottom; leaving the page with changes asks first. A field that is not valid
 is scrolled to.
 
+**The defaults are in the code, and the database has only values of my own.** A setting
+without one shows an empty field that names the default ("Default (25)"), a list its
+first choice ("Default (On)"). Only what I change is sent. An empty field is sent as
+`null` (`PUT /api/settings`), which removes the saved value, so the setting follows the
+code again, also when a new version changes the default. A number equal to the default is
+a value of its own and stays. The template of a prompt shows its text, because an empty
+one means no template; the text of the default is not stored. Until 2026-12-23 Save stored
+the whole form, defaults too: schema 26 removes the saved values that equal the default.
+Older defaults among them cannot be told from chosen values, and stay.
+
 - **All tasks together**: 5 hours, never above, % (setting `window_limit`,
   default 80); week, keep for me, % (`keep`): empty is automatic, a number is set by hand until
   the weekly reset. The line under it says which one holds, and "Back to automatic"
@@ -1131,8 +1160,10 @@ is scrolled to.
   come back to a run that started by itself: stop it now (default) or let the
   task finish.
 - **New tasks**: the agent of a task that names none (`default_agent`, default
-  Claude), model (the same list as in the new task form) and effort (for both
-  "Default" is what Claude Code's own settings say, and names it).
+  Claude), model (the same list as in the new task form), effort (for both
+  "Default" is what Claude Code's own settings say, and names it), and who decides
+  in a task that does not say it (`decision_mode`: `auto`, "Decide itself", the
+  default, or `ask`, "Stop and ask me").
 - **Codex**: my share of its week (`codex_reserve`, default 50; section 15,
   "Budgets per agent").
 - **Prompts**: the model (the same list, always Claude's; setting
@@ -1651,7 +1682,8 @@ be changed by dragging without rewriting files.
 | `draft_target` | where a drafting task goes when its prompt is written: `queued` or `hold` |
 | `draft_error` | why the last draft failed, or empty |
 | `draft_retry_at` | when a draft stopped by a usage limit is tried again by itself, or empty |
-| `questions` | Claude's questions from the draft (JSON: question, assumption, blocking, answer) |
+| `questions` | Claude's questions from the draft (JSON: question, assumption, blocking, answer), and those the task itself stopped with (question, answers, recommended, why, blocking, answer, and `asked`: when it asked; the questions of one stop have the same time) |
+| `decision_mode` | `auto` or `ask`; empty means "use the setting" (section 6, "Deciding or asking") |
 | `note` | why the task is where it is ("paused by you", "the week is used up"), shown on the card |
 | `priority` | 1 high, 2 normal, 3 low |
 | `position` | order within the priority group (a float, so a drop between two cards only changes the dropped one) |
@@ -1675,13 +1707,14 @@ be changed by dragging without rewriting files.
 continued, or why it started fresh), section 6, "Continuing the session";
 `agent`; `waited` (seconds nightshift waited out limits); and, for the
 history (below), `weight`, `window_spent`, `worked`, `model` and `effort`;
-`steps_log` ("The list of steps", below).
+`steps_log` ("The list of steps", below); and `decision_mode`, the mode it ran in,
+empty for an attempt from before the two modes: its report may be an older one.
 
 **forecasts**: what a task was expected to use when it first started ("The
 forecast", below).
 
 **settled_decisions**: the questions of a task's summary that I marked as
-settled (section 3, "The task's Decisions tab"): `task_id`, `key` (a hash of the
+settled (section 3, "The task's Choices tab"): `task_id`, `key` (a hash of the
 question's text) and `at`. Deleting the task deletes them. A mark stays when a
 new summary no longer has the question.
 
@@ -2026,10 +2059,13 @@ max-windows: 2
 budget: 20
 use-leftover: no
 resume-session: no
+decisions: ask
 after: api-client-tests-16
 ---
 Migrate every call in src/api/ from the v1 client to the v2 client. ...
 ```
+
+`decisions` is `auto` or `ask`; without it the setting holds.
 
 Fields of older task files (`window-budget`, `window-limit`, `spend`,
 `threshold`, `next-threshold`) are read and ignored. In a file with
@@ -2088,6 +2124,8 @@ one. The database is the only source of truth; files are not watched.
 
 | nightshift exit | Meaning | Task becomes | Queue |
 |---|---|---|---|
+| `0` and a new `QUESTIONS.json`, in a task that may ask | stopped with questions for me | hold, with the questions (not counted) | next task |
+| `0` and a `QUESTIONS.json` that cannot be used | wanted to ask | attention, with what is wrong with the file | next task |
 | `0` and `SUMMARY.md` exists | completed | done | next task |
 | `0`, no `SUMMARY.md` | ended without finishing the convention | attention | next task |
 | `1` | failure: Claude error, retries used up, session interrupted from outside again and again (section 2, change 9) | attention | next task |
@@ -2142,7 +2180,7 @@ An attempt continues the previous session only when all of these hold:
 - the previous attempt of the task ended unfinished: weekly limit (`3`),
   windows used up (`4`, so **Run again** goes on with the same session),
   usage unreadable (`5`), week ended (`6`), budget spent (`7`), stopped
-  (`130`), paused, or the service stopped while it ran. Other reasons for Needs attention (no `SUMMARY.md`,
+  (`130`), paused, stopped to ask me, or the service stopped while it ran. Other reasons for Needs attention (no `SUMMARY.md`,
   nightshift failed) start fresh;
 - the prompt it builds (`prompt.md`) is the same as the previous
   attempt's: an edit of the task's prompt starts fresh, as Claude would
@@ -2289,6 +2327,68 @@ task the board offers:
 - Archive, which removes the worktree (`git worktree remove`) but keeps
   the branch; Delete the branch deletes it too, after a confirmation.
 
+### Deciding or asking
+
+Every task has a mode for its decisions (`tasks.decision_mode`; empty: the setting of
+the same name):
+
+- **Decide itself** (`auto`, the default): the task takes the best decision, goes on,
+  and reports it with the reason under "## Choices made". It leaves nothing for me to
+  decide, even where the "When unsure" of its prompt says so. When a decision could
+  delete data or cannot be undone, it takes the safe way and reports that.
+- **Stop and ask me** (`ask`): for an important decision the task stops and waits for
+  my answer, then goes on from where it was. Important is what cannot be undone, what
+  has more than one reasonable option with visibly different results, and what "When
+  unsure" explicitly leaves to me. The small ones it takes itself and reports.
+
+The mode is about decisions, not permissions: a task works with the same rights in
+both, and in both it changes only its own worktree, does not push and does not merge.
+What only I can do (a password, a login, a service that is down) is no decision either:
+the task does the rest and names it in the report under "## Only you can do", which
+stays in Overview.
+
+How a task asks:
+
+1. It finishes the work that does not depend on the answer, then writes all its
+   questions at once to `{task-dir}/QUESTIONS.json` and ends its turn, without a
+   `SUMMARY.md`:
+
+   ```json
+   [{"question": "Keep the old export format?",
+     "answers": ["Keep both formats", "Only the new one"],
+     "recommended": 1,
+     "why": "Two scripts in tools/ still read the old one."}]
+   ```
+
+   Every field is needed: 2 to 4 different answers, and `recommended` is the number of
+   one of them, counted from 1.
+2. nightshift ends with `0`. For a task that runs in this mode the runner reads the file
+   before it looks for `SUMMARY.md`; a `SUMMARY.md` next to it is set aside, since the
+   task is not done. The task goes On hold with the questions, the attempt is not
+   counted, and its place is free for the next task. Tasks that start after this one go
+   on waiting.
+3. I answer in the panel or in the Inbox. Answers can be sent a few at a time; with the
+   last one the task goes to the top of its priority group in the queue. Until then it
+   cannot be queued. The answers of a stop can be changed until they are complete;
+   after that, "Run again with a note" or a note says what I think now. Answering does
+   not start an idle queue.
+4. Before every attempt the runner writes all my answers so far to
+   `{task-dir}/ANSWERS.md`, from the database. The preamble tells the task to read it
+   when it goes on. So the prompt stays the same, and the attempt continues the session
+   that asked ("Continuing the session"); nightshift needs no change for it. Where the
+   session cannot be continued, the new one has `STATE.md` and `ANSWERS.md`.
+
+A file that is empty, no valid JSON, incomplete or longer than 100 KB sends the task to
+Needs attention, with the reason; the queue goes on. At the start of every attempt a
+`QUESTIONS.json` that is there is set aside (renamed with the time, like an old
+`SUMMARY.md`), so an earlier one cannot stop the task again. If the attempt ended in
+another way than with `0` just after the file was written, the task goes on as after
+any limit, and the preamble tells it to write the file again. In the other mode the
+file means nothing. The texts are shown as plain text, never as HTML.
+
+The mode can be changed while the task does not run; that changes the prompt, so the
+next attempt starts a new session.
+
 ### The unattended preamble
 
 Prepended to every prompt. `{...}` is filled in from the task; the git
@@ -2303,10 +2403,12 @@ project"), one more line follows it: "This task merges {merge_ref} into
 ```
 This is an unattended run. Nobody will answer questions or approve anything.
 
-- Do not ask questions and do not wait for input. When something is unclear,
-  make a reasonable decision yourself (following the task's "When unsure"
-  section, if it has one) and write it down in {task-dir}/STATE.md with the
-  reason.
+- Do not ask questions and do not wait for input. Make every decision
+  yourself: take the best option, go on, and write it down in
+  {task-dir}/STATE.md with the reason. Follow the task's "When unsure"
+  section, if it has one, but where it leaves a choice to the user, choose
+  what you would recommend. When a decision could delete data or cannot be
+  undone, take the safe way.
 - Read {task-dir}/STATE.md first if it exists. It records what earlier
   sessions did. Trust it and continue from where it says.
 - The work may take several sessions: your context is compacted when it
@@ -2366,18 +2468,20 @@ This is an unattended run. Nobody will answer questions or approve anything.
 - Before you finish, check every completion criterion of the task (its
   "Done when" section, if it has one) and run the checks one last time.
 - When the task is done, write {task-dir}/SUMMARY.md: what was done, the
-  checks you ran and their results, problems left open, and at the end two
-  sections with exactly these headings; the board shows them apart:
+  checks you ran and their results, and problems left open. Do not write a
+  section "Decisions for me". Only if something is left that the user alone
+  can do (a password, a login, a service that is down), begin with a short
+  section with exactly this heading:
 
-  ## Decisions for me
-  Only questions that need the user's answer or action, or "None". One list
-  item each, clear without the rest of the report: the question, what
-  happens if nobody answers, and your recommendation. What the user must
-  know to avoid harm, such as a risk of losing data, belongs here, first.
+  ## Only you can do
+  One list item each: what to do, and what of the task waits for it.
+
+  End with a section with exactly this heading; the board shows it apart:
 
   ## Choices made
-  What you decided yourself and the user may want to know, as a list.
-  Always write this heading, with "None" if there is nothing.
+  What you decided yourself and the user may want to know, as a list, each
+  with its reason; first where you took the safe way. Always write this
+  heading, with "None" if there is nothing.
 
   In the same command, tick the finished steps in
   STATE.md; keep the list. Write SUMMARY.md only when the task is really
@@ -2386,11 +2490,44 @@ This is an unattended run. Nobody will answer questions or approve anything.
 The task:
 ```
 
+In a task that may ask, it begins with this instead of the first two paragraphs:
+
+```
+This is an unattended run. Nobody will approve anything, and the user
+answers questions only in the way described here.
+
+- Make the small decisions yourself, following the task's "When unsure"
+  section, if it has one, and write them down in {task-dir}/STATE.md with
+  the reason. Stop and ask only for an important decision: one that cannot
+  be undone, one with more than one reasonable option and visibly different
+  results, or one that "When unsure" explicitly leaves to the user.
+- To ask, first finish all the work that does not depend on the answer and
+  bring STATE.md up to date. Then write all your questions at once to
+  {task-dir}/QUESTIONS.json, do not write SUMMARY.md, and end your turn:
+
+  [{"question": "Keep the old export format?",
+    "answers": ["Keep both formats", "Only the new one"],
+    "recommended": 1,
+    "why": "Two scripts in tools/ still read the old one."}]
+
+  Use exactly these fields, in valid JSON: 2 to 4 short, different answers,
+  the number of the one you recommend, counted from 1, and why. Each
+  question must be clear without anything else, because it is all the user
+  sees. Questions are for decisions, not for permissions: the rules below
+  hold whatever the answer is.
+- The user's answers come in {task-dir}/ANSWERS.md, and then this session or
+  a new one goes on. Read that file, if it exists, at the start and whenever
+  you are told to continue. An answer is newer than the task's text and
+  counts more; do not ask the same again. If you have asked something and
+  its answer is not there, write QUESTIONS.json again and end your turn.
+```
+
 - `STATE.md` carries progress across attempts; nightshift's status file
   carries it across 5-hour windows within one attempt.
-- "Decisions for me" is what the Done card counts, without the settled ones, and
-  "Choices made" is how the board recognizes a report with the two sections
-  (section 3, "The task's Decisions tab").
+- "Choices made" is how the board finds what goes to the Choices tab (section 3, "The
+  task's Choices tab").
+- A task that decides itself and has answers of mine, from when it could still ask,
+  gets one more line: where they are, and that they hold.
 - The list of steps is what the board shows as progress (section 5, "The list
   of steps"). "Never use a turn only for the list" matters: every turn reads
   the whole conversation again, so ticks in turns of their own would make a
@@ -2406,7 +2543,7 @@ finishes the step it is at, for Claude and for Codex alike, and no session is
 interrupted for it. The panel shows the notes, and "read" once the task opened
 the file after the last one (its actions say so).
 
-It is no question and no answer: a task never waits for a note. The other way,
+It is no question and no answer ("Deciding or asking"): a task never waits for a note. The other way,
 writing into the running session itself, would need another way of running
 Claude (`--input-format stream-json`), in which a session no longer ends by
 itself; that is not worth it for something the task can read a few minutes
@@ -2461,6 +2598,7 @@ claude-backlog open                  open the board in the browser
 claude-backlog add [-C DIR] [-p high|normal|low] [-t TITLE] [--hold] [--after ID]
                    [-m MODEL] [-e EFFORT] [-w N] [-b PCT] [--agent claude|codex|either]
                    [--use-leftover | --no-use-leftover] [--resume-session yes|no]
+                   [--decisions auto|ask]
                    PROMPT | FILE | -
 claude-backlog list [-a] [-C DIR]    the queue in run order, plus running and attention;
                                      -a adds done and archived; -C DIR shows the tasks of
@@ -2772,7 +2910,7 @@ Decided in review (2026-10-18):
     report, and most were choices the task had already made and only reported.
     A number that is mostly not for me teaches me to ignore it. Now a task
     writes two sections, and only open questions count (section 3, "The task's
-    Decisions tab"). "Choices made" is always written, since the board needs a
+    Choices tab"). "Choices made" is always written, since the board needs a
     sure sign of the new kind; the older reports have both kinds mixed, which no
     rule can separate, so they stay as they were. A question is known by its
     text, not by its place, because Run again writes a new report. Answering on
@@ -2784,7 +2922,7 @@ Decided in review (2026-10-18):
     `docs/proposals` has a menu with views, and a look that is easier to read;
     the board now follows it (section 3). What it has for approving actions,
     plans and pull requests is left out, since a task here never waits for
-    anyone; `docs/proposals/redesign.md` goes through it part by part. Three
+    an approval; `docs/proposals/redesign.md` goes through it part by part. Three
     things were added because the views needed them: a colour for each active
     project, the actions of a task as events of nightshift, and notes to a
     running task. The colour is on the head of the card and not on the whole
@@ -2825,7 +2963,17 @@ Decided in review (2026-10-18):
     room below the line. How the use is split between me and the tasks no longer
     decides anything for Claude, so the menu does not show it. Codex keeps the old
     rule for now.
-30. **Every project has a colour, also a finished one** (2026-12-23), replacing the
+30. **A task decides itself, or stops and asks** (2026-12-23), replacing the questions
+    of item 25. "Decisions for me" asked for an answer and had no place for one: "Mark
+    as settled" told the task nothing. Whether I want to be asked depends on the task, so
+    it is a mode of the task (section 6, "Deciding or asking"). The default is to decide,
+    because a queue that works while I am away should not stand still for a question. A
+    task that asks ends its attempt instead of waiting inside its session: a waiting
+    session would hold its place in the queue. The answers are in a file and not in the
+    prompt, because another prompt would start a new session. The questions use the list
+    that the draft's questions have, with the same rule that a task with an open one
+    cannot be queued.
+31. **Every project has a colour, also a finished one** (2026-12-23), replacing the
     rule of item 26 that only an active project has one. A grey square and name looked
     disabled, and a project could no longer be known by its colour in List, Statistics
     and the menu once its work was done. The calm of Done comes from the grey heads of

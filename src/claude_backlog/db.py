@@ -17,7 +17,7 @@ from claude_backlog import paths
 
 __all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 24
+SCHEMA_VERSION = 26
 
 
 def _one_limit(conn) -> None:
@@ -115,6 +115,21 @@ def _extra_tasks(conn) -> None:
     conn.execute("CREATE INDEX extra_tasks_window ON extra_tasks (window_id)")
     conn.execute("ALTER TABLE meta ADD COLUMN extra_since REAL")
     conn.execute("UPDATE meta SET extra_since = ?", (time.time(),))
+
+
+def _only_own_settings(conn) -> None:
+    """Schema 26: the table has only values that differ from the default or were
+    chosen (design section 3, "Settings"). The page used to save its whole form, so
+    a setting nobody touched kept the default of that day. Those equal to the default
+    now are removed, which changes nothing today; the others may have been chosen."""
+    from claude_backlog.settings import DEFAULTS  # it imports this module
+
+    for key, value in conn.execute("SELECT key, value FROM settings").fetchall():
+        value, default = json.loads(value), DEFAULTS.get(key)
+        if isinstance(default, str):  # texts are saved without the space around them
+            default = default.strip()
+        if key in DEFAULTS and value == default:
+            conn.execute("DELETE FROM settings WHERE key = ?", (key,))
 
 
 MIGRATIONS = {
@@ -294,7 +309,7 @@ MIGRATIONS = {
     ALTER TABLE runs ADD COLUMN steps_log TEXT;
     """,
     # The questions of a task's summary that I marked as settled (design section
-    # 3, "The task's Decisions tab"); key is a hash of the question's text.
+    # 3, "The task's Choices tab"); key is a hash of the question's text.
     22: """
     CREATE TABLE settled_decisions (
         task_id TEXT NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
@@ -333,6 +348,13 @@ MIGRATIONS = {
                window_cost
         FROM windows WHERE five_hour_pct > 0 AND read_at IS NOT NULL;
     """,
+    # Who decides in a task (design section 6, "Deciding or asking"): "auto", "ask" or
+    # NULL for the setting; and the mode of each attempt, NULL from before the modes.
+    25: """
+    ALTER TABLE tasks ADD COLUMN decision_mode TEXT;
+    ALTER TABLE runs ADD COLUMN decision_mode TEXT;
+    """,
+    26: _only_own_settings,
 }
 
 

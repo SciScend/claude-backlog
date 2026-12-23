@@ -7,7 +7,7 @@ import os
 import sqlite3
 import time
 
-from claude_backlog import db, models
+from claude_backlog import asking, db, models
 
 __all__ = ["DEFAULTS", "PROMPT_TEMPLATE", "end_keep", "get", "get_all", "update"]
 
@@ -28,7 +28,8 @@ PROMPT_TEMPLATE = """\
 <For a long task: steps in order, each one checkable on its own. Delete for a short task.>
 
 ## When unsure
-<Choices Claude may make alone, choices to leave for you, what to do if blocked.>
+<Choices the task may make alone, choices to ask you about (if it may stop and ask), \
+what to do if blocked.>
 """
 
 DEFAULTS = {
@@ -54,6 +55,9 @@ DEFAULTS = {
     # Who does a task whose agent is not set: claude, codex, or either
     # (whichever pool has room).
     "default_agent": "claude",
+    # Who decides in a task that does not say it: "auto", the task itself, or "ask",
+    # it stops with a question (design section 6, "Deciding or asking").
+    "decision_mode": asking.AUTO,
     # Start the queue when the screensaver has been on this long.
     "away_enabled": True,
     "away_minutes": 15,
@@ -89,6 +93,7 @@ DEFAULTS = {
 CHOICES = {
     "on_return": {"stop", "finish"},
     "default_agent": {"claude", "codex", "either"},
+    "decision_mode": set(asking.MODES),
     "effort": {"", "low", "medium", "high", "xhigh", "max"},
     "draft_effort": {"", "low", "medium", "high", "xhigh", "max"},
 }
@@ -104,9 +109,9 @@ def _gone(key) -> bool:
 def _validate(key, value):
     if key not in DEFAULTS or key == "keep_since":  # that one is set by update()
         raise ValueError(f"unknown setting {key!r}")
+    if value is None:
+        return None
     if key == "keep":
-        if value is None:
-            return None
         if (isinstance(value, bool) or not isinstance(value, (int, float))
                 or not 0 <= value <= 100):
             raise ValueError("keep must be between 0 and 100, or null for automatic")
@@ -151,18 +156,33 @@ def get_all(conn: sqlite3.Connection) -> dict:
     return values
 
 
+def saved(conn: sqlite3.Connection) -> list[str]:
+    """The settings with a value of their own in the database; the others follow
+    DEFAULTS."""
+    rows = conn.execute("SELECT key FROM settings ORDER BY key")
+    return [row["key"] for row in rows if row["key"] in DEFAULTS]
+
+
 def get(conn: sqlite3.Connection, key: str):
     return get_all(conn)[key]
 
 
 def update(conn: sqlite3.Connection, changes: dict) -> dict:
-    """Validate and store ``changes``; returns all settings."""
+    """Validate and store ``changes``; returns all settings. None is no value of its
+    own: nothing is stored for it, so the setting follows DEFAULTS, also when a new
+    version changes them. The page shows the text of the default template in its field,
+    so that text is no value of its own either."""
     clean = {key: _validate(key, value) for key, value in changes.items()
              if not _gone(key)}
+    if clean.get("prompt_template") == PROMPT_TEMPLATE.strip():
+        clean["prompt_template"] = None
     if "keep" in clean:
         clean["keep_since"] = None if clean["keep"] is None else time.time()
     with db.transaction(conn):
         for key, value in clean.items():
+            if value is None:
+                conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+                continue
             conn.execute(
                 "INSERT INTO settings (key, value) VALUES (?, ?) "
                 "ON CONFLICT (key) DO UPDATE SET value = excluded.value",

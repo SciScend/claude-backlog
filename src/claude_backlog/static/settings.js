@@ -2,11 +2,56 @@
 // moment (design section 3, "Settings").
 "use strict";
 
-const TEXT_SETTINGS = ["default_agent", "on_return", "model", "effort", "draft_model", "draft_effort", "tailscale_login", "prompt_template"];
+const TEXT_SETTINGS = ["default_agent", "decision_mode", "on_return", "model", "effort", "draft_model", "draft_effort", "tailscale_login", "prompt_template"];
 const NUMBER_SETTINGS = ["keep", "budget", "window_limit", "window_margin", "week_margin", "codex_reserve", "away_minutes", "max_windows", "parallel"];
 const SWITCH_SETTINGS = ["away_enabled", "resume_session"];
 
+// Here "" is a value (Claude Code's own default), and in the form "" is always "Default".
+const EMPTY_IS_VALUE = { draft_model: "claude-code", draft_effort: "claude-code" };
+
 let filledWith = null; // the settings that the form was filled with
+let filledOwn = {}; // and of them the values of their own, as in settingsInForm()
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// The value of its own that a setting has, or null: it follows the default in the code.
+// The template always has its text: an empty one means no template.
+function ownSetting(name) {
+  const value = state.settings[name];
+  if (name === "prompt_template") return value;
+  const own = !state.settings_saved || state.settings_saved.includes(name);
+  if (!own || value == null || (Array.isArray(value) && !value.length)) return null;
+  return value === "" && !EMPTY_IS_VALUE[name] ? null : value;
+}
+
+// A value of ownSetting() as its field has it.
+function fieldText(name, value) {
+  if (value === null) return "";
+  if (value === "" && EMPTY_IS_VALUE[name]) return EMPTY_IS_VALUE[name];
+  return name === "project_roots" ? value.join("\n") : String(value);
+}
+
+function fillField(name, value) {
+  // The model must be in the list before it can be chosen; the agent is filled before it.
+  if (name === "model" || name === "draft_model") fillSettingsModels();
+  $("#settings-form")[name].value = fieldText(name, value);
+}
+
+// What an empty field stands for, in the field itself. nameDefaults() does it for model
+// and effort, whose default is that of Claude Code.
+function nameSettingDefaults() {
+  const form = $("#settings-form");
+  for (const [name, value] of Object.entries(state.setting_defaults || {})) {
+    const field = form[name];
+    if (!field || ["keep", "model", "effort", "prompt_template", "tailscale_login"].includes(name)) continue;
+    if (field.options) {
+      const option = [...field.options].find((o) => o.value === String(value));
+      nameDefault(field, option ? option.textContent : value);
+    } else {
+      field.placeholder = `Default (${Array.isArray(value) ? value.join(", ") : value})`;
+    }
+  }
+}
 
 // The slider goes to 8; the field beside it takes more.
 function slideParallel(value) {
@@ -16,42 +61,53 @@ function slideParallel(value) {
 }
 
 function fillSettings() {
-  const form = $("#settings-form");
   const s = state.settings;
-  for (const field of [form.model, form.draft_model]) forgetModels(field);
-  fillSettingsModels(s);
-  for (const name of [...TEXT_SETTINGS, ...NUMBER_SETTINGS]) form[name].value = s[name];
-  for (const name of SWITCH_SETTINGS) form[name].checked = s[name];
-  form.project_roots.value = s.project_roots.join("\n");
-  slideParallel(s.parallel);
+  filledOwn = {};
+  for (const name of [...TEXT_SETTINGS, ...NUMBER_SETTINGS, ...SWITCH_SETTINGS, "project_roots"]) filledOwn[name] = ownSetting(name);
+  for (const name of ["model", "draft_model"]) forgetModels($("#settings-form")[name]);
+  for (const [name, value] of Object.entries(filledOwn)) fillField(name, value);
+  nameSettingDefaults();
   $("#settings-error").hidden = true;
   filledWith = s;
 }
 
-// The lists of models; `s` are the settings that are saved. The prompts are always
+// The lists of models, for the agent that is chosen in the form. The prompts are always
 // written by Claude.
-function fillSettingsModels(s) {
+function fillSettingsModels() {
   const form = $("#settings-form");
-  fillModels(form.model, form.default_agent.value, s.model);
-  fillModels(form.draft_model, "claude", s.draft_model);
+  fillModels(form.model, settingsAfterSave().default_agent, fieldText("model", filledOwn.model));
+  fillModels(form.draft_model, "claude", fieldText("draft_model", filledOwn.draft_model),
+    [EMPTY_IS_VALUE.draft_model, "Claude Code's default"]);
 }
 
-// The settings as they are in the form.
+// The settings as they are in the form; null is an empty field: the default.
 function settingsInForm() {
   const form = $("#settings-form");
   const values = {};
-  for (const name of TEXT_SETTINGS) values[name] = form[name].value.replace(/\r\n/g, "\n");
+  for (const name of TEXT_SETTINGS) {
+    const value = form[name].value.replace(/\r\n/g, "\n");
+    values[name] = name === "prompt_template" ? value : value === "" ? null : value === EMPTY_IS_VALUE[name] ? "" : value;
+  }
   for (const name of NUMBER_SETTINGS) values[name] = form[name].value === "" ? null : Number(form[name].value);
-  for (const name of SWITCH_SETTINGS) values[name] = form[name].checked;
-  values.project_roots = form.project_roots.value.split("\n").map((s) => s.trim()).filter(Boolean);
+  for (const name of SWITCH_SETTINGS) values[name] = form[name].value === "" ? null : form[name].value === "true";
+  const roots = form.project_roots.value.split("\n").map((s) => s.trim()).filter(Boolean);
+  values.project_roots = roots.length ? roots : null;
   return values;
+}
+
+// The same with the defaults in place of the empty fields. "Keep for me" stays null:
+// its default is automatic.
+function settingsAfterSave() {
+  const defaults = state.setting_defaults || state.settings;
+  const values = settingsInForm();
+  return Object.fromEntries(Object.entries(values).map(([name, value]) => [name, value ?? defaults[name] ?? null]));
 }
 
 // What was changed here and is not saved.
 function settingsChanges() {
   if (!filledWith) return {};
   const values = settingsInForm();
-  return Object.fromEntries(Object.entries(values).filter(([name, value]) => JSON.stringify(value) !== JSON.stringify(filledWith[name])));
+  return Object.fromEntries(Object.entries(values).filter(([name, value]) => !same(value, filledOwn[name])));
 }
 
 const settingsDirty = () => Object.keys(settingsChanges()).length > 0;
@@ -62,12 +118,7 @@ function renderSettings() {
   if (filledWith !== state.settings) {
     const mine = settingsChanges();
     fillSettings();
-    const form = $("#settings-form");
-    for (const [name, value] of Object.entries(mine)) {
-      if (SWITCH_SETTINGS.includes(name)) form[name].checked = value;
-      else form[name].value = name === "project_roots" ? value.join("\n") : value ?? "";
-    }
-    if ("parallel" in mine) slideParallel(mine.parallel);
+    for (const [name, value] of Object.entries(mine)) fillField(name, value);
   }
   const p = state.presence;
   $("#presence-info").textContent = !p ? "" : p.detector
@@ -79,9 +130,11 @@ function renderSettings() {
 function showSettingsChanges() {
   const count = Object.keys(settingsChanges()).length;
   const form = $("#settings-form");
-  fillSettingsModels(filledWith);
-  nameDefaults(form, {}, state.claude[""], agentNow(form.default_agent.value));
-  nameDefault(form.draft_model, state.claude[""].model);
+  const after = settingsAfterSave();
+  slideParallel(after.parallel);
+  fillSettingsModels();
+  nameSettingDefaults();
+  nameDefaults(form, {}, state.claude[""], agentNow(after.default_agent));
   $("#save-bar").hidden = !count;
   $("#save-what").textContent = `${plural(count, "setting")} changed`;
   $("#settings-limit-warning").hidden = form.keep.value === "" || !littleRoom(form.keep.value);
@@ -105,7 +158,7 @@ function weekInWords(s) {
 // What the settings mean now, in words. With changes in the form: what they would
 // mean after Save.
 function inEffectHtml(dirty) {
-  const s = { ...state.settings, ...settingsInForm() };
+  const s = { ...state.settings, ...settingsAfterSave() };
   const rows = [];
   const stop = Math.max(0, s.window_limit - s.window_margin);
   rows.push(["5 hours", s.window_limit >= 100 ? "The tasks may use a window to its end: there is no ceiling."
@@ -115,7 +168,7 @@ function inEffectHtml(dirty) {
     : `Up to ${s.parallel} tasks run at once. Run now on a task can add up to 2.`]);
   // Model and effort from here, else from Claude Code's own settings.
   const start = defaultsOf(s, state.claude[""], s.default_agent === "either" ? "claude" : s.default_agent);
-  rows.push(["A new task", `${s.default_agent === "claude" ? "Claude" : AGENT_NAMES[s.default_agent]}${start.model ? ` with ${start.model}` : ""}${start.effort ? `, ${start.effort} effort` : ""}: at most ${plural(s.max_windows || 0, "window")} and ${pct1(s.budget)} of a week.`]);
+  rows.push(["A new task", `${s.default_agent === "claude" ? "Claude" : AGENT_NAMES[s.default_agent]}${start.model ? ` with ${start.model}` : ""}${start.effort ? `, ${start.effort} effort` : ""}: at most ${plural(s.max_windows || 0, "window")} and ${pct1(s.budget)} of a week. ${s.decision_mode === "ask" ? "At an important decision it stops and asks you" : "It decides everything itself"}.`]);
   rows.push(["When you are away", !s.away_enabled ? "Nothing starts by itself; only Run now does."
     : `The queue starts after ${plural(s.away_minutes || 0, "minute")} of screensaver. When you come back, ${s.on_return === "stop" ? "the task stops and goes on next time" : "the task that runs is finished"}.`]);
   rows.push(["Codex", `${pct1(s.codex_reserve)} of its week is kept for you.`]);
@@ -150,7 +203,8 @@ async function saveSettings() {
   if (!form.reportValidity()) return; // it goes to the field and says why
   const changes = settingsChanges();
   if (!Object.keys(changes).length) return;
-  const hint = runNowHint(changes);
+  const after = settingsAfterSave();
+  const hint = runNowHint(Object.fromEntries(Object.keys(changes).map((name) => [name, after[name]])));
   try {
     await api("PUT", "/api/settings", changes);
     filledWith = null; // the form takes what is saved, also when the service tidied it
@@ -172,7 +226,6 @@ function setupSettings() {
   const form = $("#settings-form");
   form.addEventListener("input", (e) => {
     if (e.target.id === "parallel-range") form.parallel.value = e.target.value;
-    if (["parallel", "parallel-range"].includes(e.target.id)) slideParallel(e.target.value);
     showSettingsChanges();
   });
   form.addEventListener("change", showSettingsChanges);

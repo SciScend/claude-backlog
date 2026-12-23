@@ -7,8 +7,9 @@ description: Put a task into the claude-backlog queue so a coding agent (Claude 
 
 # Add a task to the backlog
 
-The task will run later with nobody at the keyboard: no questions can be
-asked and no one will approve anything. The prompt you write is all the
+The task will run later with nobody at the keyboard: no one will approve
+anything, and unless the user wants to be asked, the task decides everything
+itself. The prompt you write is all the
 next agent session will know, so it must stand on its own.
 
 ## Steps
@@ -52,9 +53,11 @@ next agent session will know, so it must stand on its own.
      for a test that fails before the change when that fits);
    - **Milestones**: for a long task, steps in order that can each be
      checked on their own;
-   - **When unsure**: which choices the agent may make alone, which the user
-     wants to make (they end up in the summary instead of being guessed),
-     and what to do if something blocks the task.
+   - **When unsure**: which choices the agent may make alone, how to choose
+     where there is more than one good way, and what to do if something blocks
+     the task. Name choices the user wants to make only for a task that may
+     stop and ask (`--decisions ask`, step 8); any other task makes those too
+     and reports them.
 
    Use only paths and commands you have seen. Do not add rules about
    working unattended, STATE.md, SUMMARY.md, git branches, commits or not
@@ -67,7 +70,10 @@ next agent session will know, so it must stand on its own.
    that differs from the defaults. Say which agent will do it: the default
    (the board's setting) unless the user named one; `codex` for Codex,
    `claude` for Claude Code, or `either` when the user does not mind which,
-   so the queue can use whichever has usage left. If step 3 found a task to start after,
+   so the queue can use whichever has usage left. Say who decides: normally the
+   board's setting (the task decides itself, unless the user changed that).
+   Suggest "Stop and ask me" when an important choice is the user's to make and
+   cannot be settled in this conversation. If step 3 found a task to start after,
    name it and say which files the two share. If step 3 found uncommitted
    changes, say so: list the files (the first 20 and how many more), say that they are
    not part of the task's starting point, and offer to commit them first,
@@ -97,6 +103,9 @@ next agent session will know, so it must stand on its own.
 
    Add `--hold` if the user wants it on hold rather than in the queue, and
    `--agent claude|codex|either` if the user chose an agent.
+   `--decisions ask` lets the task stop at an important decision and wait on
+   the board for the user's answer; `--decisions auto` makes it decide
+   everything itself. Leave it out when the user did not choose.
    Leave the weekly budget at the board's setting unless the user asks for a
    number: `--budget PCT` is how much of the week the task may use (over
    all its attempts), and `--no-use-leftover` keeps it from going past that

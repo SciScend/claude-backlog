@@ -1,5 +1,5 @@
 // The panel of a task at the right: its head, the banner, the actions and the tabs
-// Overview, Decisions, Prompt, Settings and Changes. The tab Usage is in task-usage.js, the
+// Overview, Choices, Prompt, Settings and Changes. The tab Usage is in task-usage.js, the
 // tab Log in log.js (design section 3, "The task's panel").
 "use strict";
 
@@ -125,10 +125,12 @@ function renderPanel() {
 }
 
 function renderTabs() {
-  const found = detail && detail.decisions;
+  const found = detail && (detail.decisions || answeredBy(detail.task).length);
   if (openTab === "decisions" && detail && !found) openTab = "overview";
   $('#panel-tabs [data-tab="decisions"]').hidden = !found;
-  $("#decisions-count").textContent = (found && openDecisions(detail).length) || "";
+  const old = Boolean(detail && detail.decisions && detail.decisions.questions.length);
+  $("#decisions-name").textContent = old ? "Decisions" : "Choices";
+  $("#decisions-count").textContent = (old && openDecisions(detail).length) || "";
   for (const b of $$("#panel-tabs button")) {
     const active = b.dataset.tab === openTab;
     // On a very narrow screen the tabs scroll.
@@ -196,6 +198,7 @@ function factsLineHtml(task) {
 function bannerHtml({ task, decisions }) {
   const box = (tone, name, text, ...buttons) => `<div class="banner tone-${tone}">${icon(name)}<p>${text}</p><div class="actions">${buttons.join("")}</div></div>`;
   const button = (name, label, main) => `<button type="button" class="btn small${main ? " primary" : ""}" data-key="banner-${name}" data-action="${name}">${label}</button>`;
+  if (task.needs === "question" && askedNow(task).length) return box("amber", "question", `The task stopped to ask you: ${plural(task.blocking, "question")}.`, button("answer", "Answer", true));
   if (task.needs === "question") return box("amber", "question", `${plural(task.blocking, "question")} to answer before the task can run.`, button("answer", "Answer", true));
   if (task.needs === "draft") return box("rose", "alert", `Claude could not write the prompt: ${esc(task.draft_error)}`, button("redraft", "Retry the draft", true), button("write", "Write it myself"));
   if (task.needs === "failed" || task.needs === "windows") {
@@ -289,7 +292,7 @@ async function doAction(id, name) {
   if (name === "open") return openTask(id);
   if (name === "answer") {
     await openTask(id, "overview");
-    const field = $("#panel .question-blocking input") || $("#panel [data-q]");
+    const field = $("#panel .ask-answer") || $("#panel .question-blocking input") || $("#panel [data-q]");
     if (field) field.focus();
     return null;
   }
@@ -391,7 +394,7 @@ function overviewHtml(detail) {
   const steps = ["steps", stepsHtml(detail)];
   return [
     ["now", nowHtml(detail)],
-    ["questions", task.questions && task.questions.length && !running ? questionsHtml(task) : ""],
+    ["questions", running ? "" : questionsHtml(task)],
     ["overlaps", overlapsHtml(task)],
     ["description", task.description && (task.status === "drafting" || task.draft_error) ? `<h3>Your description</h3><pre class="text">${esc(task.description)}</pre>` : ""],
     ...(running ? [steps] : []),
@@ -468,6 +471,7 @@ function factsHtml(detail) {
   const rows = [["Project folder", `<span class="mono">${esc(task.project_dir)}</span>`], ["Priority", PRIORITY_NAMES[task.priority]]];
   if (task.after_title) rows.push(["Starts after", esc(numbered(task.after_task, task.after_title))]);
   rows.push(["Agent", `${esc(AGENT_NAMES[agentOf(task)])}${agentOf(task) === "either" && task.current_agent ? `, now ${AGENT_NAMES[task.current_agent]}` : ""}`]);
+  rows.push(["Decisions", DECISION_NAMES[task.decision_mode || state.settings.decision_mode]]);
   if (task.worktree) rows.push(["Worktree", `<span class="mono">${esc(task.worktree)}</span>`]);
   rows.push(["Files of the task", `<span class="mono">${esc(detail.task_dir)}</span>`], ["Added", esc(when(task.created_at))]);
   if (task.finished_at) rows.push([task.status === "attention" ? "Stopped" : "Finished", esc(when(task.finished_at))]);
@@ -579,16 +583,42 @@ function overlapsHtml(task) {
     ${task.attempts ? "" : '<p class="hint">Start after it: this task waits for that one and starts from its branch, so merging this one brings in both. Leave it as it is if the tasks change different parts of these files.</p>'}`;
 }
 
-// --- Claude's questions, here and in the Inbox -----------------------------------------------------------
+// --- questions, here and in the Inbox -----------------------------------------------------------
 
-// Each with what the prompt assumes and an answer field.
+// The questions with which the task stopped: the answers to choose from, and a field for
+// another one. A choice goes into the field, so there is one place with the answer.
+function askedHtml(task, asked) {
+  return `<div class="questions" data-questions="${esc(task.id)}"><h3>The task asks you</h3>
+    <p class="hint">It did what does not depend on the answers. Once every question is answered, it goes back to the queue and goes on from there.</p>
+    ${asked.map(([q, i]) => `<div class="question asked"><span>${esc(q.question)}</span>
+      <div class="ask-answers" role="group" aria-label="${esc(q.question)}">${q.answers.map((a, n) => `<button type="button" class="ask-answer" data-choose="${i}" data-answer="${esc(a)}" data-key="choose-${i}-${n}" aria-pressed="${a === q.answer}"><span>${esc(a)}</span>${n + 1 === q.recommended ? '<span class="tag tone-sage">recommended</span>' : ""}</button>`).join("")}</div>
+      <small class="hint">Why it recommends that: ${esc(q.why)}</small>
+      <label>Your answer <input data-q="${i}" data-key="q-${i}" value="${esc(q.answer || "")}" placeholder="Choose one above, or write your own" autocomplete="off"></label></div>`).join("")}
+    <div class="actions start"><button type="button" class="btn primary" data-key="answers-save" data-answers="save">Send ${asked.length > 1 ? "answers" : "answer"}</button></div>
+  </div>`;
+}
+
+// Marks the answer that is in the field.
+function markChosen(root) {
+  for (const b of $$("[data-choose]", root)) {
+    const field = $(`[data-q="${b.dataset.choose}"]`, root);
+    b.setAttribute("aria-pressed", Boolean(field) && field.value.trim() === b.dataset.answer);
+  }
+}
+
+// The questions that can be answered now. Those of the draft: each with what the prompt
+// assumes and an answer field.
 function questionsHtml(task) {
+  const asked = askedNow(task);
+  if (asked.length) return ["hold", "archived"].includes(task.status) ? askedHtml(task, asked) : "";
+  const drafted = (task.questions || []).map((q, i) => [q, i]).filter(([q]) => !q.asked);
+  if (!drafted.length) return "";
   const held = task.status === "hold" && task.blocking;
   return `<div class="questions" data-questions="${esc(task.id)}"><h3>Claude's questions</h3>
     <p class="hint">${held
     ? "The task waits on hold until the questions marked as blocking are answered."
     : "The prompt already assumes an answer. Answer the ones you care about; the answers are added to the prompt."}</p>
-    ${task.questions.map((q, i) => `<label class="question${q.blocking ? " question-blocking" : ""}">
+    ${drafted.map(([q, i]) => `<label class="question${q.blocking ? " question-blocking" : ""}">
       <span>${esc(q.question)}${q.blocking ? ' <span class="tag tone-amber">blocking</span>' : ""}</span>
       ${q.assumption ? `<small class="hint">Assumed: ${esc(q.assumption)}</small>` : ""}
       <input data-q="${i}" data-key="q-${i}" value="${esc(q.answer || "")}" placeholder="Your answer${q.blocking ? "" : " (optional)"}" autocomplete="off"></label>`).join("")}
@@ -604,6 +634,7 @@ function keepAnswers(root, typed) {
     const el = $(`[data-q="${q}"]`, root);
     if (el) el.value = value;
   }
+  markChosen(root);
 }
 
 async function saveAnswers(task, root, queue) {
@@ -613,13 +644,19 @@ async function saveAnswers(task, root, queue) {
     if (value !== (task.questions[Number(el.dataset.q)].answer || "")) answers[el.dataset.q] = value;
   }
   const some = Object.keys(answers).length;
+  const asked = askedNow(task).length;
+  let now = null;
   try {
     if (some) {
-      await api("POST", taskPath(task.id, "/answers"), { answers });
+      now = (await api("POST", taskPath(task.id, "/answers"), { answers })).task;
       for (const el of $$("[data-q]", root)) el.defaultValue = el.value; // it is saved now
+      // The questions go from above what is in sight.
+      if (now.status !== task.status) root.closest("#panel-body, #inbox-detail").scrollTop = 0;
     }
     if (queue) await taskAction(task.id, { action: "queue" });
-    toast(queue ? "Saved and added to the queue." : some ? "The answers are in the prompt." : "Nothing changed.");
+    if (asked && some) toast(now.status !== "queued" ? "Saved. The task goes on when every question is answered."
+      : `The task is back in the queue, at the top of its priority.${state.runner.state === "idle" ? " Press Run now to start it." : ""}`);
+    else toast(queue ? "Saved and added to the queue." : some ? "The answers are in the prompt." : "Nothing changed.");
   } catch (err) {
     toast(err.message, { error: true });
   }
@@ -628,31 +665,43 @@ async function saveAnswers(task, root, queue) {
 
 // A click in the questions; true when it was one of their buttons.
 function questionsClick(e, task) {
+  const choice = e.target.closest("[data-choose]");
+  if (choice) {
+    const root = choice.closest(".questions");
+    const field = $(`[data-q="${choice.dataset.choose}"]`, root);
+    field.value = field.value.trim() === choice.dataset.answer ? "" : choice.dataset.answer;
+    markChosen(root);
+    return true;
+  }
   const button = e.target.closest("[data-answers]");
   if (!button) return false;
   saveAnswers(task, button.closest(".questions"), button.dataset.answers === "queue");
   return true;
 }
 
-// --- Decisions, here and in the Inbox -------------------------------------------------------------------------
+// --- Choices; in an older report Decisions, here and in the Inbox -------------------------------------------------------------------------
+
+// What I answered when the task stopped to ask.
+const answeredBy = (task) => (task.questions || []).filter((q) => q.asked && q.answer);
 
 const openDecisions = ({ decisions }) => decisions.questions.filter((q) => !q.settled);
 
 // The html of the questions and choices comes from the service, which renders
 // the summary without raw HTML.
 function decisionsParts(detail) {
-  if (!detail.decisions) return [];
-  const { lead, questions, choices } = detail.decisions;
+  const { lead, questions, choices } = detail.decisions || { lead: "", questions: [], choices: "" };
   const item = (q) => `<li class="decision${q.settled ? " settled" : ""}">
     ${q.number ? `<span class="decision-number">${esc(q.number)}.</span>` : ""}
     <div class="summary" id="decision-${esc(q.key)}">${q.html}</div>
     <button type="button" class="btn small" data-settle="${esc(q.key)}" data-settled="${!q.settled}" data-key="${esc(q.key)}" aria-describedby="decision-${esc(q.key)}">${q.settled ? "Open again" : "Mark as settled"}</button></li>`;
   const list = (title, items) => (items.length ? `<h3>${title}</h3><ul class="decisions">${items.map(item).join("")}</ul>` : "");
-  const open = openDecisions(detail);
+  const open = questions.filter((q) => !q.settled);
+  const answered = answeredBy(detail.task);
   return [
     ["lead", lead ? `<div class="summary">${lead}</div>` : ""],
-    ["open", open.length ? list("Decisions for you", open) : '<p class="hint">Nothing waits for you here.</p>'],
+    ["open", open.length ? list("Decisions for you", open) : questions.length ? '<p class="hint">Nothing waits for you here.</p>' : ""],
     ["settled", list("Settled", questions.filter((q) => q.settled))],
+    ["answers", answered.length ? `<h3>Your answers</h3><dl class="answers">${answered.map((q) => `<dt>${esc(q.question)}</dt><dd>${esc(q.answer)}</dd>`).join("")}</dl>` : ""],
     ["choices", choices ? `<h3>Choices the task made</h3><div class="summary">${choices}</div>` : ""],
   ];
 }
@@ -711,6 +760,8 @@ function promptFieldsHtml(t) {
     <label class="grow">Prompt <textarea name="prompt" rows="18" ${off}>${esc(prompt)}</textarea></label>`;
 }
 
+const DECISION_HINT = "Decide itself: the task makes every choice alone and reports it. Stop and ask me: at an important decision it waits on hold for your answer, then goes on.";
+
 function settingsFieldsHtml(t) {
   const locked = t.status === "running";
   const off = locked ? "disabled" : "";
@@ -732,8 +783,10 @@ function settingsFieldsHtml(t) {
     </div>
     <div class="fields even">
       <label>Priority <select name="priority" ${off}>${opt("1", "High", t.priority)}${opt("2", "Normal", t.priority)}${opt("3", "Low", t.priority)}</select></label>
+      <label class="two">Decisions <select name="decision_mode" ${off}>${opt("", `Default (${DECISION_NAMES[s.decision_mode]})`, t.decision_mode)}${Object.entries(DECISION_NAMES).map(([v, l]) => opt(v, l, t.decision_mode)).join("")}</select></label>
       <label>Continue the previous session <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is what Settings say" ${off}>${opt("", `Default (${s.resume_session ? "yes" : "no"})`, t.resume_session)}${opt("1", "Yes", t.resume_session)}${opt("0", "No", t.resume_session)}</select></label>
-    </div></fieldset>
+    </div>
+    <p class="hint">${DECISION_HINT}</p></fieldset>
     <fieldset class="edit-group" id="edit-limits"><legend>Limits</legend>
     <div class="fields">
       <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any" value="${esc(t.budget ?? "")}" placeholder="Default (${esc(pct1(s.budget))})"></label>
@@ -1037,6 +1090,7 @@ function setupPanelClicks() {
       renderFoot();
     });
   }
+  panel.addEventListener("input", (e) => { if (e.target.matches("[data-q]")) markChosen(panel); });
   panel.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && e.target.matches("[data-q]")) {
       e.preventDefault();

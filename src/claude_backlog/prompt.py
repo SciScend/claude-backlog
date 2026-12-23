@@ -6,13 +6,56 @@ import re
 
 __all__ = ["build_prompt", "decisions_count"]
 
-INTRO = """\
+HEAD = """\
 This is an unattended run. Nobody will answer questions or approve anything.
 
-- Do not ask questions and do not wait for input. When something is unclear,
-  make a reasonable decision yourself (following the task's "When unsure"
-  section, if it has one) and write it down in {task_dir}/STATE.md with the
-  reason.
+"""
+
+# How the task decides (design section 6, "Deciding or asking"): by itself ...
+DECIDE_RULES = """\
+- Do not ask questions and do not wait for input. Make every decision
+  yourself: take the best option, go on, and write it down in
+  {task_dir}/STATE.md with the reason. Follow the task's "When unsure"
+  section, if it has one, but where it leaves a choice to the user, choose
+  what you would recommend. When a decision could delete data or cannot be
+  undone, take the safe way.
+"""
+
+HEAD_ASK = """\
+This is an unattended run. Nobody will approve anything, and the user
+answers questions only in the way described here.
+
+"""
+
+# ... or it stops with its questions in a file (asking.py).
+ASK_RULES = """\
+- Make the small decisions yourself, following the task's "When unsure"
+  section, if it has one, and write them down in {task_dir}/STATE.md with
+  the reason. Stop and ask only for an important decision: one that cannot
+  be undone, one with more than one reasonable option and visibly different
+  results, or one that "When unsure" explicitly leaves to the user.
+- To ask, first finish all the work that does not depend on the answer and
+  bring STATE.md up to date. Then write all your questions at once to
+  {task_dir}/QUESTIONS.json, do not write SUMMARY.md, and end your turn:
+
+  [{{"question": "Keep the old export format?",
+    "answers": ["Keep both formats", "Only the new one"],
+    "recommended": 1,
+    "why": "Two scripts in tools/ still read the old one."}}]
+
+  Use exactly these fields, in valid JSON: 2 to 4 short, different answers,
+  the number of the one you recommend, counted from 1, and why. Each
+  question must be clear without anything else, because it is all the user
+  sees. Questions are for decisions, not for permissions: the rules below
+  hold whatever the answer is.
+- The user's answers come in {task_dir}/ANSWERS.md, and then this session or
+  a new one goes on. Read that file, if it exists, at the start and whenever
+  you are told to continue. An answer is newer than the task's text and
+  counts more; do not ask the same again. If you have asked something and
+  its answer is not there, write QUESTIONS.json again and end your turn.
+"""
+
+INTRO = """\
 - Read {task_dir}/STATE.md first if it exists. It records what earlier
   sessions did. Trust it and continue from where it says.
 - The work may take several sessions: your context is compacted when it
@@ -63,6 +106,13 @@ MERGE_RULE = """\
   and it is the task itself.
 """
 
+# Added for a task that decides itself now and has asked before.
+ANSWERS_RULE = """\
+- The user has answered questions of this task: read
+  {task_dir}/ANSWERS.md. An answer is newer than the task's text and counts
+  more.
+"""
+
 PLAIN_RULES = """\
 - Only change files inside {project_dir} and {task_dir}. Do not touch
   anything else.
@@ -96,18 +146,20 @@ OUTRO = """\
 - Before you finish, check every completion criterion of the task (its
   "Done when" section, if it has one) and run the checks one last time.
 - When the task is done, write {task_dir}/SUMMARY.md: what was done, the
-  checks you ran and their results, problems left open, and at the end two
-  sections with exactly these headings; the board shows them apart:
+  checks you ran and their results, and problems left open. Do not write a
+  section "Decisions for me". Only if something is left that the user alone
+  can do (a password, a login, a service that is down), begin with a short
+  section with exactly this heading:
 
-  ## Decisions for me
-  Only questions that need the user's answer or action, or "None". One list
-  item each, clear without the rest of the report: the question, what
-  happens if nobody answers, and your recommendation. What the user must
-  know to avoid harm, such as a risk of losing data, belongs here, first.
+  ## Only you can do
+  One list item each: what to do, and what of the task waits for it.
+
+  End with a section with exactly this heading; the board shows it apart:
 
   ## Choices made
-  What you decided yourself and the user may want to know, as a list.
-  Always write this heading, with "None" if there is nothing.
+  What you decided yourself and the user may want to know, as a list, each
+  with its reason; first where you took the safe way. Always write this
+  heading, with "None" if there is nothing.
 
   In the same command, tick the finished steps in
   STATE.md; keep the list. Write SUMMARY.md only when the task is really
@@ -118,10 +170,11 @@ The task:
 """
 
 
-def build_prompt(task: dict, task_dir, after_title=None) -> str:
+def build_prompt(task: dict, task_dir, after_title=None, mode="auto") -> str:
     """The full prompt for one attempt: preamble plus the task's own prompt.
 
-    ``after_title`` is the title of the task whose branch this one started from.
+    ``after_title`` is the title of the task whose branch this one started from,
+    ``mode`` who decides: "auto", the task itself, or "ask".
     """
     values = {
         "task_dir": str(task_dir),
@@ -140,7 +193,13 @@ def build_prompt(task: dict, task_dir, after_title=None) -> str:
             rules += AFTER_RULE
         if task.get("merge_ref"):
             rules += MERGE_RULE
-    return (INTRO + rules + OUTRO).format(**values) + task["prompt"].strip() + "\n"
+    if mode == "ask":
+        start = HEAD_ASK + ASK_RULES
+    else:
+        start = HEAD + DECIDE_RULES
+        if any(q.get("asked") and q.get("answer") for q in task.get("questions") or ()):
+            start += ANSWERS_RULE
+    return (start + INTRO + rules + OUTRO).format(**values) + task["prompt"].strip() + "\n"
 
 
 _LIST_ITEM = re.compile(r"^([-*+]|\d+[.)])\s+\S")

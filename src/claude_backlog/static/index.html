@@ -148,10 +148,10 @@
         <fieldset class="card-box">
           <legend>All tasks together</legend>
           <div class="fields">
-            <label>5 hours, never above, % <input name="window_limit" type="number" min="1" max="100" step="any" required></label>
+            <label>5 hours, never above, % <input name="window_limit" type="number" min="1" max="100" step="any"></label>
             <label>Week, keep for me, % <input name="keep" type="number" min="0" max="100" step="any" placeholder="Automatic" aria-describedby="keep-how"></label>
-            <label>5 hours, stop early by, points <input name="window_margin" type="number" min="0" max="50" step="any" required></label>
-            <label>Week, stop early by, points <input name="week_margin" type="number" min="0" max="50" step="any" required></label>
+            <label>5 hours, stop early by, points <input name="window_margin" type="number" min="0" max="50" step="any"></label>
+            <label>Week, stop early by, points <input name="week_margin" type="number" min="0" max="50" step="any"></label>
           </div>
           <p class="keep-how"><span id="keep-how"></span> <button type="button" class="link" id="settings-keep-auto" hidden>Back to automatic</button></p>
           <p class="limit-warning" id="settings-limit-warning" role="status" hidden>Tasks get almost no room until the weekly reset.</p>
@@ -164,8 +164,8 @@
         <fieldset class="card-box">
           <legend>Each task</legend>
           <div class="fields">
-            <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any" required></label>
-            <label>Max 5-hour windows <input name="max_windows" type="number" min="1" required></label>
+            <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any"></label>
+            <label>Max 5-hour windows <input name="max_windows" type="number" min="1"></label>
           </div>
           <p class="hint">Safety nets against a task that goes round in circles, for tasks
             without a value of their own. At its weekly budget a task waits for the next week; with
@@ -176,12 +176,16 @@
           <legend>Running the queue</legend>
           <label for="parallel">Parallel tasks</label>
           <div class="slider"><input id="parallel-range" type="range" min="1" max="8" step="1" aria-label="Parallel tasks" tabindex="-1">
-            <input id="parallel" name="parallel" type="number" min="1" required></div>
+            <input id="parallel" name="parallel" type="number" min="1"></div>
           <p class="hint">Parallel tasks share the same 5-hour window and weekly pool; they do
             not get more usage, but a long task no longer holds up the others. The queue does not run
             two tasks of one repository together when they may change the same files. Run now on a task
             starts it at once, up to 2 above this number.</p>
-          <label class="inline"><input name="resume_session" type="checkbox"> Continue the previous session</label>
+          <div class="fields">
+            <label>Continue the previous session
+              <select name="resume_session"><option value="">Default</option><option value="true">On</option>
+                <option value="false">Off</option></select></label>
+          </div>
           <p class="hint">An attempt of a task that did not finish (a limit, its windows or
             budget used up, paused or stopped) continues the Claude session the previous attempt
             left, so the agents it started can be continued too. A task's "Start fresh" starts
@@ -190,11 +194,13 @@
         </fieldset>
         <fieldset class="card-box">
           <legend>When I am away</legend>
-          <label class="inline"><input name="away_enabled" type="checkbox"> Start the queue when I am away</label>
           <div class="fields">
-            <label>Away means the screensaver has been on for, minutes <input name="away_minutes" type="number" min="1" required></label>
+            <label>Start the queue when I am away
+              <select name="away_enabled"><option value="">Default</option><option value="true">On</option>
+                <option value="false">Off</option></select></label>
+            <label>Away means the screensaver has been on for, minutes <input name="away_minutes" type="number" min="1"></label>
             <label>When I come back to a run that started by itself
-              <select name="on_return"><option value="stop">Stop it now</option>
+              <select name="on_return"><option value="">Default</option><option value="stop">Stop it now</option>
                 <option value="finish">Let the task finish</option></select></label>
           </div>
           <p class="hint" id="presence-info"></p>
@@ -203,7 +209,7 @@
           <legend>New tasks</legend>
           <div class="fields">
             <label>Agent
-              <select name="default_agent" title="The agent of a task that does not name one">
+              <select name="default_agent" title="The agent of a task that does not name one"><option value="">Default</option>
                 <option value="claude">Claude</option><option value="codex">Codex</option>
                 <option value="either">Either</option></select></label>
             <label>Model <select name="model"></select></label>
@@ -211,15 +217,21 @@
               <select name="effort"><option value="">Default</option><option>low</option>
                 <option>medium</option><option>high</option><option>xhigh</option>
                 <option>max</option></select></label>
+            <label>Decisions
+              <select name="decision_mode"><option value="">Default</option>
+                <option value="auto">Decide itself</option>
+                <option value="ask">Stop and ask me</option></select></label>
           </div>
           <p class="hint">For tasks that do not say it themselves. "Default" is what Claude
             Code's own settings say. A task for "Either" moves to the
             other agent when its agent's week is used up.</p>
+          <p class="hint">Decide itself: the task makes every choice alone and reports it. Stop and
+            ask me: at an important decision it waits on hold for your answer, then goes on.</p>
         </fieldset>
         <fieldset class="card-box">
           <legend>Codex</legend>
           <div class="fields">
-            <label>Week, keep for me, % <input name="codex_reserve" type="number" min="0" max="100" step="1" required></label>
+            <label>Week, keep for me, % <input name="codex_reserve" type="number" min="0" max="100" step="1"></label>
           </div>
           <p class="hint">Codex (OpenAI's Codex CLI) has a weekly pool of its own, read with
             cclimits; this is your share of it, which shrinks as its week goes by and as you use it. A task's budget counts in the pool of the agent that
@@ -231,7 +243,7 @@
             <label>Model for writing prompts
               <select name="draft_model"></select></label>
             <label>Effort for writing prompts
-              <select name="draft_effort"><option value="">Claude Code's default</option>
+              <select name="draft_effort"><option value="">Default</option><option value="claude-code">Claude Code's default</option>
                 <option>low</option><option>medium</option><option>high</option>
                 <option>xhigh</option><option>max</option></select></label>
           </div>
@@ -273,7 +285,7 @@
   <div class="panel-banner" id="panel-banner" hidden></div>
   <nav class="panel-tabs" id="panel-tabs" role="tablist" aria-label="Parts of the task">
     <button type="button" role="tab" data-tab="overview">Overview</button>
-    <button type="button" role="tab" data-tab="decisions" hidden>Decisions <span class="n" id="decisions-count"></span></button>
+    <button type="button" role="tab" data-tab="decisions" hidden><span id="decisions-name">Choices</span> <span class="n" id="decisions-count"></span></button>
     <button type="button" role="tab" data-tab="edit">Prompt</button>
     <button type="button" role="tab" data-tab="settings">Settings</button>
     <button type="button" role="tab" data-tab="log">Log</button>
@@ -365,7 +377,13 @@
             <option>max</option></select></label>
         <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any"
           placeholder="Default" title="How much of the week the task may spend, over all its attempts"></label>
+        <label class="two">Decisions
+          <select name="decision_mode"><option value="">Default</option>
+            <option value="auto">Decide itself</option>
+            <option value="ask">Stop and ask me</option></select></label>
       </div>
+      <p class="hint">Decide itself: the task makes every choice alone and reports it. Stop and
+        ask me: at an important decision it waits on hold for your answer, then goes on.</p>
       <label class="inline"><input name="use_leftover" type="checkbox" checked> Use what I leave unused</label>
       <details>
         <summary>5-hour windows and session</summary>

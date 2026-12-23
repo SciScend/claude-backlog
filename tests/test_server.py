@@ -6,7 +6,7 @@ import time
 import pytest
 from starlette.testclient import TestClient
 
-from claude_backlog import paths, settings, tasks
+from claude_backlog import db, paths, settings, tasks
 from claude_backlog.runner import Runner
 from claude_backlog.server import MAX_CHANGED_FILES, STATIC, Service, create_app
 from claude_backlog.usage import UsageCache
@@ -206,6 +206,52 @@ def test_run_and_stop(client):
 def test_settings(client):
     r = client.put("/api/settings", json={"keep": 65, "away_minutes": 10})
     assert r.json()["settings"]["keep"] == 65.0
+
+
+def test_only_values_of_my_own_are_stored(client, monkeypatch):
+    def state():
+        return client.get("/api/state").json()
+
+    def put(**changes):
+        return client.put("/api/settings", json=changes)
+
+    assert state()["settings_saved"] == []
+    put(budget=15, parallel=2, keep=40)
+    assert state()["settings_saved"] == ["budget", "keep", "keep_since", "parallel"]
+    assert put(budget=None, keep=None).json()["settings"]["budget"] == 25
+    assert state()["settings_saved"] == ["parallel"]
+    # A new version with another default reaches the board.
+    monkeypatch.setitem(settings.DEFAULTS, "budget", 40.0)
+    assert state()["settings"]["budget"] == state()["setting_defaults"]["budget"] == 40
+    # Nothing is changed when one of the values is wrong.
+    assert put(parallel=None, budget=0).status_code == 400
+    assert state()["settings"]["parallel"] == 2
+    assert put(nothing=None).status_code == put(keep_since=None).status_code == 400
+
+
+def test_the_default_template_is_never_stored(client):
+    def put(text):
+        r = client.put("/api/settings", json={"prompt_template": text})
+        return r.json()["settings"]["prompt_template"]
+
+    assert put("My own") == "My own"
+    assert put(settings.PROMPT_TEMPLATE + "\n") == settings.PROMPT_TEMPLATE
+    assert client.get("/api/state").json()["settings_saved"] == []
+    assert put("") == "", "no template"
+
+
+def test_saved_defaults_are_removed_once(tmp_path):
+    old = db.connect(tmp_path / "old.db")
+    old.execute("UPDATE meta SET schema_version = 25")
+    old.executemany("INSERT INTO settings VALUES (?, ?)", [
+        ("budget", "15.0"), ("week_margin", "1.0"), ("resume_session", "true"),
+        ("keep", "null"), ("prompt_template", json.dumps(settings.PROMPT_TEMPLATE.strip())),
+        ("window_budget", "0.0")])
+    old.close()
+    conn = db.connect(tmp_path / "old.db")
+    left = {row["key"] for row in conn.execute("SELECT key FROM settings")}
+    conn.close()
+    assert left == {"budget", "window_budget"}
 
 
 def test_an_open_page_of_before_still_sends_never_above_for_the_week(client):
@@ -1048,6 +1094,15 @@ def test_the_forms_have_one_field_for_a_tasks_length():
     assert script.count("Max 5-hour windows <input") == 1  # the tab Usage
     for text in (page, script):
         assert "max_attempts" not in text and "windows per attempt" not in text
+
+
+def test_the_forms_have_a_field_for_who_decides():
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    panel = (STATIC / "panel.js").read_text(encoding="utf-8")
+    assert page.count('name="decision_mode"') == 2  # New task and Settings
+    assert panel.count('name="decision_mode"') == 1  # the tab Settings of a task
+    for name in ("Decide itself", "Stop and ask me"):
+        assert page.count(f">{name}</option>") == 2
 
 
 def test_a_changed_number_of_windows_reaches_the_running_task(client, repo):

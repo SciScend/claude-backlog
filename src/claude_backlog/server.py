@@ -349,7 +349,7 @@ def _needs(card) -> str | None:
 def _card(conn, task, spent=None) -> dict:
     card = {**task, **NOTHING_SPENT, **((spent or {}).get(task["id"]) or {})}
     card["decisions"] = 0
-    card["decisions_tab"] = False  # whether the number leads to the Decisions tab
+    card["decisions_tab"] = False  # whether the number leads to the tab Decisions
     card["decision"] = None  # the first open question, as plain text
     card["commits"] = 0
     card["has_summary"] = False
@@ -357,9 +357,10 @@ def _card(conn, task, spent=None) -> dict:
         summary = _read(_summary_path(task["id"]))
         if summary is not None:
             card["has_summary"] = True
-            parts = decisions.split(summary)
+            old = decisions.is_old(conn, task["id"])
+            parts = decisions.split(summary, old)
             if parts is None:
-                card["decisions"] = decisions_count(summary)
+                card["decisions"] = decisions_count(summary) if old else 0
             elif parts.questions:
                 settled = decisions.settled(conn, task["id"])
                 left = [q for q in parts.questions if q.key not in settled]
@@ -517,6 +518,8 @@ def _state(svc: Service) -> dict:
         "codex_usage": svc.codex_usage_state(),
         "presence": svc.watcher.status() if svc.watcher else None,
         "settings": conf,
+        "settings_saved": settings.saved(conn),
+        "setting_defaults": settings.DEFAULTS,
         "claude": _claude_defaults(conf, cards),
         "models": svc.models.get(),
         "default_prompt_template": settings.PROMPT_TEMPLATE,
@@ -568,13 +571,19 @@ def _steps(svc: Service, task, last, worked) -> dict:
     return {"steps": found, "steps_note": note, "state_md": text}
 
 
+def _report(conn, task_id) -> decisions.Report | None:
+    """The parts of the task's report, or None when it is not split."""
+    text = _read(_summary_path(task_id))
+    return decisions.split(text, decisions.is_old(conn, task_id)) if text else None
+
+
 def _summary(conn, task_id) -> dict:
-    """The task's report for Overview, and its two sections for the Decisions tab
-    when there is something in them."""
+    """The task's report for Overview, and its sections for the tab Choices when there
+    is something in them."""
     text = _read(_summary_path(task_id))
     if not text:
         return {"summary_html": None, "decisions": None}
-    parts = decisions.split(text)
+    parts = _report(conn, task_id)
     if parts is None:
         return {"summary_html": decisions.render(text), "decisions": None}
     settled = decisions.settled(conn, task_id)
@@ -704,7 +713,7 @@ def settled_decisions(request, _):
         "ORDER BY s.at DESC", (time.time() - SETTLED_DAYS * 86400,)).fetchall()
     found = []
     for row in rows:
-        parts = decisions.split(_read(_summary_path(row["task_id"])) or "")
+        parts = _report(conn, row["task_id"])
         question = next((q for q in (parts.questions if parts else ())
                          if q.key == row["key"]), None)
         if question:
@@ -735,7 +744,7 @@ def create_task(request, data):
     allowed = {"prompt", "project_dir", "title", "priority", "status", "model", "effort",
                "max_windows", "budget", "use_leftover",
                "resume_session", "base_branch", "after_task",
-               "description", "agent"}
+               "description", "agent", "decision_mode"}
     task = tasks.create(svc.conn(), **{k: v for k, v in data.items() if k in allowed})
     if task["status"] == "drafting":
         svc.start_draft(task["id"])
@@ -812,7 +821,7 @@ def task_action(request, data):
     elif action == "settle":
         # A question in the task's summary is settled, or open again.
         key = str(data.get("key"))
-        parts = decisions.split(_read(_summary_path(task_id)) or "")
+        parts = _report(conn, task_id)
         if parts is None or key not in {q.key for q in parts.questions}:
             raise tasks.TaskError("this question is not in the task's summary any more")
         decisions.settle(conn, task_id, key, data.get("settled") is not False)
