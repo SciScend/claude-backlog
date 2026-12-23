@@ -508,13 +508,14 @@ function plural(n, word) {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
-// Small line icons for the move buttons on phone cards.
+// Small line icons: the move buttons on phone cards, the tick of a step.
 const ICON_PATHS = {
   top: "M3 3h10M8 13V6.5M4.5 10 8 6.5l3.5 3.5",
   up: "M8 13V3.5M4 7.5l4-4 4 4",
   down: "M8 3v9.5M4 8.5l4 4 4-4",
   hold: "M6 3.5v9M10 3.5v9",
   queue: "M5 3.5 11.5 8 5 12.5z",
+  tick: "M3.5 8.5l3 3 6-7",
   retry: "M12.5 8A4.5 4.5 0 1 1 11.2 4.8M12 2.5v2.8H9.2",
 };
 
@@ -670,6 +671,20 @@ function showWait(taskId) {
   $("#status-line").innerHTML = statusLine();
 }
 
+// The current step of a list: the first open one, or -1 when all are done.
+const currentStepOf = (steps) => steps.findIndex((s) => !s.done);
+
+// How far a running task is: a segment for each step, and "3 of 6".
+function stepsBar(steps) {
+  if (!steps) return "";
+  const now = currentStepOf(steps);
+  const at = now < 0 ? steps.length : now + 1;
+  const name = now < 0 ? "" : steps[now].name;
+  const label = now < 0 ? `All ${at} steps are done` : `Step ${at} of ${steps.length}${name ? `: ${name}` : ""}`;
+  const segments = steps.map((s, i) => `<i${s.done ? ' class="done"' : i === now ? ' class="now"' : ""}></i>`);
+  return `<div class="steps" title="${esc(label)}"><span class="steps-bar" role="img" aria-label="${esc(label)}">${segments.join("")}</span><span aria-hidden="true">${at} of ${steps.length}</span></div>`;
+}
+
 function runningTicket(task) {
   const run = (state.runner.tasks || []).find((r) => r.task_id === task.id);
   const started = run && run.started_at ? run.started_at : task.updated_at;
@@ -682,6 +697,7 @@ function runningTicket(task) {
       <div class="title">${esc(numbered(task.id, task.title))}</div>
       <div class="clock" data-since="${started}">${esc(bigLine(task.id, started))}</div>
       <div class="wait" data-wait="${esc(task.id)}" title="${esc(wait ? wait.line : "")}">${esc(waitText(wait))}</div>
+      ${stepsBar(run && run.steps)}
       <div class="meta"><span class="worked">${wait ? `worked ${duration(workedOf(task.id, started))}` : ""}</span><span>${esc(task.project_name)}</span><span>attempt ${task.attempts + 1}</span>
         ${agentMark(task)}
         ${spent ? `<span>${esc(spent)}</span>` : ""}
@@ -706,6 +722,9 @@ function renderBoard() {
   }
   const running = tasks.filter((t) => t.status === "running");
   $("#running-list").innerHTML = running.map(runningTicket).join("");
+  // The pulses count from when the page was opened, not from this drawing of the
+  // board, so they do not jump.
+  for (const el of $$(".steps-bar .now")) for (const pulse of el.getAnimations()) pulse.startTime = 0;
   for (const t of tasks) {
     const col = column(t);
     if (col === "queued") counts.queue++;
@@ -1115,9 +1134,26 @@ function overviewHtml() {
   } else if (!task.in_git) {
     parts.push("<section><p class=\"hint\">This folder is not a git repository, so the task runs in the folder itself, without a branch.</p></section>");
   }
+  parts.push(stepsHtml(task));
   if (detail.state_md) parts.push(`<section><h3>Progress notes (STATE.md)</h3><pre>${esc(detail.state_md)}</pre></section>`);
   parts.push(`<section><p class="hint">Task files: <span class="mono">${esc(detail.task_dir)}</span></p></section>`);
   return parts.join("");
+}
+
+// The task's list of steps, as it stands in its notes, and the hint that the
+// task does not keep it.
+function stepsHtml(task) {
+  const { steps, steps_note: note } = detail;
+  const running = task.status === "running";
+  if (!steps && !note && !running) return "";
+  const now = steps && running ? currentStepOf(steps) : -1;
+  const items = (steps || []).map((s, i) => {
+    const [kind, says] = s.done ? ["done", "Done"] : i === now ? ["now", "Now"] : ["open", "Open"];
+    return `<li class="${kind}"><span class="step-mark" role="img" aria-label="${says}">${s.done ? icon("tick") : ""}</span><span>${esc(s.name)}</span></li>`;
+  });
+  return `<section><h3>Steps</h3>
+    ${steps ? `<ol class="steps-list">${items.join("")}</ol>` : running ? "<p>No steps yet</p>" : ""}
+    ${note ? `<p class="hint">${esc(note)}</p>` : ""}</section>`;
 }
 
 function usageLink() {

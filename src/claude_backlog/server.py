@@ -41,6 +41,7 @@ from claude_backlog import (
     report,
     runner,
     settings,
+    steps,
     task_usage,
     tasks,
 )
@@ -65,6 +66,8 @@ STATIC = Path(__file__).parent / "static"
 LOG_CHUNK = 200_000
 # How often the service looks for drafts due to be tried again after a usage limit.
 DRAFT_RETRY_CHECK = 30
+# How often it looks whether the running tasks keep their lists of steps.
+STEPS_CHECK = 15
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
 _markdown = MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table")
@@ -84,12 +87,14 @@ class Service:
         # Codex's own pool (design section 15), read only where Codex is found.
         self.codex_usage = UsageCache(extra_args=self._codex_share_args)
         self.runs = runs or RunsCache()
+        self.steps = steps.Reader()
         self._local = threading.local()
         self._conns = []
         self._conns_lock = threading.Lock()
         self._drafts: list[threading.Thread] = []
         self._closing = threading.Event()
         self._retries = None
+        self._steps_check = None
         self._recorder = None
 
     def _share_args(self) -> list[str]:
@@ -165,6 +170,27 @@ class Service:
         self._retries = threading.Thread(target=loop, name="draft-retries", daemon=True)
         self._retries.start()
 
+    def start_steps_check(self, every=STEPS_CHECK) -> None:
+        """Note how the running tasks keep their lists of steps (design section
+        5), in the background, until close()."""
+        def loop():
+            while not self._closing.wait(every):
+                try:
+                    steps.record_all(self.conn())
+                except Exception:
+                    logger.exception("could not look at the lists of steps")
+
+        self._steps_check = threading.Thread(target=loop, name="steps-check", daemon=True)
+        self._steps_check.start()
+
+    def running_steps(self) -> dict[str, list | None]:
+        """The lists of steps of the running tasks, as they are now."""
+        slots = {task_id: slot["started_at"]
+                 for task_id, slot in list(self.runner.slots.items())}
+        self.steps.forget_others(slots)
+        return {task_id: self.steps.running(task_id, started)
+                for task_id, started in slots.items()}
+
     def start_recorder(self) -> None:
         """Keep the history of the usage (design section 5) in the background,
         until close()."""
@@ -207,6 +233,8 @@ class Service:
         self._closing.set()
         if self._retries:
             self._retries.join(5)
+        if self._steps_check:
+            self._steps_check.join(5)
         if self._recorder:
             self._recorder.stop()
         with self._conns_lock:
@@ -368,6 +396,7 @@ def _runner_status(svc: Service) -> dict:
         task["worked"] = (worked_seconds(log_path, task["started_at"], now)
                           if task["started_at"] else None)
         task["worked_at"] = now
+        task["steps"] = svc.steps.running(task["task_id"], task["started_at"])
     return status
 
 
@@ -406,6 +435,7 @@ def _state(svc: Service) -> dict:
 def _run(svc: Service, row) -> dict:
     """An attempt; the one that runs has nightshift's figures so far."""
     run = dict(row)
+    del run["steps_log"]  # for the hint in Overview, not for the page
     if run["ended_at"] is None:
         used = svc.runs.get().get(f"{run['task_id']}-{run['id']}") or {}
         run.update(weight=used.get("weight"), window_spent=used.get("window_total"),
@@ -424,6 +454,27 @@ def _usage(svc: Service, task, runs) -> dict:
     return task_usage.describe(conn, task, runs, readings, conf)
 
 
+def _steps(svc: Service, task, last, worked) -> dict:
+    """The task's list of steps for Overview, the hint that it is not kept, and
+    the notes, without the steps when they are shown as a list. ``last`` is the
+    task's last attempt, ``worked`` how long it worked when it runs."""
+    running = last is not None and last["ended_at"] is None
+    if running:
+        found = svc.steps.running(task["id"], last["started_at"])
+    else:
+        found = steps.saved(task["id"])
+        worked = last["worked"] if last else None
+    note = steps.note(task["status"], last, found, worked)
+    if note == steps.NOT_WRITTEN:
+        found = None  # an old finished list, which the attempt did not touch
+    text = _read(paths.task_dir(task["id"]) / "STATE.md")
+    # A half written file has no steps to leave out, although the last good list
+    # is still shown.
+    if found and text and steps.parse(text):
+        text = steps.without(text)
+    return {"steps": found, "steps_note": note, "state_md": text}
+
+
 def _detail(svc: Service, task_id) -> dict:
     conn = svc.conn()
     task = next((c for c in _cards(conn) if c["id"] == task_id), None)
@@ -432,12 +483,15 @@ def _detail(svc: Service, task_id) -> dict:
         task.update(after_title=None, waiting=False, merged=False, conflicts=[],
                     included_in=None, overlaps=[], followers=[])
     summary = _read(_summary_path(task_id))
-    runs = [_run(svc, r) for r in conn.execute(
-        "SELECT * FROM runs WHERE task_id = ? ORDER BY started_at DESC", (task_id,))]
+    rows = conn.execute("SELECT * FROM runs WHERE task_id = ? ORDER BY started_at DESC",
+                        (task_id,)).fetchall()
+    runs = [_run(svc, r) for r in rows]
     detail = {
         "task": task,
         "summary_html": _markdown.render(summary) if summary else None,
-        "state_md": _read(paths.task_dir(task_id) / "STATE.md"),
+        "state_md": None,
+        "steps": None,  # the list of steps, and the hint that it is not kept
+        "steps_note": None,
         "runs": runs,
         "usage": _usage(svc, task, runs),
         "commits": [],
@@ -459,6 +513,7 @@ def _detail(svc: Service, task_id) -> dict:
         detail["worked_at"] = time.time()
         detail["worked"] = worked_seconds(runs[0]["log_path"], runs[0]["started_at"],
                                           detail["worked_at"])
+    detail.update(_steps(svc, task, rows[0] if rows else None, detail["worked"]))
     if task["branch"] and task["repo_root"]:
         detail["commits"] = gitops.commits(task["repo_root"], task["base_commit"],
                                            task["branch"])
@@ -887,7 +942,8 @@ async def events(request: Request):
         away = presence.get("away_seconds")
         if svc.runner.slots:
             svc.runs.get()  # what the running tasks spent, refreshed now and then
-        return (db.revision(conn), svc.runner.version, svc.usage.read_at,
+        lists = json.dumps(svc.running_steps())
+        return (db.revision(conn), lists, svc.runner.version, svc.usage.read_at,
                 svc.codex_usage.read_at, svc.runs.version, presence.get("detector"),
                 bool(away))
 
@@ -1055,6 +1111,7 @@ def serve(port=None, db_path=None) -> None:
     service.retry_drafts()
     service.start_draft_retries()
     service.start_recorder()
+    service.start_steps_check()
     service.watcher = Watcher(service.runner, db_path)
     service.watcher.start()
     def shutdown():

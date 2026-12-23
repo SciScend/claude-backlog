@@ -25,6 +25,7 @@ from claude_backlog import (
     paths,
     report,
     settings,
+    steps,
     tasks,
 )
 from claude_backlog.prompt import build_prompt
@@ -267,6 +268,7 @@ def recover(conn) -> list[str]:
                              "WHERE ended_at IS NULL").fetchall()
     # The windows those attempts used stay counted.
     ledger = read_runs() if open_runs else {}
+    steps.record_all(conn)
     with db.transaction(conn):
         for run in open_runs:
             conn.execute("UPDATE runs SET waited = ? WHERE id = ?",
@@ -1043,7 +1045,7 @@ class Runner:
         with db.transaction(conn):
             cur = conn.execute(
                 "INSERT INTO runs (task_id, started_at, trigger, session, session_note, "
-                "agent, model, effort) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "agent, model, effort, steps_log) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]')",
                 (task_id, started, self.trigger, "continued" if resume else "fresh",
                  session_note, agent, model or None, effort or None),
             )
@@ -1090,6 +1092,7 @@ class Runner:
         console = tdir / "logs" / f"{run_id}.console.log"
         code = self._run_nightshift(task_id, cmd, cwd, env, console)
         ended = time.time()
+        steps.record(conn, run_id, ended)
         waited = _waited(log_path, started, ended)
         slept = history.slept_between(ended - started, time.monotonic() - clock)
         events_log = log_path

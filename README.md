@@ -152,6 +152,13 @@ checked steps and commit them on the task's branch only, do not weaken
 tests to make them pass, and finish with a `SUMMARY.md` that lists the
 decisions left for you.
 
+Every task also keeps a list of its steps in `STATE.md` (a section `## Steps`
+with `- [x]` and `- [ ]` lines), and the board shows it. The card of a running
+task has a bar with one segment for each step and "3 of 6" beside it; **Overview**
+in the task's panel shows the same steps with ticks. It shows steps, not time:
+there is no estimate of the time left. When a task does not write the list, leaves
+steps open or ticks everything only at the end, Overview says so.
+
 ### Order and priority
 
 The queue runs top to bottom: High first, then Normal, then Low. Drag cards

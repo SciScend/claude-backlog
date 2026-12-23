@@ -672,6 +672,39 @@ body.dragging .col-queue.is-empty .empty { display: none; }
 }
 .ticket.running.waiting .light { animation: none; opacity: 0.35; }
 .ticket.running.waiting .clock { font-size: 1.5rem; color: var(--ink-2); }
+/* How far it is: one segment for each step. Unlike the usage bars it is cut
+   into square pieces; the heights tell them apart without colour. */
+.ticket.running .steps {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin-top: var(--s2);
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.steps-bar { display: flex; flex: 1; align-items: center; gap: 2px; min-width: 0; max-width: 420px; height: 10px; }
+.steps-bar i {
+  flex: 1;
+  min-width: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--work-line);
+}
+.steps-bar i.done { height: 4px; background: var(--ink-2); }
+.steps-bar i.now {
+  height: 10px;
+  background: var(--work);
+  animation: step-pulse 2.4s ease-in-out infinite;
+}
+.ticket.running.waiting .steps-bar i:not(.done, .now) { background: var(--line-strong); }
+.ticket.running.waiting .steps-bar i.now { animation: none; }
+@media (forced-colors: active) {
+  .steps-bar i { border: 1px solid CanvasText; }
+  .steps-bar i.done { forced-color-adjust: none; background: CanvasText; }
+}
+@keyframes step-pulse { 50% { opacity: 0.45; } }
 .ticket.running .moves { margin-top: var(--s3); }
 .ticket.running .tail {
   margin-top: var(--s3);
@@ -762,6 +795,15 @@ body.dragging .col-queue.is-empty .empty { display: none; }
 .panel-body .summary ul, .panel-body .summary ol { margin: 0 0 10px; padding-left: 1.4em; }
 .panel-body .summary code { padding: 1px 5px; border-radius: 4px; background: var(--sunken); }
 .panel-body .summary code, .panel-body .mono { font-family: var(--mono); font-size: 0.86em; overflow-wrap: anywhere; }
+.steps-list { display: grid; gap: var(--s1); margin: 0; padding: 0; list-style: none; }
+.steps-list li { display: flex; gap: var(--s2); overflow-wrap: anywhere; }
+.steps-list li > span:last-child { min-width: 0; }
+.steps-list .now { font-weight: 600; }
+.step-mark { flex: none; display: grid; place-items: center; width: 16px; height: 1.5em; color: var(--done); }
+.step-mark:empty::before { content: ""; width: 9px; height: 9px; border: 1.5px solid var(--line-strong); border-radius: 50%; }
+.steps-list .now .step-mark::before { border-color: var(--work); background: var(--work); }
+.steps-list + .hint { margin-top: var(--s3); }
+
 .panel-body pre, .log, .diff {
   margin: 0;
   padding: var(--s3) 14px;

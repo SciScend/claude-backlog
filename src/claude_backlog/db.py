@@ -17,7 +17,7 @@ from claude_backlog import paths
 
 __all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 
 def _one_limit(conn) -> None:
@@ -287,6 +287,11 @@ MIGRATIONS = {
         tasks INTEGER NOT NULL,
         own INTEGER NOT NULL
     );
+    """,
+    # Whether an attempt keeps its list of steps (design section 5, "The list
+    # of steps"): [[time, ticked], ...] as JSON; NULL from before that rule.
+    21: """
+    ALTER TABLE runs ADD COLUMN steps_log TEXT;
     """,
 }
 

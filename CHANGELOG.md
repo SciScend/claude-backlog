@@ -4,6 +4,16 @@
 
 First version.
 
+- The card of a running task shows how far it is: a bar with one segment for each
+  step and "3 of 6" (design section 3, "Task card and detail panel"). Overview
+  shows the same steps as a list with ticks, for finished tasks too.
+  - Every task is told to keep this list in its `STATE.md`, under "## Steps"
+    (design section 5, "The list of steps"). A task without a list has no bar.
+  - Overview says when a task did not write the list, was done with open steps, or
+    ticked everything only in its last minute. That changes nothing else.
+  - The rules before every prompt changed, so an unfinished task that would go on
+    with its session starts a new one once.
+  - Database schema 21.
 - A task's panel has a new tab, **Usage** (design section 3, "The task's Usage
   tab"): its limits, what it used in all, and its attempts. The weekly budget, "Use
   what I leave unused", "Max 5-hour windows" and the table of attempts are now only
