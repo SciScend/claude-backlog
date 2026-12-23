@@ -342,26 +342,30 @@ Three rules hold for all of it:
 
 Which cards belong together must be visible at a look, across the columns.
 
-- A project has a colour while it is **active**: while at least one task of it
-  is not finished (drafting, on hold, in the queue, running or needs
-  attention). The others are grey, so that twenty projects in Done do not make
-  a rainbow.
+- Every project with a task has a colour, also when all its tasks are finished or
+  archived. Grey would look disabled, and a project should be known by its colour
+  everywhere. Grey is for what is not a project: surfaces, muted text, the heads of
+  finished cards.
 - The **head of the card**, a strip over its whole width, is in the colour of
   the project, with a solid square and the project's name. The rest of the card
-  stays neutral, so the tones above keep their meaning there. A finished task of
-  an active project has a grey head with the square in the colour. The same
-  square and name stand in the project menu, List, the Inbox, Live runs, the
-  panel and Statistics.
+  stays neutral, so the tones above keep their meaning there. A finished card has a
+  grey head with the square in the colour, so that twenty projects in Done do not make
+  a rainbow. The same square and name stand in the project menu, List, the Inbox,
+  Live runs, the panel, Statistics and Cmd/Ctrl+K.
 - The service gives the colour (table `project_colors`, section 5), so it is
-  the same after a reload and on the phone. A project gets the first free one
-  when it becomes active and keeps it until its last task is finished; what
-  other projects do does not change it. When it becomes active again it gets its
-  last colour, if nobody else has it.
+  the same after a reload and on the phone. A project keeps it when its last task is
+  finished, and what other projects do does not change it.
+- Projects that are **active**, with at least one task that is not finished
+  (drafting, on hold, in the queue, running or needs attention), come first: they have
+  different colours as long as there are enough. A project that becomes active gets a
+  colour that no active project has, if possible one that no finished project has
+  either. If it had a colour, it keeps it, unless another active project has it by then.
+  A finished project without a colour gets the least used one.
 - There are seven hues of equal strength, chosen to be far from each other and
   from blue: teal, lilac, olive, pink, mint, sand and clay. The eighth to the
   fourteenth project have the same hues with a striped head. With more than
-  fourteen active projects the least used colour is given twice; the name tells
-  them apart.
+  fourteen projects a finished one may share its colour, and with more than fourteen
+  active ones the least used colour is given twice; the name tells them apart.
 - Two projects whose folders have the same name are shown with the folder above
   it ("work/site", "home/site").
 - There is no setting for the colours.
@@ -369,10 +373,10 @@ Which cards belong together must be visible at a look, across the columns.
 ### The menu
 
 - The name and version of the board.
-- **The projects**: all, or one of them; the active ones first, with their
-  colours and the number of their unfinished tasks, then the others. The choice
-  holds in every view, is kept in the browser, and the counts in the header
-  and the menu keep counting all projects.
+- **The projects**: all, or one of them, with their colours; the active ones
+  first, with the number of their unfinished tasks, then the others ("Nothing
+  open"). The choice holds in every view, is kept in the browser, and the counts in
+  the header and the menu keep counting all projects.
 - The views. The Inbox has the number of things that wait for me; Live runs a
   dot while a task works.
 - **Parallel tasks**: "2 / 3", one segment for each task that may run at once (the
@@ -1636,11 +1640,12 @@ question's text) and `at`. Deleting the task deletes them. A mark stays when a
 new summary no longer has the question.
 
 **project_colors**: the colour of a project (section 3, "Colours of the
-projects"): `project_dir`, `color` (0 to 13) and `active`. A project gets a row
-when it becomes active; the row stays, with `active` 0, after its last task is
-finished, so it can get the same colour again. The service brings the table up to
-date whenever it gives out the state of the board; it writes only when
-something changed.
+projects"): `project_dir`, `color` (0 to 13) and `active`, which is 1 while the
+project has an unfinished task. Every project with a task has a row, which stays when
+its last task is finished or deleted; without a task it no longer counts as a use of
+the colour. The service brings the table up to date, also with the finished projects
+that had no row in older versions, whenever it gives out the state of the board; it
+writes only when something changed.
 
 An attempt from when a task could have a 5-hour budget may have the result
 `window-budget` (exit `8`); it is still shown, and the next attempt still
@@ -2774,6 +2779,14 @@ Decided in review (2026-10-18):
     room below the line. How the use is split between me and the tasks no longer
     decides anything for Claude, so the menu does not show it. Codex keeps the old
     rule for now.
+30. **Every project has a colour, also a finished one** (2026-12-23), replacing the
+    rule of item 26 that only an active project has one. A grey square and name looked
+    disabled, and a project could no longer be known by its colour in List, Statistics
+    and the menu once its work was done. The calm of Done comes from the grey heads of
+    finished cards alone. A finished project keeps its colour and does not give it
+    back, so that nothing changes while I am not working on it; the price is that a
+    finished and an active project may share one when there are more than fourteen.
+    "Active" and "Nothing open" in the menu go by the number of unfinished tasks.
 
 ## 15. Other agents (Codex)
 

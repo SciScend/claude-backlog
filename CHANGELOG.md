@@ -13,8 +13,8 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   `docs/design.md`, section 3.
 - The columns On hold, Queue (High, Normal, Low), Running, Needs attention and Done,
   with drag and drop: also to Running (Run now) and from Running to On hold (Pause).
-- The cards of a project have the same color in every column, as long as the project
-  has an unfinished task. Every task has a number, on its card and wherever another
+- Every project has a color, the same one in every column and view, and keeps it when
+  all its tasks are finished. Every task has a number, on its card and wherever another
   task is named.
 - The card of a running task shows its last action and how far it is, from the list
   of steps that every task keeps ("3 of 6"). Its time stands still while it waits for
