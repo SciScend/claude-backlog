@@ -334,6 +334,14 @@ Three rules hold for all of it:
 - All text has a contrast of at least 4.5:1 to what is behind it, in both
   themes, also on the colours of the projects. `tests/test_contrast.py`
   computes it from the style sheet.
+- **One dropdown** for the whole board, in its own style instead of the browser's. The
+  open menu covers its field, so the chosen value is seen once, in the menu, with a
+  check mark. It opens over dialogs and the panel, and stays inside the window: it
+  moves or scrolls when there is no room. The keys are those of a native one: arrows,
+  Home, End, Page Up and Down, the first letters, Enter, Space, Tab (takes the marked
+  one and goes on) and Escape (closes only the menu). On a closed field the arrows and
+  letters open the menu and change nothing yet. A redraw waits while a menu
+  is open in the part it would replace.
 - Motion only answers an action, except for two signs of work that goes on: the
   dot of a running task and the current step. With reduced motion they stand
   still.
@@ -619,8 +627,8 @@ tab that needs a fact of another one links to it.
     raised.
 - **Prompt**: the title and the prompt, editable while the task is not running.
 - **Settings**: everything else that can be set for the task, in two groups:
-  - **Task**: folder, "start after", priority, model, effort, agent and
-    "Continue the previous session". Locked while the task runs, with a note that
+  - **Task**: folder, "start after"; agent, model and effort on one line; priority
+    and "Continue the previous session". Locked while the task runs, with a note that
     says why; the folder and "start after" stay fixed once it has run.
   - **Limits**: weekly budget, "Max 5-hour windows" and "Use what I leave
     unused". They can be changed while the task runs too. An empty field is the
@@ -679,6 +687,44 @@ that cannot be read, a name the board does not know. The board does not look at
 environment variables (`ANTHROPIC_MODEL`) and at settings managed by an
 organization, which can override these files. The page gets the model and the
 effort and nothing else of the files.
+
+**The model is chosen from a list**, never typed: the models that are available on
+this computer, as `/model` in Claude Code lists them. The list is the same in the New
+task form, the task's Settings tab, the board's Settings and "Model for writing
+prompts":
+
+1. "Default", with its value;
+2. the current models, each by its name and with a line on what it is for ("Opus 5.6",
+   "For complex work and everyday tasks");
+3. "More models": a click on it shows the older ones in the same menu. The menu opens
+   with them when the chosen model is one of them.
+
+What is stored is what `--model` takes: an alias (`opus`) for a current model, so the
+task moves with it to the next version, and a full name for an older one. A task or a
+setting that names a model outside the list keeps it: the field shows "claude-opus-4-1
+(not in the list)", and saving the form does not change it. The command line still
+takes any name.
+
+**The agent decides which models there are**, so Agent, Model and Effort stand
+together, in this order, in every form. For Claude and for Either it is Claude's list,
+for Codex its own. When another agent is chosen in a form and does not have the chosen
+model, the field goes to "Default", and back when the first agent is chosen again.
+An effort that a model does not have is not hidden.
+
+**Where the list comes from.** The service asks Claude Code itself: it starts
+`claude -p` with streaming input and sends it one `initialize` request. That is no
+prompt, so it costs no usage. Of the answer only `models` is used; the rest, such as the
+account, is neither stored nor logged. Hooks, tools and MCP servers are off for that
+start. The models marked `overflow` are those under "More models". Codex keeps its list
+in `models_cache.json` in `$CODEX_HOME`, or else in `~/.codex`; the board takes the
+models that Codex itself would list. Without that file only "Default" is offered for
+Codex.
+
+The page never waits for it: a thread reads the lists when the service starts and then
+every hour (after a failure every 10 minutes), and the page gets what was read last.
+Until the first answer, and when Claude Code is missing, too old or fails, the list is
+the aliases Opus, Sonnet, Haiku and Fable, without "More models". A list that was read
+stays when a later reading fails, unless Claude Code is gone.
 
 **Aliases are stored in one spelling**, from the form, the API, the command line
 and task files: without spaces around them and in lower case ("Opus" is `opus`).
@@ -801,10 +847,10 @@ what the task is, then the task's settings:
 | Priority | Normal | High / Normal / Low |
 | Put in | Queue | Queue or On hold: where the task goes once its prompt is written |
 | Start from | the project's current branch | a branch (the task's branch starts from its latest commit), or "after" another task of the same repository (section 6, "Tasks on the same project") |
-| Model, effort | from Settings, else Claude Code's own | always in sight; "Default" names its value ("Model and effort" above); the model is chosen from a list: Opus, Sonnet, Haiku, Fable (the aliases `claude --model` takes, each the latest version; Fable notes that some plans need usage credits for it), or Other for a full model name |
+| Agent | from Settings (Claude) | Claude, Codex or Either (section 15, "The task's agent"); first in its row, because it decides which models there are |
+| Model, effort | from Settings, else Claude Code's own | always in sight, after the agent; "Default" names its value; the model is chosen from the models of this computer ("Model and effort" above) |
 | Max 5-hour windows | from Settings (6) | folded away, under "5-hour windows and session"; how many 5-hour windows the task may use in all before it goes to Needs attention (section 4, "How long a task may work") |
 | Continue the previous session | from Settings (yes) | folded away; section 6, "Continuing the session" |
-| Agent | from Settings (Claude) | Claude, Codex or Either (section 15, "The task's agent") |
 | Weekly budget | from Settings (25) | how much of the week the task may spend, over all its attempts: a safety net (section 4, "Ceilings and budgets") |
 | Use what I leave unused | on | the task may go past its own weekly budget while there is room below the weekly line; never past a common ceiling or what is kept for me |
 
@@ -1084,12 +1130,12 @@ is scrolled to.
   minutes of screensaver (default 15), what this computer reports; and, when I
   come back to a run that started by itself: stop it now (default) or let the
   task finish.
-- **New tasks**: model (the same list as in the new task form), effort (for both
-  "Default" is what Claude Code's own settings say, and names it), and the
-  agent of a task that names none (`default_agent`, default Claude).
+- **New tasks**: the agent of a task that names none (`default_agent`, default
+  Claude), model (the same list as in the new task form) and effort (for both
+  "Default" is what Claude Code's own settings say, and names it).
 - **Codex**: my share of its week (`codex_reserve`, default 50; section 15,
   "Budgets per agent").
-- **Prompts**: the model (Sonnet, Haiku, Opus, or Claude Code's default; setting
+- **Prompts**: the model (the same list, always Claude's; setting
   `draft_model`, default `sonnet`, the alias, not a pinned model) and the effort
   (setting `draft_effort`, default `low`; empty means Claude Code's default) for
   writing prompts. They are separate from the task model, which is for runs
