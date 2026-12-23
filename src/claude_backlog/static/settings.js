@@ -21,7 +21,7 @@ function fillSettings() {
   for (const name of [...TEXT_SETTINGS, ...NUMBER_SETTINGS]) form[name].value = s[name];
   for (const name of SWITCH_SETTINGS) form[name].checked = s[name];
   form.project_roots.value = s.project_roots.join("\n");
-  modelPicker(form.model, "Claude's default");
+  modelPicker(form.model);
   slideParallel(s.parallel);
   $("#settings-error").hidden = true;
   filledWith = s;
@@ -58,7 +58,7 @@ function renderSettings() {
       if (SWITCH_SETTINGS.includes(name)) form[name].checked = value;
       else form[name].value = name === "project_roots" ? value.join("\n") : value ?? "";
     }
-    if ("model" in mine) modelPicker(form.model, "Claude's default");
+    if ("model" in mine) modelPicker(form.model);
     if ("parallel" in mine) slideParallel(mine.parallel);
   }
   const p = state.presence;
@@ -70,9 +70,11 @@ function renderSettings() {
 
 function showSettingsChanges() {
   const count = Object.keys(settingsChanges()).length;
+  const form = $("#settings-form");
+  nameDefaults(form, {}, state.claude[""], agentNow(form.default_agent.value));
   $("#save-bar").hidden = !count;
   $("#save-what").textContent = `${plural(count, "setting")} changed`;
-  $("#settings-limit-warning").hidden = !littleRoom($("#settings-form").reserve.value);
+  $("#settings-limit-warning").hidden = !littleRoom(form.reserve.value);
   setHtml($("#in-effect"), inEffectHtml(count > 0));
 }
 
@@ -90,7 +92,9 @@ function inEffectHtml(dirty) {
     : sh ? weekStopText(sh) : `${pct1(s.reserve)} is kept for you at the start of the week. The usage is not known now.`]);
   rows.push(["Parallel tasks", s.parallel === 1 ? "One task runs at a time. Run now on a task can add up to 2."
     : `Up to ${s.parallel} tasks run at once. Run now on a task can add up to 2.`]);
-  rows.push(["A new task", `${s.default_agent === "claude" ? "Claude" : AGENT_NAMES[s.default_agent]}${s.model ? ` with ${s.model}` : ""}${s.effort ? `, ${s.effort} effort` : ""}: at most ${plural(s.max_windows || 0, "window")} and ${pct1(s.budget)} of a week.`]);
+  // Model and effort from here, else from Claude Code's own settings.
+  const start = defaultsOf(s, state.claude[""], s.default_agent === "either" ? "claude" : s.default_agent);
+  rows.push(["A new task", `${s.default_agent === "claude" ? "Claude" : AGENT_NAMES[s.default_agent]}${start.model ? ` with ${start.model}` : ""}${start.effort ? `, ${start.effort} effort` : ""}: at most ${plural(s.max_windows || 0, "window")} and ${pct1(s.budget)} of a week.`]);
   rows.push(["When you are away", !s.away_enabled ? "Nothing starts by itself; only Run now does."
     : `The queue starts after ${plural(s.away_minutes || 0, "minute")} of screensaver. When you come back, ${s.on_return === "stop" ? "the task stops and goes on next time" : "the task that runs is finished"}.`]);
   rows.push(["Codex", `${pct1(s.codex_reserve)} of its week is kept for you.`]);

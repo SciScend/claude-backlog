@@ -10,6 +10,8 @@ import logging
 import math
 from dataclasses import dataclass
 
+from claude_backlog import models
+
 __all__ = ["MIN_TASKS", "compare", "make", "shown_range", "store", "stored"]
 
 logger = logging.getLogger(__name__)
@@ -23,7 +25,6 @@ PARENT_TASKS = 5
 LOW, HIGH = 0.2, 0.8
 # From how many of the agent's last attempts a weight is turned into percent.
 RATIO_ATTEMPTS = 20
-FAMILIES = ("opus", "sonnet", "haiku", "fable")
 COLUMNS = ("agent", "model", "effort", "mean", "weight_low", "weight_high",
            "window_low", "window_high", "week_low", "week_high", "tasks", "own")
 
@@ -36,12 +37,6 @@ class Finished:
     kind: tuple  # model family and effort of its first attempt
     project: str
     forecast: float | None  # the mean that was forecast for it
-
-
-def _family(model) -> str | None:
-    """A task names a model by an alias, a session reports its full name."""
-    name = (model or "").lower()
-    return next((f for f in FAMILIES if f in name), name or None)
 
 
 def _finished(conn, agent) -> list[Finished]:
@@ -67,7 +62,7 @@ def _finished(conn, agent) -> list[Finished]:
             continue
         first = own[0]
         found.append(Finished(
-            math.log(weight), (_family(first["model"]), first["effort"] or None),
+            math.log(weight), (models.family(first["model"]), first["effort"] or None),
             first["project_dir"],
             first["mean"] if first["forecast_agent"] == agent else None))
     return found
@@ -122,7 +117,7 @@ def _kind(conn, task, conf, agent) -> tuple:
             "AND r.model IS NOT NULL ORDER BY r.started_at DESC LIMIT 1",
             (agent,)).fetchone()
         model = row["model"] if row else None
-    return _family(model), task["effort"] or conf["effort"] or None
+    return models.family(model), task["effort"] or conf["effort"] or None
 
 
 def make(conn, task, conf, agent) -> dict:

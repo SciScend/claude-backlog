@@ -561,8 +561,8 @@ cross and a click on the empty board close it; Back too. On the phone it fills
 the screen.
 
 Its head has the project, the number, the state, the title, the branch and the
-worktree (a click copies them), the agent with model and effort, the time and
-the cost. The **state** is a menu with the changes that are possible now: a
+worktree (a click copies them), the model and effort ("Model and effort" below),
+the time and the cost. The **state** is a menu with the changes that are possible now: a
 queued task can go on hold, a paused one can resume, a finished one can run
 again. Under the head a banner says what the task needs from me, or that merging
 it conflicts with something, with the button that solves it or leads there.
@@ -575,10 +575,12 @@ time (section 6, "Continuing the session"), Archive, Delete the branch, Delete t
 task. A finished task with nothing left to merge or to decide has Archive first
 instead. Only the next step is highlighted; what the banner offers already is not
 repeated. While the prompt or a setting is being changed, Save and Discard are in
-their place.
+their place, and whatever leads to another tab or task, or closes the panel, asks
+before the changes are dropped. New data does not touch them, and Save sends only
+the fields that were changed here.
 
-Below are up to six tabs: **Overview**, **Decisions** (only when there are any),
-**Prompt**, **Log**, **Changes** and **Usage**. Each fact has one place in it; a
+Below are up to seven tabs: **Overview**, **Decisions** (only when there are any),
+**Prompt**, **Settings**, **Log**, **Changes** and **Usage**. Each fact has one place in it; a
 tab that needs a fact of another one links to it.
 
 - **Overview**:
@@ -605,10 +607,16 @@ tab that needs a fact of another one links to it.
   - the progress notes (`STATE.md`) without the steps, folded;
   - no usage figures. When a task waits, rests or stopped because of a limit, it
     shows the same text as the card and a link **Usage**, which opens that tab.
-- **Prompt**: title, prompt, folder, "start after", priority, model, effort,
-  session and agent, editable while the task is not running. While it runs the
-  tab is locked as a whole, and a note says that the limits are in the task's
-  Usage tab.
+    When its own limits stopped it, the link is to **Settings**, where they can be
+    raised.
+- **Prompt**: the title and the prompt, editable while the task is not running.
+- **Settings**: everything else that can be set for the task, in two groups:
+  - **Task**: folder, "start after", priority, model, effort, agent and
+    "Continue the previous session". Locked while the task runs, with a note that
+    says why; the folder and "start after" stay fixed once it has run.
+  - **Limits**: weekly budget, "Max 5-hour windows" and "Use what I leave
+    unused". They can be changed while the task runs too. An empty field is the
+    default, which is named.
 - **Log**, for one attempt (a select chooses which), live while it runs:
   - **Activity**: what the agent did, a row for each action with the hour, the
     action, its file or command and how long it took; a failed one is marked.
@@ -620,6 +628,53 @@ tab that needs a fact of another one links to it.
   - **Note to the task**, while it runs (section 6, "Notes to a running task").
 - **Changes**: the number of lines added and removed, the changed files, and the
   diff of the chosen one with its line numbers.
+
+### Model and effort
+
+They are always shown together and in one form, in the head of the panel and in
+the List: "sonnet-5-6, medium effort". A value that is not the task's own says
+where it comes from:
+
+- "opus-5-6 (last run)": the task names no model, and this is what its last
+  attempt used ("this run" while it runs). An attempt of the agent that does not do
+  the task now does not count. The effort of the last attempt the same way.
+- "opus (default)", "high effort (default)": what the task would start with now.
+- "default model", "default effort": it is not known which.
+
+**Default** in a field for the model or the effort names its value too: "Default
+(opus)", "Default (high)". This holds for the New task form, the task's Settings
+tab and the board's Settings. The value comes from the board's settings, and when
+that is empty from Claude Code's own (in the board's Settings only from those).
+It follows what is chosen in the form: Claude Code's effort depends on the model,
+and for Codex nothing of Claude Code is shown. It is only shown, never stored: a
+task without a choice starts with the settings of that moment.
+
+**Claude Code's settings** are only read, for `model` and the effort. From the
+highest to the lowest:
+
+1. `.claude/settings.local.json` at the root of the repository (Claude Code uses
+   that one for its worktrees too), or in a folder without git;
+2. `.claude/settings.json` of the project folder. In a repository only when git
+   tracks it: the task runs in a worktree, which does not have the file otherwise;
+3. `settings.json` in `$CLAUDE_CONFIG_DIR`, or else in `~/.claude`.
+
+The model is the first `model` found. The effort is the first one that holds for
+the model with which the task would start: in each file its own entry in
+`modelSettings`, else `effortLevel`. In the user's file (3) Claude Code ignores
+`effortLevel` for Opus, Sonnet and Haiku from 5.5 and Fable from 5.2 on, so the
+board does too. An alias such as `opus` is the latest version, and which one that
+is only Claude Code knows: when a file has entries for versions of that family,
+the effort is not known.
+
+What cannot be told is "Default" without a value, never a guess: no file, a file
+that cannot be read, a name the board does not know. The board does not look at
+environment variables (`ANTHROPIC_MODEL`) and at settings managed by an
+organization, which can override these files. The page gets the model and the
+effort and nothing else of the files.
+
+**Aliases are stored in one spelling**, from the form, the API, the command line
+and task files: without spaces around them and in lower case ("Opus" is `opus`).
+Any other name is stored as it was typed. Tasks from before keep what they have.
 
 ### The task's Decisions tab
 
@@ -674,7 +729,7 @@ task can still run; for a done or archived task Used comes first.
 ```
 This week                 [####------------]   ~4% of 25%
 Counted 5-hour windows    [###-------------]   1 of 6
-Uses what you leave unused: yes                    [Change]
+Uses what you leave unused: yes                    Change in Settings
 ```
 
 - The tilde says that the used value is an estimate (section 4, "Ceilings
@@ -685,10 +740,10 @@ Uses what you leave unused: yes                    [Change]
   work"). While the task runs, the windows that nightshift reports for this
   attempt are added. When they are used up the row says that Run again starts
   a new count.
-- **Change** opens the three values in place, also while the task runs. An
-  empty field is the default, which is named.
+- The tab only shows figures. The link leads to the group Limits of the tab
+  Settings, where the three values can be changed, also while the task runs.
 - The week row names its agent when it is not clear ("This week, Codex").
-- Done: one line without bars, "Limits if it runs again: ...", with Change.
+- Done: one line without bars, "Limits if it runs again: ...", with the link.
   Archived: no limits.
 
 **Used**, once an attempt has started, for all attempts together:
@@ -722,7 +777,7 @@ is one line without the figures that Used shows already.
 A value that is not known is "-", with the reason as a tooltip, and is never
 replaced by another one: without recorded waits the working time is "-", not
 the time between start and end. A tooltip here is a button too: a click or a
-tap writes its text below the line. What I opened or typed, and the focus,
+tap writes its text below the line. What I opened, and the focus,
 survive a redraw of the panel. In a narrow panel an attempt is two lines.
 
 ### New task form
@@ -738,8 +793,8 @@ what the task is, then the task's settings:
 | Priority | Normal | High / Normal / Low |
 | Put in | Queue | Queue or On hold: where the task goes once its prompt is written |
 | Start from | the project's current branch | a branch (the task's branch starts from its latest commit), or "after" another task of the same repository (section 6, "Tasks on the same project") |
-| Model, effort | from Settings | folded away; the model is chosen from a list: Opus, Sonnet, Haiku, Fable (the aliases `claude --model` takes, each the latest version; Fable notes that some plans need usage credits for it), or Other for a full model name |
-| Max 5-hour windows | from Settings (6) | folded away; how many 5-hour windows the task may use in all before it goes to Needs attention (section 4, "How long a task may work") |
+| Model, effort | from Settings, else Claude Code's own | always in sight; "Default" names its value ("Model and effort" above); the model is chosen from a list: Opus, Sonnet, Haiku, Fable (the aliases `claude --model` takes, each the latest version; Fable notes that some plans need usage credits for it), or Other for a full model name |
+| Max 5-hour windows | from Settings (6) | folded away, under "5-hour windows and session"; how many 5-hour windows the task may use in all before it goes to Needs attention (section 4, "How long a task may work") |
 | Continue the previous session | from Settings (yes) | folded away; section 6, "Continuing the session" |
 | Agent | from Settings (Claude) | Claude, Codex or Either (section 15, "The task's agent") |
 | Weekly budget | from Settings (25) | how much of the week the task may spend, over all its attempts: a safety net (section 4, "Ceilings and budgets") |
@@ -1019,7 +1074,8 @@ is scrolled to.
   minutes of screensaver (default 15), what this computer reports; and, when I
   come back to a run that started by itself: stop it now (default) or let the
   task finish.
-- **New tasks**: model (the same list as in the new task form), effort, and the
+- **New tasks**: model (the same list as in the new task form), effort (for both
+  "Default" is what Claude Code's own settings say, and names it), and the
   agent of a task that names none (`default_agent`, default Claude).
 - **Codex**: my share of its week (`codex_reserve`, default 50; section 15,
   "Budgets per agent").
@@ -1526,7 +1582,7 @@ be changed by dragging without rewriting files.
 | `note` | why the task is where it is ("paused by you", "the week is used up"), shown on the card |
 | `priority` | 1 high, 2 normal, 3 low |
 | `position` | order within the priority group (a float, so a drop between two cards only changes the dropped one) |
-| `model`, `effort`, `max_windows`, `budget` | settings; empty means "use the default" |
+| `model`, `effort`, `max_windows`, `budget` | settings; empty means "use the default", which is looked up when the task starts, never copied here |
 | `windows_used` | the 5-hour windows used since the count began (section 4, "How long a task may work"); empty before the first attempt and after Run again |
 | `agent`, `current_agent` | who does the task: `claude`, `codex` or `either`, empty means the setting; and which of the two an `either` task uses now (section 15) |
 | `use_leftover` | 1 when the task may use what I leave unused (section 4, "Ceilings and budgets") |
@@ -2053,7 +2109,7 @@ branches can conflict when both are merged. Five rules handle that:
    own. Tasks that touch different parts of a project merge cleanly.
 2. **"Start after" for tasks that build on each other.** A task can be set
    to start after another task of the same repository (the form's "Start
-   from" list, the panel's tab Prompt, `add --after ID`, `after:` in a task file).
+   from" list, the panel's tab Settings, `add --after ID`, `after:` in a task file).
    It stays in the queue, marked "Waits for ...", and the runner skips it
    until that task is done (or archived after it was done). Its first
    attempt then starts from the other task's branch, so its own branch
@@ -2670,6 +2726,14 @@ Decided in review (2026-10-18):
     and a handle has to stay where it was put. How the kept part is worked out
     does not change, no weekly "never above" comes back, and the margins and
     Codex's limits still have no handle.
+28. **A Settings tab for a task, and "Default" says what it is** (2026-12-23).
+    The settings of a task stood below its long prompt, where nothing said that
+    they were there, and its three limits in the Usage tab. Now they are in one
+    tab, Prompt has only the prompt, and Usage only figures (section 3, "The
+    task's panel"). The head of the panel left out what was not set, so one task
+    showed a model and another did not; now both values are always there ("Model
+    and effort"). Claude Code's own settings are read for that, and where they do
+    not settle the value the board says "Default" and does not guess.
 
 ## 15. Other agents (Codex)
 

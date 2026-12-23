@@ -170,15 +170,19 @@ def test_a_plan_without_a_window_is_known_without_a_reading(conn, plain_dir):
     assert task_usage.has_window(conn, "claude", {"weekly_pct": 1.0})
 
 
-def test_the_limits_are_edited_only_in_the_usage_tab():
+def test_the_limits_are_edited_only_in_the_settings_tab():
     script = (STATIC / "panel.js").read_text()
+    usage = (STATIC / "task-usage.js").read_text()
 
     def between(start, end):
         return script[script.index(f"function {start}("):script.index(f"function {end}(")]
 
-    edit = between("editHtml", "afterChoices")
+    prompt = between("promptFieldsHtml", "settingsFieldsHtml")
+    edit = between("settingsFieldsHtml", "showLimits")
     overview = between("overviewHtml", "usageLink")
     for name in ("budget", "max_windows", "use_leftover"):
-        assert name not in edit and name not in overview
+        assert f'name="{name}"' in edit
+        assert name not in prompt and name not in overview
+    assert "<form" not in usage and "<input" not in usage
     for name in ("detail.usage", "detail.runs", "week_spent", "Attempt"):
         assert name not in overview

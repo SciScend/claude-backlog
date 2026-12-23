@@ -11,6 +11,7 @@ __all__ = [
     "RepoInfo",
     "repo_info",
     "is_dirty",
+    "is_tracked",
     "changed_files",
     "commit_changes",
     "resolve_commit",
@@ -73,6 +74,12 @@ def repo_info(folder) -> RepoInfo | None:
         return None
     branch = git("symbolic-ref", "--quiet", "--short", "HEAD", cwd=folder, check=False)
     return RepoInfo(root=root, subdir=prefix.rstrip("/"), branch=branch)
+
+
+def is_tracked(path) -> bool:
+    """Is this file in git?"""
+    path = Path(path)
+    return bool(git("ls-files", "--", path.name, cwd=path.parent, check=False))
 
 
 def is_dirty(folder) -> bool:
