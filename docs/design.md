@@ -2541,7 +2541,7 @@ Decided in review (2026-10-18):
     There is no setting to switch it on.
 23. **A Usage tab for a task, with a forecast for information** (2026-12-23).
     What a task may use and what it used was spread over Overview (the budget,
-    the attempts), Prompt and settings (the windows) and the log, so "is this a
+    the attempts), Prompt (the windows) and the log, so "is this a
     lot?" had no answer in one place. Now each of these facts stands only in
     the task's Usage tab (section 3), and what other tabs need of them is a
     link. The cards stay as they are: fuller cards are harder to scan. Item 20

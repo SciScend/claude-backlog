@@ -53,7 +53,7 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 | Side menu, 240 px, with the brand and version | Taken | The version is the installed one. |
 | Repository switcher: all, or one | Adapted | The projects of the tasks. Those with unfinished tasks come first, with their colour and number of open tasks. The choice holds for the board, List, Inbox, Live runs and Statistics, and is kept in the browser. |
 | "Active worktrees" count in the switcher | Adapted | The number of unfinished tasks. Worktrees are named in the task's panel. |
-| Menu: Board, List | Taken | |
+| Menu: Board, List | Taken | The same two views open the board and the table. |
 | Menu: Approvals Inbox, with a count | Adapted | **Inbox**: nothing asks for approval, but questions, decisions and failed tasks wait for the person. The count is of what waits. |
 | Menu: Live Runs, with a pulsing dot | Taken | The dot is there while something runs; it does not pulse when all of it waits for a limit. |
 | Menu: Guardrails & Settings | Adapted | **Settings**. |
@@ -62,7 +62,7 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 | Daily spend against a cap | Adapted | There is no cap in dollars. The 5-hour window and the week lead, with their bars, marks and "Keep for me"; under them what the tasks cost today and in 7 days, which opens Statistics. |
 | Light/Dark button | Taken | The first choice is the one of the system. |
 | Button for Cmd/Ctrl+K | Taken | It names the key of the computer it runs on; on a phone it says Find. |
-| Header: title of the view | Taken | |
+| Header: title of the view | Taken | The name of the open view, in the same place. |
 | Header: counts of running, waiting, queued | Taken | A click goes to Live runs, the Inbox or the queue. "Waiting" is the count of the Inbox. |
 | Header: search by id, title, branch | Taken | Also by project, model and note. On the phone it opens from an icon. "/" goes to it. |
 | Header: Auto-Run on/off | Adapted | Two things here: **Away start** (start the queue when I am away), an on/off button in the same look, and **Run now**, which becomes **Stop** while the queue runs. |
@@ -76,12 +76,12 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 |---|---|---|
 | Column Backlog | Adapted | **On hold**. |
 | Column Planning | Dropped | No plan is approved here. A task whose prompt is being written is a card in the column it will go to. |
-| Column Running | Taken | |
+| Column Running | Taken | The tasks that run now, with what each does at the moment. |
 | Column Needs You, with a border | Adapted | **Needs attention**: failed tasks and tasks that used up their windows. |
 | Column Review / PR | Dropped | No review holds a task up. Finished work is in Done, with Merge in its panel. |
 | Column Done | Taken | Newest first. |
 | - | New | **Queue**, with the groups High, Normal and Low, whose order is the order of the work. |
-| Column head: dot, name, count | Taken | |
+| Column head: dot, name, count | Taken | The count is of the cards that the filters leave. |
 | Six columns of 292 px, scrolled sideways | Adapted | Five columns share the width; a column without cards is narrow. They all fit from 1366 px on. |
 | Drag a card to another column | Adapted | Only where it means something: to Queue and On hold as before, to Running (Run now) and from Running to On hold (Pause). |
 | Card: priority bars and id | Taken | The number of the task. Normal is grey, not blue. |
@@ -101,7 +101,7 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 
 | In the prototype | Here | How and why |
 |---|---|---|
-| Table of all tasks, a click opens the drawer | Taken | |
+| Table of all tasks, a click opens the drawer | Taken | Also the archived ones, under their own filter. |
 | Sorting by id, status, priority, ctx, cost | Taken | By every column, both ways, also with the keyboard; "ctx" is the steps. The priority is shown as bars, as on the cards. |
 | Column Title & Branch | Taken | With the project, in its colour. |
 | Column Agent / Mode | Adapted | Agent, model and effort. |
@@ -122,16 +122,16 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 | Approve & Resume | Adapted | What the item allows: Save answers and queue it, Mark as settled, Run again, Retry the draft, Merge. |
 | Approve once & Remember | Dropped | There are no rules to remember. |
 | Deny with Feedback | Adapted | **Run again with a note**: the text goes to the task, which reads it at the start. |
-| The next gate is selected after an answer | Taken | |
+| The next gate is selected after an answer | Taken | So a list of questions can be answered one after another. |
 | Recently resolved | Taken | Decisions marked as settled, with Open again. |
-| Empty inbox | Taken | |
+| Empty inbox | Taken | It says that nothing waits, and that nothing here stops the other tasks. |
 
 ### Live runs
 
 | In the prototype | Here | How and why |
 |---|---|---|
 | A card for each running task, two in a row | Taken | One in a row below 1200 px. |
-| Pause button | Taken | |
+| Pause button | Taken | Stops the task and puts it on hold; its branch keeps the progress. |
 | Open Inspector | Taken | "Open task". |
 | Worktree, time, cost, ctx | Adapted | Branch, time, cost, part of the week, steps. |
 | Bar with the auto-compact line | Adapted | The segments of the steps, with the name of the current one. |
@@ -145,7 +145,7 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 | Drawer from the right, up to 672 px | Adapted | It does not cover the rest: another card can be clicked. Its left edge can be dragged. On the phone it fills the screen. |
 | Status select | Adapted | Only the changes that are possible now. |
 | Branch, worktree (a click copies) | Taken | Both can be copied. |
-| Agent, model, time, cost | Taken | |
+| Agent, model, time, cost | Taken | Under the title. The time is without the waits; the cost is explained in a tooltip. |
 | Amber banner with Approve and Deny | Adapted | What the task needs, with the action that solves it. |
 | Overview: specification prompt | Adapted | In the tab Prompt, where it can be changed; Overview shows its first lines with a link. |
 | Overview: acceptance criteria with ticks | Adapted | The task's own steps. The task ticks them, not the person. |
@@ -154,7 +154,7 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 | Overview: per-task budget | Adapted | The weekly budget of the task, in the tab Usage, with its forecast. |
 | Live Trace: blocks with tool, time, duration, result | Adapted | Rows of time, action, target and duration; a failed action is marked. The output is not copied into the events: it is in the full log, one click away. |
 | Steer agent mid-session | Adapted | **Note to the task**: the task reads it when it finishes the step it is at. |
-| Diff: totals, a button for each file, line numbers | Taken | |
+| Diff: totals, a button for each file, line numbers | Taken | The real diff of the task's branch against its base. |
 | Request Changes | Adapted | Run again with a note. |
 | Merge PR & Remove Worktree | Adapted | Merge into the base branch, as before; no pull request. |
 | Hooks & Config: hooks with their result | Dropped | Hooks belong to Claude Code's own settings; the board neither sets nor sees them. |
@@ -168,7 +168,7 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 | Title and specification prompt | Adapted | A description, from which Claude writes the prompt, or "Write it myself" with title and prompt. |
 | Repository | Adapted | The folder picker, which can reach any folder. |
 | Agent preset | Adapted | Claude, Codex or either, with the model and effort. |
-| Priority | Taken | |
+| Priority | Taken | High, Normal, Low, which are the groups of the queue. |
 | Permission mode | Dropped | There are none. |
 | Budget in dollars | Adapted | The weekly budget in percent and the most 5-hour windows. |
 | Blocked by | Adapted | "Start from": a branch, or after another task. |
@@ -204,7 +204,7 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 
 | In the prototype | Here | How and why |
 |---|---|---|
-| Hidden menu, opened by a button | Taken | |
+| Hidden menu, opened by a button | Taken | It also has the limits and "Start when I am away". |
 | Columns that slide sideways | Taken | With the names and counts of the columns above them, which can be tapped. |
 | Slots and spend only in the menu | Adapted | The two bars are always visible in one thin line, which opens the menu. |
 | Tables that are cut off | Adapted | Each row of List is a small card. |
