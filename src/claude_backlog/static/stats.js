@@ -119,13 +119,18 @@ function totalsHtml({ totals, before, days }) {
   </section>`;
 }
 
+const FIVE_HOURS = 5 * 3600;
+const dateOf = (ts) => new Date(ts * 1000).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+
 // The week that goes on, in 5-hour windows: of the tasks and of everything else.
 function weekHtml(week, both) {
   const about = (n) => (n == null ? "-" : `~${n >= 20 ? Math.round(n) : Number(n.toFixed(1))}`);
   const tile = (name, value, note) => `<div class="figure"><span class="figure-name">${name}</span><strong>${value}</strong><small>${note}</small></div>`;
   const average = week.average == null ? null : pct0(week.average);
-  const columns = week.windows.map((w) => ({ value: w.five_hour_pct, label: w.open ? "now" : whenShort(w.resets_at),
-    tip: `${pct0(w.five_hour_pct)} used${w.open ? " so far" : ""}\n${w.open ? "Resets" : "Reset"} ${when(w.resets_at)}${w.weekly_pct == null ? "" : `\nThe week was at ${pct0(w.weekly_pct)}`}` }));
+  // A window has the day it began on; one from the evening ends on the next.
+  const columns = week.windows.map((w) => ({ value: w.five_hour_pct, date: dateOf(w.resets_at - FIVE_HOURS),
+    label: w.open ? "now" : `${clockTime(w.resets_at - FIVE_HOURS)}-${clockTime(w.resets_at)}`,
+    tip: `${pct0(w.five_hour_pct)} used${w.open ? " so far" : ""}\n${dateOf(w.resets_at - FIVE_HOURS)} ${clockTime(w.resets_at - FIVE_HOURS)} to ${dateOf(w.resets_at)} ${clockTime(w.resets_at)}${w.weekly_pct == null ? "" : `\nThe week was at ${pct0(w.weekly_pct)}`}` }));
   const row = (w, name) => `<tr><th scope="row">${name}</th><td>${w.since ? "at least " : ""}${w.count}</td><td>${w.average == null ? "-" : pct0(w.average)}</td><td>${w.weekly_pct == null ? "-" : pct0(w.weekly_pct)}</td></tr>`;
   const name = `5-hour windows this week${both ? `, ${AGENT_NAMES[week.agent]}` : ""}`;
   return `<section class="card-box stat"><header class="stat-head"><h2>${name}</h2><span class="hint">Everything you use, not only the tasks. The week resets ${esc(when(week.resets_at))}.</span></header>
@@ -135,8 +140,8 @@ function weekHtml(week, both) {
       ${tile("A week fits, if full", about(week.fit_full), week.window_cost ? `one takes ~${Number(week.window_cost.toFixed(1))}% of the week` : "not known yet")}
       ${tile(`A week fits${average ? `, at ${average}` : ""}`, about(week.fit_average), average ? "used as much as until now" : "known after the first window")}
     </div>
-    ${columnsHtml({ name: "How much of each window of this week was used", columns, ticks: [0, 25, 50, 75, 100], tick: (v) => `${v}%`, css: "low" })}
-    ${week.since ? `<p class="hint">The windows before ${esc(when(week.since))} were not recorded. The figure in full windows has them, because it comes from the percent of the week.</p>` : ""}
+    ${columnsHtml({ name: "How much of each window of this week was used", columns, ticks: [0, 25, 50, 75, 100], tick: (v) => `${v}%`, css: "low dated" })}
+    ${week.since ? `<p class="hint">The windows before ${esc(`${dateOf(week.since)} ${clockTime(week.since)}`)} were not recorded. The figure in full windows has them, because it comes from the percent of the week.</p>` : ""}
     ${week.earlier.length ? `<details class="figures-table"><summary>The weeks before</summary><div class="table-place"><table class="numbers"><thead><tr><th scope="col">Reset</th><th scope="col">Windows</th><th scope="col">Used on average</th><th scope="col">Of the week</th></tr></thead><tbody>${week.earlier.map((w) => row(w, esc(when(w.resets_at)))).join("")}</tbody></table></div></details>` : ""}</section>`;
 }
 
@@ -153,7 +158,7 @@ const dayOf = (iso) => new Date(`${iso}T12:00:00`);
 const dayName = (iso, long) => dayOf(iso).toLocaleDateString([], { ...(long && { weekday: "short" }), day: "numeric", month: "short" });
 
 // Columns with a scale. `columns`: {value, label, tip}, the value null when it is not
-// known. `line`: a limit {value, name}.
+// known, and with a `date` for a second line under the label. `line`: a limit {value, name}.
 function columnsHtml({ name, columns, ticks, tick, line, css = "" }) {
   const top = ticks[ticks.length - 1];
   // About six names under the columns, the last one always; a phone shows every second.
@@ -162,7 +167,7 @@ function columnsHtml({ name, columns, ticks, tick, line, css = "" }) {
   return `<div class="chart ${css}${columns.length < 12 ? " few" : ""}"><div class="plot" tabindex="0" role="group" data-key="plot-${esc(name)}" aria-label="${esc(name)}: the arrow keys go through the columns">
     ${ticks.map((v) => `<span class="tick" style="bottom:${place(v)}"><b>${esc(tick(v))}</b></span>`).join("")}
     ${line ? `<span class="limit-line" style="bottom:${place(line.value)}"><b>${esc(line.name)}</b></span>` : ""}
-    <div class="columns-row">${columns.map((c, i) => `<div class="column" data-tip="${esc(c.tip)}"><i style="height:${c.value == null ? "2px" : place(c.value)}"${c.value == null ? ' class="unknown"' : c.value ? "" : ' class="zero"'}></i>${(columns.length - 1 - i) % every ? "" : `<span class="column-name${((columns.length - 1 - i) / every) % 2 ? " second" : ""}">${esc(c.label)}</span>`}</div>`).join("")}</div>
+    <div class="columns-row">${columns.map((c, i) => `<div class="column" data-tip="${esc(c.tip)}"><i style="height:${c.value == null ? "2px" : place(c.value)}"${c.value == null ? ' class="unknown"' : c.value ? "" : ' class="zero"'}></i>${(columns.length - 1 - i) % every ? "" : `<span class="column-name${((columns.length - 1 - i) / every) % 2 ? " second" : ""}">${esc(c.label)}${c.date ? `<br>${esc(c.date)}` : ""}</span>`}</div>`).join("")}</div>
   </div></div>`;
 }
 
