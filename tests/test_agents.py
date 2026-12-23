@@ -104,7 +104,7 @@ def test_a_claude_task_keeps_the_claude_pool(conn, plain_dir, plan, calls, make_
     run_queue(make_runner())
     (call,) = calls()
     assert agent_of_call(call) == "claude"
-    assert option(call, "-t") == "100" and option(call, "--reserve") == "50"
+    assert option(call, "-t") == "100" and option(call, "--keep") == "auto"
 
 
 def test_a_used_up_week_in_one_pool_lets_the_other_go_on(conn, plain_dir, plan, calls,

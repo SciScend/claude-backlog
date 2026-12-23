@@ -550,7 +550,8 @@ def test_the_budget_is_passed_to_nightshift(conn, plain_dir, calls, make_runner,
     assert args[args.index("--run-id") + 1].startswith(t["id"] + "-")
     assert args[args.index("--task-key") + 1] == t["id"]
     assert args[args.index("--task-budget") + 1] == expected_budget
-    assert args[args.index("--reserve") + 1] == "50"
+    assert args[args.index("--keep") + 1] == "auto"
+    assert "--reserve" not in args and "--keep-since" not in args
     assert ("--use-leftover" in args) == leftover
     # The common ceilings, which hold during a session, and a little early.
     assert args[args.index("--window-threshold") + 1] == "80"
@@ -561,7 +562,7 @@ def test_the_budget_is_passed_to_nightshift(conn, plain_dir, calls, make_runner,
     assert "--window-budget" not in args
     assert "--spend" not in args and "--week-of" not in args
     limits = json.loads(Path(args[args.index("--limits-file") + 1]).read_text())
-    assert limits == {"threshold": 100.0, "reserve": 50.0,
+    assert limits == {"threshold": 100.0, "keep": "auto", "keep_since": None,
                       "task_budget": float(expected_budget), "use_leftover": leftover,
                       "window_threshold": 80.0,
                       "max_windows": 6, "window_margin": 3.0, "week_margin": 1.0}
@@ -578,9 +579,26 @@ def test_a_saved_never_above_for_the_week_has_no_effect(conn, plain_dir, calls,
     args = calls()[0]["args"]
     assert args[args.index("--agent") + 1] == agent
     assert args[args.index("-t") + 1] == "100"
-    assert args[args.index("--reserve") + 1] == "50"
     limits = json.loads(Path(args[args.index("--limits-file") + 1]).read_text())
-    assert (limits["threshold"], limits["reserve"]) == (100, 50)
+    assert limits["threshold"] == 100
+    if agent == "claude":
+        assert args[args.index("--keep") + 1] == limits["keep"] == "auto"
+        assert "reserve" not in limits, "one of before that still runs keeps its share"
+    else:
+        assert args[args.index("--reserve") + 1] == "50"
+        assert limits["reserve"] == 50 and "keep" not in limits
+
+
+def test_what_i_keep_by_hand_is_passed_with_the_time_i_set_it(conn, plain_dir, calls,
+                                                              make_runner):
+    since = settings.update(conn, {"keep": 32.5})["keep_since"]
+    tasks.create(conn, "x", plain_dir)
+    run_queue(make_runner())
+    args = calls()[0]["args"]
+    assert args[args.index("--keep") + 1] == "32.5"
+    assert float(args[args.index("--keep-since") + 1]) == pytest.approx(since, abs=0.001)
+    limits = json.loads(Path(args[args.index("--limits-file") + 1]).read_text())
+    assert (limits["keep"], limits["keep_since"]) == (32.5, since)
 
 
 def test_a_spent_budget_rests_the_task_and_the_queue_goes_on(conn, tmp_path, task_plans,

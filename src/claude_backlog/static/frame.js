@@ -103,11 +103,26 @@ function renderMenu() {
 
 // --- usage: the two bars and "keep for me" ----------------------------------------------
 
-// When "keep for me" leaves less than this many points of the week, the tasks
-// get almost nothing until the user's share shrinks.
+// When a "keep for me" set by hand leaves less than this many points of the week, the
+// tasks get almost nothing until the weekly reset.
 const LITTLE_ROOM = 10;
 
-const littleRoom = (reserve) => 100 - Number(reserve) < LITTLE_ROOM;
+const littleRoom = (keep) => 100 - Number(keep) < LITTLE_ROOM;
+
+// What is kept for the user now, in percent, and whether they set it by hand. Automatic
+// is nightshift's plan; without a reading of the usage its value is not known (null).
+function keepNow() {
+  const { settings: s, usage } = state;
+  if (s.keep != null) return { value: s.keep, manual: true };
+  const sh = usage.usage && usage.usage.shares;
+  return { value: sh && sh.mode === "auto" ? sh.kept : null, manual: false };
+}
+
+const keepPct = ({ value, manual }) => (value == null ? "-" : manual ? pct1(value) : pct0(value));
+const keepHow = ({ manual }) => (manual ? "Set by you until the weekly reset" : "Automatic, goes down about 14% a day");
+
+// The value of the common limit `key` that holds now.
+const limitNow = (key) => (key === "keep" ? keepNow().value : state.settings[key]);
 
 // The limits the user moved with a mark and has not saved yet, by the name of
 // the setting, and the drag that is going on.
@@ -119,7 +134,7 @@ let drag = null; // {key, x, width, from, before}
 // from the right end of the bar.
 const MARKS = {
   window_limit: { min: 1, text: (value) => `Never above ${pct1(value)}`, where: " in 5 hours" },
-  reserve: { min: 0, text: (value) => `Keep for me ${pct1(value)}`, where: "", fromRight: true },
+  keep: { min: 0, text: (value) => `Keep for me ${pct1(value)}`, where: "", fromRight: true },
 };
 
 // From a value to its place on the bar in percent, and back.
@@ -132,7 +147,7 @@ function fillClass(pct, limit) {
 }
 
 // One bar: the window's usage, from where it is alarming, and the reset.
-function renderBar(name, pct, resets, limit, hover) {
+function renderBar(name, pct, resets, limit) {
   const row = $(`.meter-row[data-bar="${name}"]`);
   const known = pct != null;
   $(".meter-pct", row).textContent = known ? pct0(pct) : "-";
@@ -142,72 +157,54 @@ function renderBar(name, pct, resets, limit, hover) {
   const reset = $(".meter-reset", row);
   reset.textContent = known && resets ? `resets in ${left(resets - nowSeconds())}` : "";
   reset.title = known && resets ? `Resets ${when(resets)}` : "";
-  row.title = hover;
 }
 
 // The handle of the common limit `key`, with its value while it is dragged.
 function renderHandle(key, hover) {
   const mark = $(`[data-mark="${key}"]`);
-  const value = proposed[key] ?? state.settings[key];
-  const text = MARKS[key].text(value);
+  const value = proposed[key] ?? limitNow(key);
+  const bubble = $(".meter-value", mark.parentElement);
+  mark.hidden = value == null;
+  bubble.hidden = mark.hidden || !(drag && drag.key === key);
+  if (mark.hidden) return;
+  const kept = key === "keep" && !(key in proposed) ? keepNow() : null;
+  const text = kept ? `Keep for me ${keepPct(kept)}` : MARKS[key].text(value);
   const place = markPlace(key, value);
-  mark.hidden = false;
   mark.style.left = `${place}%`;
   mark.classList.toggle("unsaved", key in proposed);
   mark.title = key in proposed ? `${text}: not saved yet.` : hover;
-  mark.setAttribute("aria-valuenow", value);
-  mark.setAttribute("aria-valuetext", text);
-  const bubble = $(".meter-value", mark.parentElement);
-  bubble.hidden = !(drag && drag.key === key);
+  mark.setAttribute("aria-valuenow", Math.round(value * 10) / 10);
+  mark.setAttribute("aria-valuetext", kept ? `${text}, ${kept.manual ? "set by you" : "automatic"}` : text);
   // It stays inside the menu at both ends of the bar.
   bubble.style.left = `${Math.min(74, Math.max(26, place))}%`;
   bubble.textContent = text;
 }
 
-// Where the tasks stop in the week now, from the shares nightshift reports:
-// all that is not kept for the user, less the margin. Null when not known.
-function weekStop(sh) {
-  return sh ? Math.max(0, sh.ceiling - state.settings.week_margin) : null;
+// Where the tasks stop in the week now: all that is not kept for the user, less the
+// margin. Null when not known.
+function weekStop() {
+  const { value } = keepNow();
+  return value == null ? null : Math.max(0, 100 - value - state.settings.week_margin);
 }
-
-// In words, for the handle and for Settings.
-function weekStopText(sh) {
-  const stop = weekStop(sh);
-  // An estimate while something is kept: it depends on the split.
-  const at = sh.kept > 0 ? `~${pct0(stop)}` : pct1(stop);
-  return isKept(sh) ? `The tasks stop at ${at} now, because ~${pct0(sh.kept)} is still kept for you.`
-    : `The tasks stop at ${at} now; nothing more is kept for you.`;
-}
-
-// Whether a part of the week is still kept for the user, as far as it is known.
-const isKept = (sh) => Boolean(sh) && sh.kept >= 0.5;
 
 // The stripes at the end of the week's bar are what is kept now. The element is as
 // long as the bar and this cuts it, so its ends are as round as those of the bar.
-const keptCut = (sh) => `inset(0 0 0 ${Math.max(0, 100 - sh.kept)}%)`;
+const keptCut = (value) => `inset(0 0 0 ${100 - value}%)`;
 
-function renderKept(sh) {
+// "Keep for me" on the week's bar and under it: the stripes, the handle where they begin,
+// the one number, and the way back to automatic.
+function renderKept() {
+  const kept = keepNow();
   const zone = $(".meter-row .kept");
-  zone.hidden = !isKept(sh);
-  if (!zone.hidden) zone.style.clipPath = keptCut(sh);
+  zone.hidden = !kept.value;
+  if (!zone.hidden) zone.style.clipPath = keptCut(kept.value);
   $(".kept-sign").hidden = zone.hidden;
-}
-
-// The handle stands at the setting, which is not where the tasks stop.
-function reserveText(sh) {
-  return `${MARKS.reserve.text(state.settings.reserve)}. ${sh ? `${weekStopText(sh)} ` : ""}Drag it to change your share.`;
-}
-
-// How the week is split, and what time still allows when that is less than
-// the rest of the week.
-function weekHover(u) {
-  const sh = u && u.shares;
-  if (!sh) return "";
-  let text = `You ~${pct0(sh.mine)}, tasks ~${pct0(sh.tasks)}.`;
-  if (sh.max_by_reset != null && sh.max_by_reset < 100 - u.weekly_pct) {
-    text += ` At most ~${pct0(sh.max_by_reset)} more can be used before the reset.`;
-  }
-  return text;
+  $('[data-mark="keep"]').classList.toggle("manual", kept.manual);
+  renderHandle("keep", keepHow(kept));
+  const open = $('[data-limit-open="keep"]');
+  $("strong", open).textContent = keepPct(kept);
+  open.title = keepHow(kept);
+  $("#keep-auto").hidden = !kept.manual || open.hidden;
 }
 
 function windowLimitText() {
@@ -219,41 +216,37 @@ function windowLimitText() {
 function renderUsage() {
   const { usage, settings: s } = state;
   const u = usage.usage;
-  const sh = u && u.shares;
   for (const key of Object.keys(proposed)) {
-    if (proposed[key] === s[key] && !(drag && drag.key === key)) delete proposed[key];
+    if (proposed[key] === limitNow(key) && !(drag && drag.key === key)) delete proposed[key];
   }
-  renderBar("window", u ? u.five_hour_pct : null, u && u.five_hour_resets, s.window_limit, "");
+  renderBar("window", u ? u.five_hour_pct : null, u && u.five_hour_resets, s.window_limit);
   renderHandle("window_limit", `${windowLimitText()} Drag it to change the ceiling.`);
-  renderBar("week", u ? u.weekly_pct : null, u && u.weekly_resets, weekStop(sh), weekHover(u));
-  renderKept(sh);
-  renderHandle("reserve", reserveText(sh));
+  renderBar("week", u ? u.weekly_pct : null, u && u.weekly_resets, weekStop());
+  renderKept();
   const problem = $("#meter-problem");
   problem.hidden = Boolean(u);
   problem.textContent = usage.error ? `Usage unknown: ${usage.error}` : "Reading usage...";
 
-  $('[data-limit-open="reserve"] strong').textContent = pct1(s.reserve);
-  $("#reserve-left").textContent = !sh || !(s.reserve > 0) ? ""
-    : isKept(sh) ? `, ~${pct0(sh.kept)} left` : ", used up";
   renderMarksForm();
   renderLimitWarning();
-  renderUsageLine(u, sh);
+  renderUsageLine(u);
 }
 
 // The same two bars on the phone, under the header: only to see.
-function renderUsageLine(u, sh) {
+function renderUsageLine(u) {
   const line = (limit) => `<span class="stop" style="left:${Math.min(100, limit)}%"></span>`;
-  const kept = isKept(sh) ? `<span class="kept" style="clip-path:${keptCut(sh)}"></span>` : "";
+  const keep = keepNow().value;
+  const kept = keep ? `<span class="kept" style="clip-path:${keptCut(keep)}"></span>` : "";
   const part = (name, pct, limit, mark) => `<span>${name}<span class="bar"><span class="fill ${fillClass(pct, limit) || "ok"}" style="width:${Math.min(100, pct || 0)}%"></span>${mark}</span><strong>${pct == null ? "-" : pct0(pct)}</strong></span>`;
   setHtml($("#usage-line"), part("5 hours", u && u.five_hour_pct, state.settings.window_limit, line(state.settings.window_limit))
-    + part("Week", u && u.weekly_pct, weekStop(sh), kept));
+    + part("Week", u && u.weekly_pct, weekStop(), kept));
 }
 
 // The warning shows only while "keep for me" is being changed.
 function renderLimitWarning() {
   if (drag) return; // nothing moves during a drag
-  const form = $('form[data-limit="reserve"]');
-  const value = proposed.reserve ?? (form.hidden ? null : form.value.value || state.settings.reserve);
+  const form = $('form[data-limit="keep"]');
+  const value = proposed.keep ?? (form.hidden ? null : form.value.value || null);
   $("#limit-warning").hidden = value == null || !littleRoom(value);
 }
 
@@ -262,8 +255,10 @@ function editLimit(key, open, focus = true) {
   const button = $(`[data-limit-open="${key}"]`);
   form.hidden = !open;
   button.hidden = open;
+  renderKept();
   if (open) {
-    form.value.value = state.settings[key];
+    const value = limitNow(key);
+    form.value.value = value == null ? "" : key === "keep" && !keepNow().manual ? Math.round(value) : value;
     form.value.select();
   } else if (focus) {
     button.focus();
@@ -274,14 +269,14 @@ function editLimit(key, open, focus = true) {
 // What the board says after a limit is saved. Call it before saving: it
 // compares the new value with the old one.
 function limitSaved(key, value) {
-  if (key === "reserve") return `${pct1(value)} of the week is kept for you.`;
+  if (key === "keep") return value == null ? "Keep for me is automatic again." : `${pct1(value)} of the week is kept for you until the weekly reset.`;
   return value >= 100 ? "The 5 hours have no ceiling." : `No task works with the 5 hours above ${pct1(value)}.`;
 }
 
 // More room does not start a queue that has stopped.
 function runNowHint(changes) {
   const room = Object.entries(changes).some(([key, value]) => (
-    key === "reserve" ? value < state.settings[key] : value > state.settings[key]));
+    key === "keep" ? value != null && value < limitNow(key) : value > state.settings[key]));
   const waits = state.runner.state === "idle" && state.tasks.some((t) => t.status === "queued");
   return room && waits ? " Press Run now to go on with the queue." : "";
 }
@@ -290,6 +285,7 @@ async function saveLimit(key) {
   const form = $(`form[data-limit="${key}"]`);
   if (!form.reportValidity()) return;
   const value = Number(form.value.value);
+  // Saving the automatic value sets it by hand: from then on it stays.
   if (value !== state.settings[key]) {
     const changes = { [key]: value };
     if (!(await act(api("PUT", "/api/settings", changes), limitSaved(key, value) + runNowHint(changes)))) return;
@@ -297,7 +293,14 @@ async function saveLimit(key) {
   editLimit(key, false);
 }
 
+// "Back to automatic", in the menu.
+async function keepAutomatic() {
+  const changes = { keep: null };
+  if (await act(api("PUT", "/api/settings", changes), limitSaved("keep", null))) $('[data-limit-open="keep"]').focus();
+}
+
 function setupLimits() {
+  $("#keep-auto").addEventListener("click", keepAutomatic);
   for (const button of $$("[data-limit-open]")) {
     button.addEventListener("click", () => { if (state) editLimit(button.dataset.limitOpen, true); });
   }
@@ -358,10 +361,10 @@ async function saveMarks() {
 
 const inRange = (key, value) => Math.min(100, Math.max(MARKS[key].min, value));
 
-// Whole percents. The setting itself may have a fraction (from Settings), and
-// the mark can be put back on it.
+// Whole percents. The value that holds may have a fraction (automatic, or from Settings),
+// and the mark can be put back on it.
 function markValue(key, raw) {
-  const old = state.settings[key];
+  const old = limitNow(key);
   return Math.abs(raw - old) < 0.5 ? old : inRange(key, Math.round(raw));
 }
 
@@ -383,7 +386,7 @@ function setupMark(mark, key) {
     mark.setPointerCapture(e.pointerId);
     drag = {
       key, x: e.clientX, width: mark.parentElement.getBoundingClientRect().width,
-      from: proposed[key] ?? state.settings[key], before: proposed[key],
+      from: proposed[key] ?? limitNow(key), before: proposed[key],
     };
     renderUsage(); // shows the value
   });
@@ -391,7 +394,7 @@ function setupMark(mark, key) {
     if (!drag || drag.key !== key) return;
     const place = markPlace(key, drag.from) + ((e.clientX - drag.x) / drag.width) * 100;
     const value = markValue(key, markPlace(key, place));
-    if (value !== (proposed[key] ?? state.settings[key])) propose(key, value);
+    if (value !== (proposed[key] ?? limitNow(key))) propose(key, value);
   });
   // The browser took the pointer away: as if the mark was not moved.
   mark.addEventListener("pointercancel", () => {
@@ -419,7 +422,7 @@ function setupMark(mark, key) {
     if (!step) return;
     e.preventDefault();
     if (drag) return;
-    const value = proposed[key] ?? state.settings[key];
+    const value = proposed[key] ?? limitNow(key);
     propose(key, inRange(key, step > 0 ? Math.floor(value) + 1 : Math.ceil(value) - 1));
   });
 }

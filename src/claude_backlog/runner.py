@@ -68,7 +68,7 @@ UNFINISHED = {"limit", "deferred", "usage-unknown", "week-ended", "budget",
 # the task's weekly budget in it is spent (exit 7). Design section 15.
 SWITCH_RESULTS = {"limit", "usage-unknown", "budget"}
 # nightshift's weekly ceiling (-t): the whole week. What the tasks leave free
-# is what is kept for me (--reserve) and the margin (design section 4).
+# is what is kept for me (--keep, --reserve) and the margin (design section 4).
 WEEK_LIMIT = 100.0
 # The points that must be free below where the tasks stop, in the week and in
 # the 5-hour window, for a session to start (design section 4).
@@ -1343,16 +1343,36 @@ def append_log_line(log_path, text) -> None:
         f.write(f"{stamp} - INFO - {text}\n")
 
 
+def kept_for_me(conf, agent) -> dict:
+    """What nightshift keeps of the week of ``agent``, by the names of the
+    limits file."""
+    if agent != "claude":
+        return {"reserve": float(conf[f"{agent}_reserve"])}
+    if conf["keep"] is None:
+        return {"keep": "auto", "keep_since": None}
+    return {"keep": float(conf["keep"]), "keep_since": conf["keep_since"]}
+
+
+def keep_args(conf, agent) -> list[str]:
+    """The same as options."""
+    kept = kept_for_me(conf, agent)
+    if "reserve" in kept:
+        return ["--reserve", f"{kept['reserve']:g}"]
+    if kept["keep"] == "auto":
+        return ["--keep", "auto"]
+    return ["--keep", f"{kept['keep']:g}", "--keep-since", f"{kept['keep_since']:.3f}"]
+
+
 def limits_of(conf, task, agent=None) -> dict:
     """The limits nightshift reads from a task's limits file (design
     section 4, "Ceilings and budgets"). "Keep for me" is that of the pool of
-    the agent that does the task (design section 15)."""
+    the agent that does the task: a permanent share for Codex (design section
+    15), the daily plan or the value I set for Claude."""
     agent = agent or tasks.agent_of(task, conf.get("default_agent", "claude"))
-    prefix = "" if agent == "claude" else f"{agent}_"
     budget = task.get("budget")
     return {
         "threshold": WEEK_LIMIT,
-        "reserve": float(conf[f"{prefix}reserve"]),
+        **kept_for_me(conf, agent),
         "task_budget": float(budget if budget is not None else conf["budget"]),
         "use_leftover": bool(task.get("use_leftover")),
         "window_threshold": float(conf["window_limit"]),
@@ -1376,8 +1396,9 @@ def write_limits(conf, task, agent=None) -> Path:
 def budget_args(conf, task, limits_file, agent=None) -> list[str]:
     """nightshift's options for the limits of all tasks, which hold during a
     session too, and the task's weekly budget."""
+    agent = agent or tasks.agent_of(task, conf.get("default_agent", "claude"))
     limits = limits_of(conf, task, agent)
-    args = ["--reserve", f"{limits['reserve']:g}", "--task-key", task["id"],
+    args = [*keep_args(conf, agent), "--task-key", task["id"],
             "--task-budget", f"{limits['task_budget']:g}",
             "--hard-stop", "--week-margin", f"{limits['week_margin']:g}",
             "--min-week-left", str(ROOM_TO_START),

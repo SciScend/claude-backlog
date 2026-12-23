@@ -13,6 +13,7 @@ from claude_nightshift import __version__, agents, control, events
 from claude_nightshift.budget import (
     DEFAULT_MIN_WINDOW_LEFT,
     Budget,
+    keep_arg,
     margin_arg,
     max_windows_arg,
     spend_arg,
@@ -33,6 +34,7 @@ from claude_nightshift.runner import (
     window_clock_thread,
 )
 from claude_nightshift.session import set_session_file
+from claude_nightshift.share import AUTO
 from claude_nightshift.status import set_status_file
 from claude_nightshift.timeutil import fmt_epoch, parse_duration
 from claude_nightshift.usage import Usage, fetch_usage
@@ -64,6 +66,7 @@ EPILOG = """Examples:
   claude-nightshift --run-id b --spend auto --spend-share 2 "one of two runs"
   claude-nightshift --week-of now "stop at the weekly reset"
   claude-nightshift -t 95 --reserve 50 --run-id t-1 --task-key t --task-budget 15 "a task"
+  claude-nightshift --keep auto "leave me a part of the week that goes down each day"
   claude-nightshift --window-threshold 50 "leave half of each 5-hour window for me"
   claude-nightshift -t 90 --hard-stop --week-margin 1 --run-id a "never past 89%"
   claude-nightshift -t 100 --week-of now --next-threshold 50 "this week, then half of the next"
@@ -191,6 +194,17 @@ def build_parser() -> argparse.ArgumentParser:
                              "--use-leftover. No session starts while the week's "
                              "usage would reach --threshold minus the kept part; the "
                              "run waits instead (default: 0)")
+    parser.add_argument("--keep", type=keep_arg, default=None, metavar="auto|PCT",
+                        help="Keep a part of the week for yourself; all tasks stop at "
+                             "--threshold minus it. auto: a daily plan, 100%% less a "
+                             "seventh of the week for each day that has begun since "
+                             "the weekly reset, at least 10%%, and 0 in the last 10 "
+                             "hours before the reset. PCT: exactly that much. Wins "
+                             "over --reserve (default: off)")
+    parser.add_argument("--keep-since", type=float, default=None, metavar="EPOCH",
+                        help="When --keep PCT was set (unix time): it holds until the "
+                             "reset of that week, then auto does (default: PCT holds "
+                             "every week)")
     parser.add_argument("--task-key", type=str, default=None, metavar="KEY",
                         help="The task this run belongs to: runs with the same key "
                              "share one --task-budget (default: the --run-id)")
@@ -207,9 +221,12 @@ def build_parser() -> argparse.ArgumentParser:
                              "session. Needs --run-id (default: no such budget)")
     parser.add_argument("--use-leftover", action="store_true",
                         help="With --task-budget: go on past the budget with the part "
-                             "of the --reserve that was released and not used yet")
+                             "of the --reserve that was released and not used yet, "
+                             "or with --keep while there is room below where all "
+                             "tasks stop")
     parser.add_argument("--limits-file", type=str, default=None, metavar="FILE",
-                        help="JSON file with any of threshold, reserve, task_budget, "
+                        help="JSON file with any of threshold, reserve, keep, "
+                             "keep_since, task_budget, "
                              "use_leftover, window_threshold, window_budget, "
                              "window_margin, week_margin, max_windows; read again "
                              "before every "
@@ -230,7 +247,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--week-margin", type=margin_arg, default=0.0,
                         metavar="POINTS",
                         help="Stop this many points before --threshold, and before "
-                             "what --reserve keeps below it (default: 0)")
+                             "what --keep or --reserve keeps below it (default: 0)")
     parser.add_argument("--min-week-left", type=margin_arg, default=0.0,
                         metavar="POINTS",
                         help="Do not start a session unless this many points of the "
@@ -312,7 +329,7 @@ def build_parser() -> argparse.ArgumentParser:
                              "(default: 3)")
     parser.add_argument("--hard-stop", action="store_true",
                         help="Terminate a RUNNING session once --threshold (less what "
-                             "--reserve keeps) is reached; off by default. With "
+                             "--keep or --reserve keeps) is reached; off by default. With "
                              "--run-id the usage is checked like --spend, and the "
                              "session goes on later when there is room again; "
                              "without it, every --interval seconds, and the run ends")
@@ -359,7 +376,7 @@ def capabilities() -> dict:
 def usage_as_json(usage, runs=None, shares=None, window_cost=None, requested=False,
                   read_at=None, extra_task=None):
     """The ``--usage-json`` document for a Usage snapshot, the ledger's runs
-    and, with ``--reserve``, the shares of the week. ``requested``: this call
+    and, with ``--keep`` or ``--reserve``, the shares of the week. ``requested``: this call
     asked for the usage. ``read_at``: when the weekly and the 5-hour figure
     were read, when not together. ``extra_task``: whether the figures allow one
     more task near the end of the window (:mod:`claude_nightshift.extra`)."""
@@ -438,6 +455,7 @@ def print_usage_json(args) -> int:
                           "requested": requested}))
         return int(Outcome.USAGE_UNKNOWN)
     budget = Budget(args.threshold, reserve=args.reserve, ledger=ledger,
+                    keep=args.keep, keep_since=args.keep_since,
                     window_threshold=args.window_threshold,
                     window_margin=args.window_margin, week_margin=args.week_margin)
     shares = (None if usage.weekly_pct is None else
@@ -506,7 +524,12 @@ def log_banner(args, budget, claude_cmd) -> None:
     elif args.week_of is not None:
         logger.info(f"  Week          : the one current at {fmt_epoch(args.week_of)}; "
                     f"stop when the weekly limit resets")
-    if budget.reserve:
+    if budget.keep is not None:
+        how = ("by the daily plan" if budget.keep == AUTO
+               else f"{budget.keep:g}% of the week"
+               + (", until the weekly reset" if budget.keep_since else ""))
+        logger.info(f"  Kept for you  : {how}")
+    elif budget.reserve:
         logger.info(f"  Kept for you  : {budget.reserve:g}% of the week, released as "
                     f"the week goes by")
     if budget.task_budget is not None:
@@ -655,6 +678,8 @@ def main(argv=None) -> int:
         week_of=args.week_of,
         next_threshold=args.next_threshold,
         reserve=args.reserve,
+        keep=args.keep,
+        keep_since=args.keep_since,
         task_budget=args.task_budget,
         use_leftover=args.use_leftover,
         limits_file=args.limits_file,

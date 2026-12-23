@@ -530,6 +530,6 @@ def test_the_service_records_and_the_queue_goes_on(conn, make_task, task_plans, 
              (tmp_path / "usage-calls.jsonl").read_text().splitlines()]
     # The other requests are for the windows of the week, whatever the queue does.
     assert sum("shared" in args and "1200" not in args for args in asked) == 1
-    assert all("--reserve" in args for args in asked)
+    assert all("--keep" in args for args in asked)
     assert [tasks.get(conn, t)["status"] for t in (one, two)] == ["done", "done"]
     assert before < db.revision(conn)

@@ -34,7 +34,7 @@ def nightshift_command() -> list[str]:
 # The protocol of nightshift's options, exit codes, files and JSON output
 # that this board is written for (claude_nightshift.events.PROTOCOL). Both
 # packages raise it together (design section 2, "The contract").
-PROTOCOL = 7
+PROTOCOL = 8
 
 
 @functools.cache
@@ -222,7 +222,7 @@ class UsageCache:
 
     def __init__(self, max_age=300, extra_args=None):
         self.max_age = max_age
-        # Returns more nightshift arguments (-t, --reserve), so --usage-json
+        # Returns more nightshift arguments (-t, --keep), so --usage-json
         # also says how the week is shared.
         self.extra_args = extra_args or (lambda: [])
         self.value = None
@@ -232,9 +232,16 @@ class UsageCache:
 
     def get(self, force=False) -> dict:
         with self._lock:
-            if force or time.time() - self.read_at > self.max_age:
+            now = time.time()
+            if force or now - self.read_at > self.max_age or self._changed(now):
                 self._read()
             return {"usage": self.value, "error": self.error, "read_at": self.read_at}
+
+    def _changed(self, now) -> bool:
+        """Does nightshift keep another part of the week now than when this was
+        read (a new day of its plan, or a new week)?"""
+        at = ((self.value or {}).get("shares") or {}).get("changes_at")
+        return bool(at) and self.read_at < at <= now
 
     def expire(self) -> None:
         """The next ``get`` reads again."""

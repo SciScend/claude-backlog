@@ -26,6 +26,7 @@ __all__ = [
     "STALE_SECONDS",
     "WEEK",
     "Budget",
+    "keep_arg",
     "load_cost_samples",
     "margin_arg",
     "max_windows_arg",
@@ -147,6 +148,11 @@ def threshold_arg(value):
     return pct
 
 
+def keep_arg(value):
+    """Parse --keep: ``auto`` or a percentage of the week."""
+    return share.AUTO if value == share.AUTO else threshold_arg(value)
+
+
 def window_threshold_arg(value):
     """Parse --window-threshold: a 5-hour usage in percent, above 0."""
     try:
@@ -259,7 +265,7 @@ class Budget:
                         the run stops at the second reset.
 
     The limits a wrapper shares between its tasks (``--window-threshold``,
-    ``--threshold`` with ``--reserve``, and the task's own ``--task-budget``
+    ``--threshold`` with ``--keep`` or ``--reserve``, and the task's own ``--task-budget``
     and ``--window-budget``) also hold during a session: :meth:`session_stop`.
 
     Rules 2 and 3 need to know what one full 5-hour window costs in weekly
@@ -274,7 +280,7 @@ class Budget:
                  use_leftover=False, limits_file=None, window_threshold=100.0,
                  window_budget=None, window_margin=0.0, week_margin=0.0,
                  min_week_left=0.0, hard_stop=False, windows_used=None,
-                 clock=time.time):
+                 clock=time.time, keep=None, keep_since=None):
         self.threshold = threshold
         # Usage comes in whole percent and with a delay, so a run can stop
         # this many points before the 5-hour and the weekly ceiling.
@@ -292,6 +298,10 @@ class Budget:
         # Shares of the week (share.py): the user's reserve, released as the
         # week goes by, and this task's weekly budget over all its runs.
         self.reserve = float(reserve or 0.0)
+        # Or by the daily plan ("auto"), or the percent the user set in the week
+        # that was going on at ``keep_since``. None: the reserve holds.
+        self.keep = keep
+        self.keep_since = keep_since
         self.task_budget = task_budget
         # What the task may spend of each 5-hour window, or None.
         self.window_budget = window_budget or None
@@ -343,7 +353,7 @@ class Budget:
 
         # Why the last check() refused: "run_budget" (this run's share is spent:
         # --max-windows or the auto run ceiling), "weekly_limit" (--threshold),
-        # "task_budget", "window_budget", "wait_reserve" (--reserve),
+        # "task_budget", "window_budget", "wait_reserve" (--keep, --reserve),
         # "week_ended" (--week-of) or "wait_week" (--threshold reached in the
         # first week with --next-threshold: wait for the weekly reset).
         self.stop_kind = None
@@ -628,7 +638,7 @@ class Budget:
                 return False, reason
 
         detail = f"7-day usage {pct:.1f}%, {name} {self.run_ceiling:.1f}%"
-        if self.shares is not None and self.reserve:
+        if self.shares is not None and self.keeps:
             detail += f", kept for you {self.shares.kept:.1f}%"
         if self.task_budget is not None and self.ledger:
             detail += (f", task spent {self.task_spent():.1f}% of "
@@ -645,14 +655,19 @@ class Budget:
     # --- shares of the week ------------------------------------------------
 
     @property
+    def keeps(self) -> bool:
+        """Is a part of the week kept for the user?"""
+        return self.keep is not None or bool(self.reserve)
+
+    @property
     def shares_enabled(self) -> bool:
-        return (bool(self.reserve) or self.task_budget is not None
+        return (self.keeps or self.task_budget is not None
                 or self.window_budget is not None or bool(self.limits_file))
 
     # The limits --limits-file may change.
     LIMITS = ("threshold", "reserve", "task_budget", "use_leftover",
               "window_threshold", "window_budget", "window_margin", "week_margin",
-              "max_windows")
+              "max_windows", "keep", "keep_since")
 
     def limits(self) -> tuple:
         """The limits as they are now, to notice a change."""
@@ -662,7 +677,7 @@ class Budget:
         """Take changed limits from ``--limits-file`` (JSON with any of
         ``threshold``, ``reserve``, ``task_budget``, ``use_leftover``,
         ``window_threshold``, ``window_budget``, ``window_margin``,
-        ``week_margin``, ``max_windows``)."""
+        ``week_margin``, ``max_windows``, ``keep``, ``keep_since``)."""
         if not self.limits_file:
             return
         with self._limits_lock:
@@ -687,6 +702,10 @@ class Budget:
             value = limits[key]
             if key == "use_leftover":
                 value = bool(value)
+            elif key == "keep":
+                value = value if value in (None, share.AUTO) else float(value)
+            elif key == "keep_since":
+                value = float(value) if value else None
             elif key == "max_windows":
                 if not value or self.requested_windows == "auto":
                     continue
@@ -790,8 +809,16 @@ class Budget:
                 setattr(out, resets, my_resets or seen_resets)
         return out
 
+    def _keep(self) -> share.Keep:
+        return share.Keep(None if self.keep == share.AUTO else self.keep,
+                          self.keep_since)
+
     def compute_shares(self, weekly_pct, weekly_resets):
         week = self.ledger.week() if self.ledger else {"tasks": 0.0, "overspent": 0.0}
+        if self.keep is not None:
+            return share.compute_keep(weekly_pct, weekly_resets, self.clock(),
+                                      self._keep(), self.threshold, week["tasks"],
+                                      week["overspent"], self.window_cost)
         return share.compute(weekly_pct, weekly_resets, self.clock(),
                              self.reserve, self.threshold, week["tasks"],
                              week["overspent"], self.window_cost)
@@ -814,7 +841,9 @@ class Budget:
         spent = self.task_spent()
         if spent < self.task_budget:
             return None
-        if self.use_leftover and shares is not None and shares.leftover > 0:
+        if self.use_leftover and (self.keep is not None or (
+                shares is not None and shares.leftover > 0)):
+            # With --keep the line where all tasks stop holds it, no other rule.
             return None
         now = self.clock()
         resets = self._resets
@@ -848,7 +877,7 @@ class Budget:
                 f"{self.window_budget:g}%; try again at {fmt_epoch(retry)}")
 
     def share_check(self, usage):
-        """The gate's part for ``--reserve`` and the task's budgets: ``(False,
+        """The gate's part for ``--keep``, ``--reserve`` and the task's budgets: ``(False,
         reason)`` when it refuses, None when it has no objection."""
         if not self.shares_enabled:
             return None
@@ -865,13 +894,21 @@ class Budget:
         if why:
             self.stop_kind = "window_budget"
             return False, why
-        if not self.reserve:
+        if not self.keeps:
             return None
         need = self.min_week_left + (self.window_cost if self.predictive else 0.0)
         why = self.week_refusal(pct, shares.ceiling, need)
         # Without room below the threshold itself, waiting would not help.
         if why and not self.week_refusal(pct, self.threshold, need):
             self.stop_kind = "wait_reserve"
+            if self.keep is not None:
+                self.wait_seconds = share.keep_wait(
+                    pct, self.threshold, self._keep(), usage.weekly_resets,
+                    self.clock(), need + self.week_margin)
+                how = ("by the daily plan" if shares.mode == share.AUTO
+                       else "as you set it")
+                return False, (f"{why} {shares.ceiling:.1f}%: {shares.kept:.1f}% is "
+                               f"kept for you, {how}")
             self.wait_seconds = share.reserve_wait(pct, self.threshold, self.reserve,
                                                    usage.weekly_resets, self.clock(),
                                                    need + self.week_margin)

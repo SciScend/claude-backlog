@@ -6,6 +6,7 @@ import pytest
 
 from claude_backlog.usage import (
     PROTOCOL,
+    UsageCache,
     events_path,
     protocol_problem,
     read_events,
@@ -99,3 +100,25 @@ def test_a_nightshift_without_capabilities_is_older(tmp_path):
     assert "older" in protocol_problem(fake_ns(tmp_path, "usage: ...", code=2))
     (tmp_path / "junk").mkdir()
     assert "older" in protocol_problem(fake_ns(tmp_path / "junk", "not json"))
+
+
+def test_the_usage_is_read_again_when_another_part_of_the_week_is_kept(monkeypatch):
+    now = time.time()
+    cache = UsageCache()
+    reads = []
+
+    def read():
+        reads.append(1)
+        cache.read_at = time.time()
+        # The day of the plan ends in a moment, and then not for a day.
+        at = now + 100 if len(reads) == 1 else now + 86400
+        cache.value = {"weekly_pct": 5.0, "shares": {"changes_at": at}}
+
+    monkeypatch.setattr(cache, "_read", read)
+    cache.get()
+    cache.get()
+    assert len(reads) == 1
+    monkeypatch.setattr(time, "time", lambda: now + 101)
+    cache.get()
+    cache.get()
+    assert len(reads) == 2
