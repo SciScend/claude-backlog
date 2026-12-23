@@ -17,7 +17,7 @@ from claude_backlog import paths
 
 __all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 
 
 def _one_limit(conn) -> None:
@@ -91,6 +91,30 @@ def _history(conn) -> None:
         state TEXT NOT NULL
     )""")
     conn.execute("CREATE INDEX activity_agent ON activity (agent, ended_at)")
+
+
+def _extra_tasks(conn) -> None:
+    """Schema 19: the log of the rule for extra tasks (design section 5, "Extra
+    tasks near the end of a window"), and since when it is kept."""
+    conn.execute("""
+    CREATE TABLE extra_tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        window_id INTEGER NOT NULL REFERENCES windows (id),
+        agent TEXT NOT NULL,
+        at REAL NOT NULL,
+        code TEXT,
+        code_loose TEXT,
+        five_hour_pct REAL,
+        rate REAL,
+        spare REAL,
+        minutes_left REAL,
+        loose INTEGER,
+        task_id TEXT,
+        running INTEGER NOT NULL
+    )""")
+    conn.execute("CREATE INDEX extra_tasks_window ON extra_tasks (window_id)")
+    conn.execute("ALTER TABLE meta ADD COLUMN extra_since REAL")
+    conn.execute("UPDATE meta SET extra_since = ?", (time.time(),))
 
 
 MIGRATIONS = {
@@ -243,6 +267,7 @@ MIGRATIONS = {
     """,
     17: _one_limit,
     18: _history,
+    19: _extra_tasks,
 }
 
 

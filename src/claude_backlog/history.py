@@ -1,7 +1,9 @@
 """The history of the usage: what each attempt used and how each 5-hour window
 ended (design section 5, "The history of the usage").
 
-It is only recorded; nothing is decided from it. The recorder is a thread of
+It is only recorded; nothing is decided from it. The same goes for the rule for
+extra tasks near the end of a window (extra.py), which is evaluated here at each
+new reading. The recorder is a thread of
 the service, apart from the runner: an error in it is logged and the row stays
 incomplete.
 """
@@ -12,7 +14,7 @@ import logging
 import threading
 import time
 
-from claude_backlog import settings
+from claude_backlog import extra, settings
 from claude_backlog.usage import ask_usage, read_events, worked_seconds
 
 __all__ = ["Recorder", "record_attempt", "record_cut_short", "slept_between"]
@@ -36,6 +38,8 @@ FINAL_SECONDS = 5
 # that the queue runs in is not known yet.
 FOLLOW_EVERY = 25
 DISCOVER_EVERY = 60
+# How often it is read near the end of a window, for the rule for extra tasks.
+CONSIDER_EVERY = 55
 # The clock ran this much further than the computer: it slept.
 SLEPT_SECONDS = 60
 
@@ -100,11 +104,13 @@ class Recorder:
     ``conn`` gives a database connection for the calling thread. ``runner``
     says what its tasks do (``activity``) and whether one more could run
     (``could_start``). ``share_args`` gives nightshift's options for an agent's
-    usage, ``cached`` what the board has read of it, which costs nothing.
+    usage, ``cached`` what the board has read of it, which costs nothing, and
+    ``came_back_at`` when the user last came back, or None.
     """
 
     def __init__(self, conn, runner, share_args, cached=lambda agent: None,
-                 ask=ask_usage, clock=time.time, monotonic=time.monotonic):
+                 ask=ask_usage, clock=time.time, monotonic=time.monotonic,
+                 came_back_at=lambda: None):
         self.conn = conn
         self.runner = runner
         self.share_args = share_args
@@ -112,9 +118,11 @@ class Recorder:
         self.ask = ask
         self.clock = clock
         self.monotonic = monotonic
+        self.came_back_at = came_back_at
         self._current = {}  # agent -> (id, state) of its interval going on
         self._seen = None  # (clock, monotonic) of the last look
         self._looked = {}  # agent -> when the ledger was last read
+        self._considered = {}  # agent -> the time of the last reading considered
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread = None
@@ -174,6 +182,7 @@ class Recorder:
             logger.exception("could not read the open 5-hour windows")
             return
         for row in rows:
+            self._guarded(self._consider, row, self.clock())
             self._guarded(self._follow, row, self.clock())
 
     def _open_windows(self) -> list:
@@ -244,6 +253,26 @@ class Recorder:
         """The last reading of the runs, from nightshift's ledger: no request."""
         self._looked[agent] = now
         return self.ask([*self.share_args(agent), "--usage-request", "never"])
+
+    # --- extra tasks near its end ---------------------------------------------------
+
+    def _consider(self, row, now) -> None:
+        """Would an extra task start in this window, by the last reading? Only
+        logged (extra.py). It costs no request, and is asked only while the
+        answer can be yes."""
+        agent, (least, most) = row["agent"], extra.MINUTES
+        if (not least <= (row["resets_at"] - now) / 60 <= most
+                or self._current.get(agent, (None, None))[1] not in ("work", "wait")
+                or now - self._looked.get(agent, 0) < CONSIDER_EVERY):
+            return
+        data = self._last_reading(agent, now) or {}
+        at = _number(data.get("five_hour_at"))
+        resets = _number(data.get("five_hour_resets"))
+        if (at is None or at == self._considered.get(agent) or resets is None
+                or abs(resets - row["resets_at"]) > SAME_WINDOW_SECONDS):
+            return
+        self._considered[agent] = at
+        extra.evaluate(self.conn(), self.runner, row, data, self.came_back_at(), now)
 
     # --- how it ends ----------------------------------------------------------------
 

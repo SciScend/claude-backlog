@@ -135,6 +135,7 @@ class Watcher:
         self.on_change = on_change or (lambda: None)
         self.away = None  # last reading, seconds
         self.read_at = None
+        self.came_back_at = None  # when the screensaver last went off
         self.started_this_time = False
         self._stop = threading.Event()
         self._thread = None
@@ -156,6 +157,8 @@ class Watcher:
             away = self.detector.away_seconds() if self.detector else None
         self.away = away
         self.read_at = time.time()
+        if before and away == 0:
+            self.came_back_at = self.read_at
         if (before is None) != (away is None) or bool(before) != bool(away):
             self.on_change()
         if away is None:

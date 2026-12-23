@@ -34,6 +34,7 @@ from claude_backlog import (
     conflicts,
     db,
     draft,
+    extra,
     gitops,
     merging,
     paths,
@@ -99,6 +100,15 @@ class Service:
         return ["--agent", "codex", "-t", f"{WEEK_LIMIT:g}",
                 "--reserve", f"{conf['codex_reserve']:g}"]
 
+    def _recorder_args(self, agent) -> list[str]:
+        """The same with the limits at which the tasks stop: nightshift's
+        figures for extra tasks need them."""
+        conf = settings.get_all(self.conn())
+        share = self._share_args if agent == "claude" else self._codex_share_args
+        return [*share(), "--window-threshold", f"{conf['window_limit']:g}",
+                "--window-margin", f"{conf['window_margin']:g}",
+                "--week-margin", f"{conf['week_margin']:g}"]
+
     def codex_usage_state(self, force=False) -> dict | None:
         """Codex's usage for the board, or None when Codex is not installed."""
         if not agent_available("codex"):
@@ -157,10 +167,11 @@ class Service:
     def start_recorder(self) -> None:
         """Keep the history of the usage (design section 5) in the background,
         until close()."""
-        args = {"claude": self._share_args, "codex": self._codex_share_args}
         read = {"claude": self.usage, "codex": self.codex_usage}
-        self._recorder = Recorder(self.conn, self.runner, lambda agent: args[agent](),
-                                  lambda agent: getattr(read[agent], "value", None))
+        self._recorder = Recorder(
+            self.conn, self.runner, self._recorder_args,
+            lambda agent: getattr(read[agent], "value", None),
+            came_back_at=lambda: getattr(self.watcher, "came_back_at", None))
         self.runner.on_change = self._recorder.wake
         self._recorder.start()
 
@@ -673,6 +684,11 @@ def put_settings(request, data):
     return {"settings": result}
 
 
+def extra_tasks(request, _):
+    """What the rule for extra tasks would have saved (Settings, Usage)."""
+    return {"agents": extra.summary(_svc(request).conn(), time.time())}
+
+
 def refresh_usage(request, _):
     svc = _svc(request)
     result = svc.usage.get(force=True)
@@ -972,6 +988,7 @@ def create_app(service: Service, on_shutdown=None) -> Starlette:
         Route("/api/stop", h(stop_run), methods=["POST"]),
         Route("/api/settings", h(put_settings), methods=["PUT"]),
         Route("/api/usage", h(refresh_usage), methods=["POST"]),
+        Route("/api/extra-tasks", h(extra_tasks)),
         Route("/api/projects", h(list_projects)),
         Route("/api/folders", h(list_folders)),
         Route("/api/project-info", h(project_info)),

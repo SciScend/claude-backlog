@@ -107,6 +107,24 @@ def test_lets_the_task_finish_when_set_so(conn, setup):
     assert runner.stops == [(False, "back")]
 
 
+def test_it_knows_when_i_came_back(conn, setup):
+    detector, _runner, watcher = setup
+    detector.value = 0
+    watcher.tick(conn)
+    assert watcher.came_back_at is None, "I was here all the time"
+    detector.value = 60
+    watcher.tick(conn)
+    assert watcher.came_back_at is None
+    detector.value = 0
+    watcher.tick(conn)
+    back = watcher.came_back_at
+    assert back == watcher.read_at
+    watcher.tick(conn)
+    detector.value = None
+    watcher.tick(conn)
+    assert watcher.came_back_at == back
+
+
 def test_does_not_stop_a_run_i_started(conn, setup):
     detector, runner, watcher = setup
     runner.start("run-now")

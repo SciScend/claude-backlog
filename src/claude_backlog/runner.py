@@ -452,7 +452,7 @@ class Runner:
         words, or the overlaps I must confirm first; (None, []) when it starts.
         Sets ``wish["folder"]`` when the task waits for its folder."""
         top = "The task is at the top of the queue"
-        ids = self._busy_ids(task["id"])
+        ids = self.busy_ids(task["id"])
         code, about = self._obstacle(conn, task, ids, wish["confirmed"])
         if code == "stopping":
             return (f"{top}, but the queue is stopping: press Run now again when it "
@@ -479,7 +479,7 @@ class Runner:
                     f"({EXTRA_BY_HAND} above \"Parallel tasks\")."), []
         return None, about or []
 
-    def _busy_ids(self, but=None) -> list[str]:
+    def busy_ids(self, but=None) -> list[str]:
         """The running tasks and those that the loop is about to start."""
         with self._lock:
             return [*self.slots, *(other for other, w in self._wishes.items()
@@ -537,7 +537,33 @@ class Runner:
         running ones now, by the check of Run now? If not, a code says why
         (design section 5, "The history of the usage"). Changes nothing, and
         holds no lock while git runs."""
-        ids = self._busy_ids()
+        task, code = self._next_beside(conn, agent, self.busy_ids())
+        return task is not None, code
+
+    def extra_task(self, conn, agent, logged=()) -> tuple[dict | None, str | None]:
+        """The task of ``agent`` that would run as an extra one, above "Parallel
+        tasks", next to the running ones and the tasks ``logged``, or None and
+        a code (design section 5, "Extra tasks near the end of a window").
+        Changes nothing."""
+        busy = self.busy_ids()
+        ids = [*busy, *(task_id for task_id in logged if task_id not in busy)]
+        task, code = self._next_beside(conn, agent, ids)
+        if task and len(busy) < settings.get(conn, "parallel"):
+            return None, "queue-starts"  # by itself: there is a free place
+        return task, code
+
+    def running_of(self, agent) -> int:
+        """How many tasks of ``agent`` run."""
+        with self._lock:
+            return sum((slot["agent"] or "claude") == agent for slot in self.slots.values())
+
+    def waits_at_limit(self, agent) -> bool:
+        """Does a running task of ``agent`` wait at a limit that all share?"""
+        return self._shared_wait(agent) is not None
+
+    def _next_beside(self, conn, agent, ids) -> tuple[dict | None, str | None]:
+        """The first task of ``agent`` in the queue that could run next to the
+        tasks ``ids``, or None and a code."""
         idle = self.state == "idle"
         conf = settings.get_all(conn)
 
@@ -550,17 +576,17 @@ class Runner:
             return [t for t in found if t["id"] not in ids and agent_of(t) == agent]
 
         if not mine(tasks.queue(conn)):
-            return False, "queue-empty"
+            return None, "queue-empty"
         if idle:
-            return False, "not-running"
+            return None, "not-running"
         running = conflicts.Running(self._tasks(conn, ids))
         first = None
         for task in mine(tasks.runnable(conn)):
             code, _ = self._obstacle(conn, task, ids, running=running)
             if code is None:
-                return True, None
+                return task, None
             first = first or code
-        return False, first or "resting"
+        return None, first or "resting"
 
     def _no_pool_message(self, conn, task) -> str:
         """Why no pool that ``task`` may use can start it now."""
