@@ -13,9 +13,10 @@ Decided so far:
 - The queue starts in two ways: when I press **Run now**, or **when I am
   away**, i.e. when the screensaver has been on for a while (section 4).
   There are no run windows or timers.
-- By default the tasks leave me **50%** of the week ("Keep for me"), of which only
-  the part I may still need is kept, and they stop at **80%** of a 5-hour window
-  (section 4, "Ceilings and budgets").
+- The tasks leave a part of the week for me ("Keep for me"). By itself it goes
+  down by a seventh of the week each day, so they cannot use up the week in its
+  first days; or I set it by hand until the weekly reset. They stop at **80%**
+  of a 5-hour window (section 4, "Ceilings and budgets").
 - Every task in a git repository runs on **its own branch, in its own git
   worktree**, from the first version on.
 - The board can also be opened **from the phone**, from anywhere, through
@@ -208,7 +209,7 @@ Changes backlog needed from nightshift so far, all made in nightshift:
    after the limit), so a task is not taken for finished at a limit.
 5. Budgets (section 4, "Ceilings and budgets"): a weekly budget per task key over all
    its runs (`--task-key`, `--task-budget`, `--use-leftover`), my
-   reserve released gradually (`--reserve`), limits read again from a
+   reserve released gradually (`--reserve`, now only for Codex), limits read again from a
    file while the run goes on (`--limits-file`), exit `7` with a time to
    try again in the ledger, and the reserve figures in `--usage-json`.
 6. `--session-file PATH` and `--resume-session ID` (section 6,
@@ -262,6 +263,13 @@ Changes backlog needed from nightshift so far, all made in nightshift:
 13. What a session does (protocol 7; section 3, "The task's panel"): the
    events `action`, `action-end` and `say`, for Claude and for Codex, so the
    board can show "Edit src/parser.py" without reading the log.
+14. The daily plan of the week (protocol 8; section 4, "Keep for me"):
+   `--keep auto` keeps what the plan says, `--keep PCT` exactly that much, in the
+   week that was going on at `--keep-since EPOCH`; after its reset the plan holds
+   again. Both are also in the limits file (`keep`, `keep_since`), and win over
+   `--reserve`. `shares` in `--usage-json` gets `mode` (`auto`, `manual`, or
+   `reserve` for the old rule) and `changes_at`, when what is kept changes next.
+   With `keep`, `released` is 0 and `leftover` is the room below the line.
 
 ## 3. The board
 
@@ -278,9 +286,9 @@ Changes backlog needed from nightshift so far, all made in nightshift:
 |   Settings       | |        | | |          |  | |> Edit x | | |! Failed     |   | |done  ||
 |                  | |opus    | | |2 after 53|  | |### 3of6 | | |             |   | |$1.20 ||
 | Parallel   2 / 3 | '--------' | '----------'  | |12m $0.48| | '-------------'   | '------'|
-| 5 hours      62% |            |  Normal       | '---------' |                   |         |
-| Week         38% |            |  ...          |             |                   |         |
-| Keep for me  50% |            |               |             |                   |         |
+| 5 hours 62%      |            |  Normal       | '---------' |                   |         |
+| Week 38%         |            |  ...          |             |                   |         |
+|  // Keep for me 43%|            |               |             |                   |         |
 | Today      $4.10 |            |               |             |                   |         |
 | [Light] [Ctrl K] |            |               |             |                   |         |
 +------------------+-----------------------------------------------------------------------+
@@ -370,11 +378,19 @@ Which cards belong together must be visible at a look, across the columns.
 - **Parallel tasks**: "2 / 3", one segment for each task that may run at once (the
   setting "Parallel tasks"); a filled one works, a dashed one waits for a limit.
   Tasks started by hand above that number have a segment too.
-- **Two usage bars**, "5 hours" and "Week": the percentage, the bar with a
-  handle for its common limit, and when the window resets. Hovering the week
-  says how it is split and, when time leaves less than the rest of the week,
-  what can still be used: "You ~52%, tasks ~28%. At most ~6% more can be used
-  before the reset."
+- **Two usage bars**, "5 hours" and "Week": the used percentage right after the
+  name, above the filled part ("Week 41%"), when the window resets at the right,
+  and the bar with a handle for its common limit. Hovering "Week 41%" says "Used
+  this week, by you and tasks".
+
+  ```
+  5 hours 74%            resets in 1h 22m
+  [############.........|...]
+  Week 41%                   resets in 4d
+  [########.....|///////////]
+                  [//] Keep for me 43%
+  ```
+
 - **The handle on "5 hours"** stands at the common ceiling (the setting
   `window_limit`); hovering it says where the tasks begin to stop, a little
   before it. Dragging it changes the ceiling, in whole percents from 1 to 100;
@@ -388,42 +404,29 @@ Which cards belong together must be visible at a look, across the columns.
   keys move it by 1, with the same confirmation. At 100 (no ceiling) it stays
   visible at the end of the bar, so it can be dragged back. On the phone the
   rows are higher, so a finger can take it.
-- **The handle on "Week"** is "keep for me" (the setting `reserve`), measured
-  from the right end of the bar: it stands at 100 less the setting, so dragging
-  it left keeps more. It works as the one above, with values from 0 to 100; the
-  value next to it and the proposal say "Keep for me 50%". Left and Right move
-  it in the direction of the arrow, Up and Down raise and lower the value. It
-  stays where I put it and is there also without a reading of the usage. While
-  the proposal leaves the tasks under 10 points of the week, the warning below
-  appears too, after the release.
-- **The stripes at the end of "Week"** are what is still kept for me now: from
-  100 less the kept part to the end of the bar.
-
-  ```
-  [##############..........|.....////////////////////]
-    used                   ^       still kept (~40%)
-                           handle: keep for me 50%
-  ```
-
-  They begin at the handle at the start of the week and shrink to the right by
-  themselves. The gap between the handle and the stripes is the part of my share
-  that I used or no longer need. It does not hold the tasks back, so the usage
-  may pass the handle; hovering the handle says it: "Keep for me 50%. The tasks
-  stop at ~59% now, because ~40% is still kept for you. Drag it to change your
-  share." The stripes are no control: no edge line, no grip, and the mouse goes
-  through them. They lie over the filled part, so usage that has gone into them
-  can be seen, and have two colours, one of which stands out from the empty
-  track and from every fill. Without a reading, or when nothing is kept, there
-  are none. The colour of the filled part depends on where the tasks stop now:
-  100 less what is kept, less the margin.
-- **Keep for me 50%, ~20% left** ("used up" when nothing is left), the one
-  setting for the week, with a small striped square before it as the legend of
-  the stripes: a click opens an input in place (Enter saves, Esc leaves
-  it), and a new value leads to a new reading, so the stripes follow. The 5-hour
-  ceiling has no such button: it is changed with its handle or in Settings. While
-  "keep for me" is changed, here or in Settings, a warning appears under the
-  field when it leaves under 10 points of the week: "Tasks get almost no room at
-  the start of the week. They get more as your share shrinks." It does not block
+- **The handle on "Week"** is "keep for me", measured from the right end of the
+  bar: it stands at 100 less what is kept now, exactly where the stripes begin.
+  On automatic it moves by itself, once a day. It works as the one above, with
+  values from 0 to 100, and saving a value sets it by hand. Left and Right move
+  it in the direction of the arrow, Up and Down raise and lower the value. While
+  it is set by hand the handle has the colour `--brand`.
+- **The stripes at the end of "Week"** are what is kept for me: from the handle to
+  the end of the bar. They are no control: no edge line, no grip, and the mouse
+  goes through them. They lie over the filled part, so usage that has gone into
+  them can be seen, and have two colours, one of which stands out from the empty
+  track and from every fill. The colour of the filled part depends on where the
+  tasks stop now: 100 less what is kept, less the margin.
+- **Keep for me 43%**, one number, at the right under the stripes, with a small
+  striped square before it as their legend. A click opens an input in place (Enter
+  saves, Esc leaves it); saving sets the value by hand. Hovering it (or the
+  handle) says "Automatic, goes down about 14% a day" or "Set by you until the
+  weekly reset". While it is set by hand, a small button with only an icon (a
+  round arrow, "Back to automatic") stands left of the square; the text does not
+  move when it appears. With 0% kept there are no stripes and no square, and the
+  handle is at the right end. Without a reading of the usage an automatic value is
+  not known: "-", and no handle. While the value is changed, here or in Settings,
+  a warning appears under the field when it leaves the tasks under 10 points of the
+  week: "Tasks get almost no room until the weekly reset." It does not block
   saving.
 - **Codex** has a line of its own with the same figures, shown only when its
   usage can be read (Codex is signed in) or a task uses it.
@@ -432,8 +435,8 @@ Which cards belong together must be visible at a look, across the columns.
 - The theme, and the button for Cmd/Ctrl+K.
 
 A percentage that comes from splitting the usage between me and the tasks is an
-estimate and has a tilde directly before it, here and everywhere else ("~20%
-left", "~4% of 25%"). What Anthropic or Codex reports and what I set are exact
+estimate and has a tilde directly before it, here and everywhere else ("~4% of
+25%"). What Anthropic or Codex reports and what I set are exact
 and have none.
 
 ### The header
@@ -798,7 +801,7 @@ what the task is, then the task's settings:
 | Continue the previous session | from Settings (yes) | folded away; section 6, "Continuing the session" |
 | Agent | from Settings (Claude) | Claude, Codex or Either (section 15, "The task's agent") |
 | Weekly budget | from Settings (25) | how much of the week the task may spend, over all its attempts: a safety net (section 4, "Ceilings and budgets") |
-| Use what I leave unused | on | the task may go past its own weekly budget with the part of my share I did not use; never past a common ceiling or what is kept for me |
+| Use what I leave unused | on | the task may go past its own weekly budget while there is room below the weekly line; never past a common ceiling or what is kept for me |
 
 Then either **Add to the queue** ("Put on hold" when that is chosen; "Add" below)
 or **Write it myself**. Add creates the task at once,
@@ -1051,14 +1054,16 @@ leave the statistics too; archiving keeps them.
 
 One page of cards, and beside them **In effect now**: what the settings mean at
 this moment, in words ("The tasks begin to stop at 77% of the 5 hours", "They
-stop at ~54% of the week now, because ~45% is still kept for you", "A new task: Opus,
+stop at 56% of the week now, because 43% is kept for you", "A new task: Opus,
 up to 6 windows and 25% of a week"), with **Copy as JSON** for the settings
 themselves. When something was changed, a bar with Save settings and Discard appears
 at the bottom; leaving the page with changes asks first. A field that is not valid
 is scrolled to.
 
 - **All tasks together**: 5 hours, never above, % (setting `window_limit`,
-  default 80); week, keep for me, % (`reserve`, default 50); and how many points
+  default 80); week, keep for me, % (`keep`): empty is automatic, a number is set by hand until
+  the weekly reset. The line under it says which one holds, and "Back to automatic"
+  empties it. And how many points
   early the tasks stop in each window (`window_margin` 3, `week_margin` 1):
   section 4, "Ceilings and budgets".
 - **Each task**, for a task without a value of its own: the weekly budget, %
@@ -1339,7 +1344,7 @@ of a task is a safety net against one that goes round in circles:
 
 | | 5 hours | Week | Whom it stops |
 |---|---|---|---|
-| **For all tasks**: up to where | never above `window_limit`, default 80% | all that is not kept for me now (`reserve`, "keep for me", default 50%) | every task |
+| **For all tasks**: up to where | never above `window_limit`, default 80% | all that is not kept for me now ("keep for me") | every task |
 | **Budget of a task**: how much | none | `budget`, default 25% | only that task |
 | Counts from 0 again | at the window's reset | at the weekly reset | |
 
@@ -1357,24 +1362,42 @@ task's windows: "How long a task may work", below.)
 is above them. They cannot guarantee that the usage stays below: I spend
 from the same pool, and backlog cannot stop my work.
 
-**Keep for me** (`reserve`, default 50%) is my own share of the week, and
-the only common setting for the week: the tasks may use everything else.
-Only the part I may still need is kept: with T the time left until the
-reset,
+**Keep for me** is the part of the week that the tasks leave alone, and the only
+common setting for the week. The number on the board is exactly what is kept.
+
+*Automatic*, the default: the week has 7 periods of 24 hours that begin at the
+weekly reset. With n the number of the period that has begun (1 to 7):
 
 ```
-kept     = min(reserve x T / 7 days, reserve - what I spent this week)
-released = reserve - what I spent - kept
-line     = 100 - kept
+kept = max(10, 100 - n x 100/7)
+kept = 0 in the last 10 hours before the reset
+line = 100 - kept
 ```
 
-What I spent is the week's usage minus what the tasks spent. The kept
-part shrinks as the week goes by (about 7% a day with the default) and
-as I use it, so near the end of the week what is left goes to the tasks
-by itself. The **line** is where the tasks stop, running ones too: with
-50% and hardly any use of mine, 50% at the start of the week, 75% in the
-middle, 93% when one day is left, 100% at the reset. nightshift computes it:
-backlog always passes `-t 100` with `--reserve`.
+| Day | 1 | 2 | 3 | 4 | 5 | 6 | 7 | last 10 hours |
+|---|---|---|---|---|---|---|---|---|
+| Kept | 85.7% | 71.4% | 57.1% | 42.9% | 28.6% | 14.3% | 10% | 0% |
+
+So each day the tasks may use a seventh of the week more, and never the whole week
+in its first days. What was not used on a day is carried over by itself, since the
+line is a sum of the days. The **line** is where the tasks stop, running ones too,
+and it is about everything used in the week, by me and by them: how much of it was
+mine does not matter for what is kept. The 10 hours give the tasks two 5-hour
+windows, since the last 10% do not fit in one (a full one is about 7-8%). When the
+reset is not known, the first day's part is kept. The seventh, the 10% and the 10
+hours are constants of nightshift, not settings, and all times count from the
+reset, not from a day of the week.
+
+*Set by hand*: as soon as I change the value, up or down, exactly that much is
+kept, without going down, without the 10% and without the last 10 hours. It holds
+until I change it, go back to automatic, or the week resets; then automatic holds
+again. nightshift gets the value with the time it was set and compares that with
+the week of the reading, so it also ends on time while no board is open and when
+Anthropic moves the reset; the board then drops its saved value.
+
+nightshift computes all of it: backlog passes `-t 100` with `--keep` and
+`--keep-since`. Codex keeps the rule of before, a share that shrinks (section 15,
+"Budgets per agent").
 
 **A little early.** Usage is read every two minutes and comes in whole
 percent, so tasks stop `window_margin` points (default 3) before the
@@ -1384,9 +1407,9 @@ A 5-hour ceiling of 100 means none: Claude Code's own limit is then the
 only one, and no margin applies.
 
 **Starting needs 2 points of room** below where the tasks stop, in the
-window and in the week. Without that, a task stopped at the weekly line,
-which moves about 0.3 points an hour, would start again within minutes,
-work for a few and stop, reading its whole conversation again each time.
+window and in the week. Without that, a task stopped at a limit could start
+again with hardly any room, work for a few minutes and stop, reading its whole
+conversation again each time.
 This replaced a hidden reserve of one window's cost (8 points) that
 stopped new sessions at about 82% with the weekly ceiling of 90% of then.
 
@@ -1409,9 +1432,9 @@ A pool without a 5-hour window (some Codex plans) has no 5-hour rules.
 | Reached | The task | Goes on |
 |---|---|---|
 | 5-hour ceiling | waits in its slot (`window-limit`): every task would | at the window's reset |
-| Weekly line, some of it kept for me | waits in its slot (`reserve`), looks again at least hourly | when 2 points are free |
+| Weekly line, some of it kept for me | waits in its slot (`reserve`) until the plan leaves 2 points free; with a value set by hand, until the weekly reset | at that time, or when I change the value |
 | The week is used up (less than 2 points would be free with nothing kept: above 97% with the default margin) | exit `3`, back to the queue; the queue stops | after the reset, with Run now or when I am away |
-| The task's weekly budget | exit `7`, rests; the next task starts | at the weekly reset, or when enough of my share is released for it |
+| The task's weekly budget | exit `7`, rests; the next task starts | at the weekly reset; with "Use what I leave unused" it does not stop here |
 
 **The budget** counts how much the week's usage rose while the task
 worked, over all its attempts since the weekly reset. nightshift's ledger
@@ -1425,22 +1448,21 @@ and the board and the report show it with a tilde ("~4% of 25%").
 5-hour window only the common ceiling holds, the same for every task.
 
 **Use what I leave unused** (per task, `use_leftover`, on for new tasks):
-a task whose own *weekly* budget is spent goes on with the released part
-of my share, as long as the tasks that went past their budgets have not
-used it up. It never goes past the 5-hour ceiling or the weekly line.
-Which task gets it first is the queue order.
+a task whose own *weekly* budget is spent goes on as long as there is room below
+the weekly line. It never goes past the 5-hour ceiling or that line, where it waits
+like every other task. (For Codex it goes on with the released part of my share,
+as before: section 15.)
 
-Example: a task with a budget of 30%; keep for me 50%. It spends its 30%
-by Thursday and rests. I am ill and hardly use Claude, so from the
-weekend on my unused share is released, about 7% a day, and the task
-goes on with it until the reset. In a week when I use my share, nothing
-is released and the task stops at 30%.
+Example: a task with a budget of 25% has spent it on the third day, when the week
+is at 30% and the line at 43%. It goes on to the line, waits there, and goes on the
+next day up to 57%. Without the tick it rests at its 25% until the weekly reset.
 
 **Changing them while a task runs.** Backlog writes the limits to
 `tasks/<id>/limits.json`, which nightshift reads again before every
 session, every 15 seconds during one and every 30 seconds while it waits
 for a ceiling (`--limits-file`): a lower ceiling stops a running session,
-a higher one ends the wait, and so does a lower "keep for me". A changed
+a higher one ends the wait, and so does a lower "keep for me" or going back to
+automatic. A changed
 budget wakes a resting task. Only a queue that has stopped does not start by
 itself when there is more room: the board then says to press Run now.
 
@@ -1988,7 +2010,8 @@ one. The database is the only source of truth; files are not watched.
    claude-nightshift -f ~/.local/share/claude-backlog/tasks/<id>/prompt.md \
      -t 100 --week-margin <n> --min-week-left 2 --hard-stop \
      --window-threshold <5-hour ceiling> --window-margin <n> \
-     --min-window-left 2 --reserve <keep for me> \
+     --min-window-left 2 \
+     --keep <auto, or the value set by hand> [--keep-since <when>] \
      -w <max-windows> [--windows-used <n>] --compress-after 1000 \
      [-m <model>] [-e <effort>] \
      --run-id <id>-<run> --task-key <id> --task-budget <budget> \
@@ -2001,6 +2024,7 @@ one. The database is the only source of truth; files are not watched.
      [--resume-session <id of the previous attempt's last session>]
    ```
 
+   For Codex, `--reserve <keep for me>` is in the place of `--keep`.
    See "Continuing the session" below for `--session-file` and
    `--resume-session`, and section 4, "How long a task may work", for `-w`
    and `--windows-used`. `--compress-after` is so high that a task goes on
@@ -2020,7 +2044,7 @@ one. The database is the only source of truth; files are not watched.
 | `4` | the task's 5-hour windows are used up, unfinished | attention, "Not finished after N five-hour windows. Run again to continue." | next task |
 | `5` | usage unreadable (new in nightshift) | queued (not counted) | **pause** 30 minutes and go on; **stop** after 3 in a row |
 | `6` | the weekly limit reset since `--week-of` (backlog no longer passes it) | queued (not counted) | **stop** |
-| `7` | the task's weekly budget is spent (and no released usage for it) | queued (not counted), rests until the time nightshift gives | next task |
+| `7` | the task's weekly budget is spent (and it may not use what I leave unused) | queued (not counted), rests until the time nightshift gives | next task |
 | `130` | stopped by me, or because I came back | queued (not counted) | **stop** |
 | `130` after Pause | I paused this task | hold, "paused by you" (not counted) | next task |
 | other | killed or crashed (or `8`, a 5-hour budget, which backlog never passes) | attention | next task |
@@ -2734,6 +2758,21 @@ Decided in review (2026-10-18):
     showed a model and another did not; now both values are always there ("Model
     and effort"). Claude Code's own settings are read for that, and where they do
     not settle the value the board says "Default" and does not guess.
+29. **"Keep for me" follows a daily plan, or a value set by hand** (2026-12-23),
+    replacing the rule of items 5, 11 and 19 and what item 27 says about the place of
+    the handle. "Keep for me 20%, ~10% left", with the handle and the stripes at
+    different places, could not be understood, and what I spent was taken off what
+    was kept, so the tasks could use up the week in its first days. Now one number
+    is shown, and it is the one that is kept (section 4, "Keep for me"): the handle,
+    the stripes and the text are all it. A share that shrinks evenly was replaced
+    by steps of a day, because a day can be checked by eye. Changing the value turns
+    the plan off until the reset, since a number that I set and that then moves
+    would again not be what I set. The saved permanent share is dropped and not
+    turned into a value set by hand: everybody starts on automatic. "Use what I
+    leave unused" relied on the released part of that share, so now it means the
+    room below the line. How the use is split between me and the tasks no longer
+    decides anything for Claude, so the menu does not show it. Codex keeps the old
+    rule for now.
 
 ## 15. Other agents (Codex)
 
@@ -2885,9 +2924,19 @@ one the **weekly** window.
 Claude and Codex are separate subscriptions with separate weekly pools,
 so every number of section 4, "Ceilings and budgets", belongs to one agent's pool:
 
-- "Keep for me" is a setting per agent (`reserve` for Claude,
-  `codex_reserve`, same default). Backlog writes the right one into the
-  task's limits file.
+- "Keep for me" is per agent. Claude's follows the daily plan or a value set by
+  hand (`keep`, section 4). Codex's is a permanent share that shrinks
+  (`codex_reserve`, default 50%): with T the time left until the reset,
+
+  ```
+  kept     = min(share x T / 7 days, share - what I spent this week)
+  released = share - what I spent - kept
+  ```
+
+  What I spent is the week's usage minus what the tasks spent. A Codex task that
+  may use what I leave unused goes past its budget with the released part, as long
+  as such tasks have not used it up; without any it rests until enough is
+  released. Backlog writes the rule of the right agent into the task's limits file.
 - A task's budget and "use what I leave unused" are in percent of its
   own agent's pool. The 5-hour ceiling and the two margins are one setting
   each, applied to each pool's own figure. The figures of section 4 (a full
