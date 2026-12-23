@@ -28,7 +28,7 @@ the share of your weekly limit that you choose.
   default) the queue starts by itself, and it stops when you come back.
 - **Keeps a share of the week for you** (50% by default) and uses the rest.
   The kept share shrinks towards the reset, so what you do not use is not lost.
-- **One task at a time, each on its own branch.** Every task runs in its own
+- **One task at a time, or several, each on its own branch.** Every task runs in its own
   git worktree on a branch `backlog/<task>`. Your working copy is never
   touched; you review the result as a diff and merge what you want.
 - **Waits out the 5-hour limits** through
@@ -112,20 +112,26 @@ usage limits and what the tasks cost:
   the menu says how much there is.
 - **Live runs**: the running tasks next to each other, with their steps and what
   they do, action by action.
-- **Statistics**: cost, time and finished tasks by day, project, model and
-  result; the most expensive tasks; and how each 5-hour window was used. The cost
-  is what the tokens would cost at the prices of the API. With a subscription it
-  is not a bill, only a measure to compare by.
+- **Statistics**: how many 5-hour windows fit in your week; cost, time and
+  finished tasks by day, project, model and result; the most expensive tasks; and
+  how each 5-hour window was used. The cost is what the tokens would cost at the
+  prices of the API. With a subscription it is not a bill, only a measure to
+  compare by.
 - **Settings**.
 
 The menu can also show one project only. **Ctrl+K** (Cmd+K on a Mac) finds a task,
 a view or an action as you type; "?" lists the other keys. The board has a dark
 and a light theme.
 
+A click on a card opens the task's **panel** at the right. Drag its left edge to
+change its width, which is kept for the next time; a double click on the edge sets
+it back. The **New task** form can be resized too, by any edge or corner.
+
 ![Statistics: the cost by day, by project and by model](docs/images/statistics.png)
 
 While a task runs you can write it a **note**, in the tab Log of its panel. It
-reads the note when it finishes the step it is at; nothing stops for it.
+reads the note when it finishes the step it is at; nothing stops for it. A
+finished or failed task can also **Run again with a note**.
 
 ### Add tasks
 
@@ -141,19 +147,20 @@ it is done.
   lists them and offers to commit them first, with a proposed message.
 - **The board.** Press "New task", pick the project folder (type to search
   your projects, or type a path), say in a few sentences of your own what
-  Claude should do, choose a priority, and press **Add**. The task is on
-  the board at once, marked "drafting", while Claude writes the full prompt
-  in the background, usually in 10 to 20 seconds: one call (Sonnet at low
+  Claude should do, choose a priority, and press **Add to the queue**. The
+  task is on the board at once and its card says "Claude is writing the prompt".
+  This happens in the background, usually in 10 to 20 seconds: one call (Sonnet at low
   effort by default; see Settings) with an outline of the project that the
   board gathers itself (the file list, README, CLAUDE.md, the build and
   test commands, and the files that match your description), so the prompt
   has real paths and the project's own test commands. Where your
   description leaves something open, the prompt makes an assumption, and
-  the card lists the question with that assumption; answering is optional
-  and adds your answer to the prompt. Only when a question blocks the task
-  (for example goals that contradict each other) does it wait on hold for
-  your answer. You can read and change the prompt on the card. Or press
-  "Write it myself" and fill in the prompt template.
+  the card says "1 question from Claude". The task's panel shows the question
+  with that assumption; answering is optional and adds your answer to the
+  prompt. Only when a question blocks the task (for example goals that
+  contradict each other) does it wait on hold for your answer. You can read
+  and change the prompt in the panel, tab Prompt. Or press "Write it myself" in
+  the form and fill in the prompt template.
   If the project has uncommitted changes, the form says so and offers
   **Commit now**: it lists the changed files and commits them all on the
   current branch with the message you write (your git identity, your
@@ -203,9 +210,10 @@ steps open or ticks everything only at the end, Overview says so.
 ### Order and priority
 
 The queue runs top to bottom: High first, then Normal, then Low. Drag cards
-to reorder them or move them between groups, or use "Run next" on a card.
-Cards on hold do not run. Within one run every queued task gets a turn
-before any task gets a second one.
+to reorder them or move them between groups, or use **Top** on a card (**Run
+next** in the task's panel). A card dropped on Running starts at once, and a
+running one dropped on On hold is paused. Cards on hold do not run. A task that
+is not finished keeps its place in the queue; tasks do not take turns.
 
 ### Start the queue
 
@@ -226,7 +234,7 @@ the tasks left have spent their budgets, it waits for the first one that
 may go on.
 
 To stop one task without stopping the queue, press **Pause** on its card:
-it goes On hold, marked "paused by you", and the other tasks go on. Its
+it goes On hold, marked "Paused by you", and the other tasks go on. Its
 branch keeps what it has done. **Resume** on the paused card puts it at the
 top of the queue and starts the queue if it is idle.
 
@@ -306,8 +314,9 @@ account can spend only about 1.5% of the week per hour.
 Usage that is left when a 5-hour window resets is lost, although tasks may wait.
 The board records when one more task could have started near the end of a window,
 and Statistics sums up what that would have saved in the last 28 days: how
-much of the week would really have been saved, and how much only used earlier. A
-click on the line lists the windows. It only records: no extra task is started.
+much of the week would really have been saved, and how much only used earlier.
+**These windows** under the line lists them. It only records: no extra task is
+started.
 
 **Max 5-hour windows** says how long a task may work: the number of 5-hour
 windows it may use in all (default 6, in Settings; or per task). The
@@ -339,9 +348,7 @@ off for all tasks with "Continue the previous session" in Settings
 (setting `resume_session`, on by default). A task can override it with its
 own "Continue the previous session" (Default, Yes or No) in the new task
 form or its panel: No suits a task made of small independent steps, where
-`STATE.md` holds all it needs. It needs a claude-nightshift
-with `--resume-session` and `--session-file`; with an older one every
-attempt starts a new session, as before.
+`STATE.md` holds all it needs.
 
 ### Tasks done by Codex
 
@@ -353,11 +360,13 @@ used up, its budget there is spent, or its usage cannot be read, the
 task goes on with the other agent (in a new session, from its `STATE.md` and
 branch). A task for Claude or for Codex always keeps that agent.
 
-Codex has a weekly pool of its own, so Settings has a "keep for me"
-for Codex; a task's budget counts in the
-pool of the agent that does it. The usage of Codex is read with cclimits and
-shown under the usage bars when Codex is signed in or a task uses it. Plans without a 5-hour window (some ChatGPT plans
-have only a weekly one) work too: the 5-hour ceiling does not apply there, and
+A task that names no agent is done by the one under "New tasks" in Settings
+(Claude by default). Codex has a weekly pool of its own, so Settings has a "keep
+for me" for Codex too (50% by default); a task's budget counts in the pool of the
+agent that does it. The usage of Codex is read with cclimits and shown under the
+usage bars when Codex is signed in or a task uses it. Plans without a 5-hour
+window (some ChatGPT plans have only a weekly one) work too: the 5-hour ceiling
+does not apply there, and
 each of the task's "Max 5-hour windows" is 5 hours of work. A free ChatGPT plan
 may not include the Codex CLI or may allow very little; the board then shows
 what cclimits reports.
@@ -395,8 +404,8 @@ So name the files in your prompts when you want tasks of one project to run
 side by side. Two tasks in the same folder outside git never run together.
 
 Each task keeps to its own weekly budget, so parallel tasks do not take each
-other's share, and all of them stop at the same limits. The running
-card shows what the task used against its budget.
+other's share, and all of them stop at the same limits. **Live runs** shows what
+each running task used against its budget.
 
 ### Results
 
@@ -445,8 +454,8 @@ independent: you can merge or drop each one on its own.
   it, resolves the conflicts and runs the checks. You then review and
   merge that task's branch, which brings in the original one.
 - Before a task runs, its card warns when its prompt names files that
-  another unmerged task changes ("may change the same files as ..."), with
-  a **Start after it** button. The new task form lists the tasks of the
+  another unmerged task changes ("May change the same files as ..."), and its
+  panel has a **Start after it** button. The new task form lists the tasks of the
   project that are not merged yet, and `/backlog` checks them with
   `claude-backlog list -C <folder>`.
 
@@ -491,14 +500,15 @@ claude-backlog install [--phone]     install the service, the /backlog skill and
 claude-backlog uninstall             remove them (your tasks stay)
 claude-backlog open                  open the board in the browser
 claude-backlog add [-C DIR] [-p high|normal|low] [-t TITLE] [--hold] [--after ID]
-                   [-m MODEL] [-e EFFORT] [-w N|auto] [-b PCT]
-                   [--use-leftover | --no-use-leftover] [--resume-session yes|no] PROMPT | FILE | -
+                   [-m MODEL] [-e EFFORT] [-w N] [-b PCT] [--agent claude|codex|either]
+                   [--use-leftover | --no-use-leftover] [--resume-session yes|no]
+                   PROMPT | FILE | -
 claude-backlog list [-a] [-C DIR]    the queue, what runs, what needs attention;
                                      -C: the tasks of DIR's repository not merged yet
 claude-backlog go [--until HH:MM]    start the queue now
 claude-backlog stop [--now]          stop after the running tasks, or now
-claude-backlog pause ID             stop one running task now and put it on hold
-claude-backlog resume ID            back to the top of the queue; starts the queue if idle
+claude-backlog pause ID              stop one running task now and put it on hold
+claude-backlog resume ID             back to the top of the queue; starts the queue if idle
 claude-backlog export ID             print a task as a task file
 claude-backlog report                print the latest run report
 claude-backlog template              print the prompt template
@@ -521,8 +531,8 @@ max-windows: 3
 Migrate every call in src/api/ from the v1 client to the v2 client. ...
 ```
 
-Optional fields: `status: hold`, `budget` (weekly %), `use-leftover: yes|no`, `resume-session: yes|no`,
-`agent: claude|codex|either`,
+Other fields: `status: hold`, `budget` (weekly %), `use-leftover: yes|no`,
+`resume-session: yes|no`, `agent: claude|codex|either`,
 `base-branch`, `after` (the id of a task to start after). `max-windows` is the
 total for the task; in an older file with `max-attempts` too, the product of
 the two is. Without `project`, `add` uses the git root of the
