@@ -372,7 +372,7 @@ hold**, **Add to the queue**, **Pause**, **Resume**, **Run again**, **Run again 
 | **Overview** | Статус, приоритет, проект, зависимост ("Starts after ..."), `SUMMARY.md` на Claude, стъпките на задачата с отметки, commits на branch-а, предупреждения за конфликти, команда за merge. Тук са и файловете, които последният опит е променил и чел. |
 | **Choices** | Твоите отговори на въпросите на задачата и изборите, които тя е направила сама (виж "Преглед" в част 7). Без такива табът липсва. При по-стар отчет с въпроси за теб се казва **Decisions**. |
 | **Prompt** | Заглавието и текстът на prompt-а. Можеш да ги променяш, докато задачата не работи. |
-| **Settings** | Всички настройки на задачата. **Task**: проект, "Start after", приоритет, модел, effort, агент, решения (**Decisions**) и сесия; заключени са, докато задачата работи, а проектът и "Start after" - щом е започнала веднъж, защото от тях зависи нейният branch. **Limits**: седмичен бюджет, "Max 5-hour windows" и "Use what I leave unused"; сменят се и докато задачата работи. |
+| **Settings** | Всички настройки на задачата. **Task**: проект, "Start after", агент, модел и effort на един ред, после приоритет, решения (**Decisions**) и сесия; заключени са, докато задачата работи, а проектът и "Start after" - щом е започнала веднъж, защото от тях зависи нейният branch. **Limits**: седмичен бюджет, "Max 5-hour windows" и "Use what I leave unused"; сменят се и докато задачата работи. |
 | **Log** | Какво е правила задачата, на живо: **Activity** е по ред за всяко действие (час, действие, файл или команда), а **Full log** е целият лог. Ако опитите са няколко, горе се избира кой да се вижда. На работеща задача можеш да пишеш бележка (**Note to the task**): тя я чете, когато свърши текущата стъпка, и нищо не спира. |
 | **Changes** | Diff-ът на branch-а спрямо началната му точка. |
 | **Usage** | Лимитите на задачата, колко е изхарчила, прогнозата и опитите (виж по-долу). |
@@ -396,6 +396,25 @@ Claude Code (на проекта, после твоите в `~/.claude/settings
 Fable от 5.2 нагоре Claude Code не гледа `effortLevel` в личния ти `settings.json`, а
 псевдоним като `opus` не казва коя версия ще е. За сигурна стойност избери Effort в
 **Settings** на дъската или в задачата.
+
+**Списъкът с модели.** Моделът се избира от списък, не се пише. В него са моделите,
+които Claude Code има на този компютър, както ги показва и командата `/model`:
+
+1. "Default" със стойността си;
+2. текущите модели с кратко описание, например "Opus 5.6";
+3. **More models** - с един клик показва и по-старите, в същото меню.
+
+Текущ модел се записва с псевдонима си (`opus`), затова задачата минава сама на
+следващата версия. По-стар се записва с пълното си име (`claude-opus-5-5`) и остава той.
+
+Полетата Agent, Model и Effort са едно до друго в този ред, защото агентът определя кои
+модели има: за Codex списъкът е неговият, за Either е този на Claude.
+
+Дъската чете списъка на заден план, при пускане и после на всеки час, без да харчи от
+лимитите. Ако Claude Code липсва или не отговори, в списъка са само псевдонимите Opus,
+Sonnet, Haiku и Fable. Задача с модел извън списъка си го пази: полето показва например
+"claude-opus-4-1 (not in the list)" и записването не го променя. Друго име можеш да
+зададеш само от командния ред, с `claude-backlog add --model`.
 
 Всичко за ползването на една задача е в нейния таб **Usage**:
 
@@ -494,8 +513,9 @@ claude-backlog ги добавя сам (виж по-долу).
 2. **What should Claude do?** - няколко изречения със свои думи.
 3. Приоритет (**High**, **Normal**, **Low**), дали да е в **Queue** или
    **On hold**, и по избор **Start from** (base branch или "after" друга
-   задача), **Model**, **Effort**, **Weekly budget**, **Agent** (Claude, Codex или
-   Either) и **Use what I leave unused**. Под "5-hour windows and session" са "Max
+   задача), **Agent** (Claude, Codex или Either), **Model** (от списък; виж
+   "Списъкът с модели" в раздел 4), **Effort**, **Weekly budget** и **Use what I
+   leave unused**. Под "5-hour windows and session" са "Max
    5-hour windows" и "Continue the previous session".
 4. Натискаш **Add to the queue** (или **Put on hold**, ако си избрал On hold).
 
@@ -1243,12 +1263,12 @@ branch е независим и можеш да слееш или откажеш
 | `away_enabled` (Start the queue when I am away) | включено | Дали опашката тръгва сама при отсъствие. |
 | `away_minutes` (Away means the screensaver has been on for) | 15 | Минути с включен screensaver, преди да се счита, че те няма. |
 | `on_return` (When I come back to a run that started by itself) | `stop` | `stop` - спира веднага; `finish` - довършва текущите задачи. |
-| `model` (Model) | празно | Модел за задачите; празно е каквото казват настройките на Claude Code (формата го показва, например "Default (opus)"). |
+| `model` (Model) | празно | Модел за задачите, от списъка с модели; празно е каквото казват настройките на Claude Code (формата го показва, например "Default (opus)"). |
 | `effort` (Effort) | празно | `low`, `medium`, `high`, `xhigh`, `max`; празно е каквото реши Claude Code. |
 | `max_windows` (Max 5-hour windows) | 6 | Колко 5-часови прозореца общо може да ползва една задача, преди да иска внимание. |
 | `parallel` (Parallel tasks) | 1 | Колко задачи работят едновременно. С Run now на задача - до 2 повече. |
 | `resume_session` (Continue the previous session) | включено | Следващият опит на недовършена задача продължава Claude сесията на предишния (виж "Продължаване на сесията между опитите" в раздел 6). Задача може да го промени за себе си. |
-| `draft_model` (Model for writing prompts) | `sonnet` | Модел, който пише prompt-а от краткото описание (`sonnet`, `haiku`, `opus` или по подразбиране на Claude Code). Отделен от `model`, който е само за изпълнението. |
+| `draft_model` (Model for writing prompts) | `sonnet` | Модел, който пише prompt-а от краткото описание: от същия списък с модели, винаги тези на Claude, или по подразбиране на Claude Code. Отделен от `model`, който е само за изпълнението. |
 | `draft_effort` (Effort for writing prompts) | `low` | Effort за писането на prompt-а. |
 | `project_roots` (Folders that hold your projects) | домашната папка | Папки (по една на ред), чиито подпапки формата "New task" предлага като проекти. |
 | `prompt_template` (Template of a prompt) | шаблонът с Goal, Context, Constraints, Done when, Milestones, When unsure | Какво се слага в полето за prompt. Има бутон **Restore the default template**. |
