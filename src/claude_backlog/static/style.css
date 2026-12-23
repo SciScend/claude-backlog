@@ -137,7 +137,8 @@
   --panel-width: 640px;
 }
 
-/* A project's color, for everything inside. Without one it is grey. */
+/* A project's color, for everything inside. Grey is only for a folder that the board
+   does not know yet: every project with a task has a color. */
 .p { --pb: var(--raised); --pi: var(--text-2); --pm: var(--line-strong); --ps: var(--raised); }
 .p0, .p7 { --pb: var(--p0-bg); --pi: var(--p0-ink); --pm: var(--p0-mark); --ps: var(--p0-stripe); }
 .p1, .p8 { --pb: var(--p1-bg); --pi: var(--p1-ink); --pm: var(--p1-mark); --ps: var(--p1-stripe); }

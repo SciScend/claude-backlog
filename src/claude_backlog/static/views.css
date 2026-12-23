@@ -43,7 +43,6 @@ th button:hover .sort-mark { opacity: 1; }
 .row-branch:empty { display: none; }
 .project-mark { display: inline-flex; align-items: center; gap: 7px; max-width: 160px; min-width: 0; padding: 2px 8px 2px 7px; border-radius: 5px; background: var(--pb); color: var(--pi); font-size: var(--t1); font-weight: 500; }
 .project-mark.striped { background: repeating-linear-gradient(135deg, var(--pb) 0 7px, var(--ps) 7px 10px); }
-.p:not([class*=" p0"], [class*=" p1"], [class*=" p2"], [class*=" p3"], [class*=" p4"], [class*=" p5"], [class*=" p6"], [class*=" p7"], [class*=" p8"], [class*=" p9"]).project-mark { padding-left: 0; background: none; }
 .c-priority .prio { color: var(--text-2); }
 .list-table td.c-agent { min-width: 196px; max-width: 196px; color: var(--text-2); font-size: var(--t0); line-height: 1.5; overflow-wrap: anywhere; }
 .c-steps { min-width: 92px; }

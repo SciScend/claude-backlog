@@ -107,8 +107,8 @@ The menu at the left has six views, and under them how many tasks run, the two
 usage limits and what the tasks cost:
 
 - **Board**: the columns. The head of a card has the color and name of its
-  project. A project has a color while it has an unfinished task; the same one in
-  every column and after a reload.
+  project; the head of a finished card is grey, with a square in that color. A project
+  keeps its color in every view, after a reload and when all its tasks are finished.
 - **List**: all tasks in a table that can be sorted, also the archived ones.
   Select several to run, queue, hold, archive or delete them together.
 - **Inbox**: what waits for you, with the buttons to deal with it. The number in

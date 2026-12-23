@@ -245,7 +245,7 @@ def test_the_state_names_the_projects(client, add):
     add("b")
     found = client.get("/api/state").json()["projects"]
     assert [(p["name"], p["color"], p["open"]) for p in found] == [
-        ("a", 0, 1), ("b", None, 0)]
+        ("a", 0, 1), ("b", 1, 0)]
 
 
 REPORT = ("# Report\n\n## Decisions for me\n\n1. **Drop** the `old`\n   table?\n\n"
