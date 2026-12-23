@@ -92,8 +92,20 @@ OUTRO = """\
 - Before you finish, check every completion criterion of the task (its
   "Done when" section, if it has one) and run the checks one last time.
 - When the task is done, write {task_dir}/SUMMARY.md: what was done, the
-  checks you ran and their results, problems left open, and a section
-  "Decisions for me". In the same command, tick the finished steps in
+  checks you ran and their results, problems left open, and at the end two
+  sections with exactly these headings; the board shows them apart:
+
+  ## Decisions for me
+  Only questions that need the user's answer or action, or "None". One list
+  item each, clear without the rest of the report: the question, what
+  happens if nobody answers, and your recommendation. What the user must
+  know to avoid harm, such as a risk of losing data, belongs here, first.
+
+  ## Choices made
+  What you decided yourself and the user may want to know, as a list.
+  Always write this heading, with "None" if there is nothing.
+
+  In the same command, tick the finished steps in
   STATE.md; keep the list. Write SUMMARY.md only when the task is really
   finished; it is the signal that the task is complete.
 

@@ -16,7 +16,6 @@ import threading
 import time
 from pathlib import Path
 
-from markdown_it import MarkdownIt
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import (
@@ -33,6 +32,7 @@ from claude_backlog import (
     __version__,
     conflicts,
     db,
+    decisions,
     draft,
     extra,
     gitops,
@@ -69,8 +69,6 @@ DRAFT_RETRY_CHECK = 30
 # How often it looks whether the running tasks keep their lists of steps.
 STEPS_CHECK = 15
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
-
-_markdown = MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table")
 
 
 class Service:
@@ -292,16 +290,23 @@ def _commit_count(task) -> int:
     return int(out) if out.isdigit() else 0
 
 
-def _card(task) -> dict:
+def _card(conn, task) -> dict:
     card = dict(task)
     card["decisions"] = 0
+    card["decisions_tab"] = False  # whether the number leads to the Decisions tab
     card["commits"] = 0
     card["has_summary"] = False
     if task["status"] in ("done", "attention", "queued") and task["attempts"]:
         summary = _read(_summary_path(task["id"]))
         if summary is not None:
             card["has_summary"] = True
-            card["decisions"] = decisions_count(summary)
+            parts = decisions.split(summary)
+            if parts is None:
+                card["decisions"] = decisions_count(summary)
+            elif parts.questions:
+                settled = decisions.settled(conn, task["id"])
+                card["decisions"] = sum(q.key not in settled for q in parts.questions)
+                card["decisions_tab"] = True
         card["commits"] = _commit_count(task)
     card["new"] = bool(task["finished_at"] and (task["seen_at"] or 0) < task["finished_at"])
     card["blocking"] = len(tasks.open_blocking(task))
@@ -311,7 +316,7 @@ def _card(task) -> dict:
 
 def _cards(conn) -> list[dict]:
     """All cards, with "start after" and the merge check filled in."""
-    cards = [_card(t) for t in tasks.list_tasks(conn)]
+    cards = [_card(conn, t) for t in tasks.list_tasks(conn)]
     by_id = {c["id"]: c for c in cards}
     for card in cards:
         card["after_title"] = None
@@ -475,20 +480,36 @@ def _steps(svc: Service, task, last, worked) -> dict:
     return {"steps": found, "steps_note": note, "state_md": text}
 
 
+def _summary(conn, task_id) -> dict:
+    """The task's report for Overview, and its two sections for the Decisions tab
+    when there is something in them."""
+    text = _read(_summary_path(task_id))
+    if not text:
+        return {"summary_html": None, "decisions": None}
+    parts = decisions.split(text)
+    if parts is None:
+        return {"summary_html": decisions.render(text), "decisions": None}
+    settled = decisions.settled(conn, task_id)
+    found = {"lead": parts.lead, "choices": parts.choices,
+             "questions": [{**q._asdict(), "settled": q.key in settled}
+                           for q in parts.questions]}
+    return {"summary_html": parts.rest or None,
+            "decisions": found if parts.questions or parts.choices else None}
+
+
 def _detail(svc: Service, task_id) -> dict:
     conn = svc.conn()
     task = next((c for c in _cards(conn) if c["id"] == task_id), None)
     if task is None:  # archived
-        task = _card(tasks.get(conn, task_id))
+        task = _card(conn, tasks.get(conn, task_id))
         task.update(after_title=None, waiting=False, merged=False, conflicts=[],
                     included_in=None, overlaps=[], followers=[])
-    summary = _read(_summary_path(task_id))
     rows = conn.execute("SELECT * FROM runs WHERE task_id = ? ORDER BY started_at DESC",
                         (task_id,)).fetchall()
     runs = [_run(svc, r) for r in rows]
     detail = {
         "task": task,
-        "summary_html": _markdown.render(summary) if summary else None,
+        **_summary(conn, task_id),
         "state_md": None,
         "steps": None,  # the list of steps, and the hint that it is not kept
         "steps_note": None,
@@ -632,6 +653,13 @@ def task_action(request, data):
         (paths.task_dir(task_id) / runner.SESSION_FILE).unlink(missing_ok=True)
     elif action in ("queue", "retry"):
         tasks.move(conn, task_id, "queued")
+    elif action == "settle":
+        # A question in the task's summary is settled, or open again.
+        key = str(data.get("key"))
+        parts = decisions.split(_read(_summary_path(task_id)) or "")
+        if parts is None or key not in {q.key for q in parts.questions}:
+            raise tasks.TaskError("this question is not in the task's summary any more")
+        decisions.settle(conn, task_id, key, data.get("settled") is not False)
     elif action == "seen":
         tasks.mark_seen(conn, task_id)
     elif action == "resolve":

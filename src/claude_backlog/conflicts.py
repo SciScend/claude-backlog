@@ -267,7 +267,7 @@ keep what they meant to do.
 - Do not drop or undo the work of either side. Where both changed the same
   lines, combine the changes; where they really contradict each other,
   keep the intent of both as far as possible and explain the choice in
-  SUMMARY.md under "Decisions for me".
+  SUMMARY.md under "Choices made".
 - No changes beyond what the merge needs: no new features or refactoring.
 
 ## Done when

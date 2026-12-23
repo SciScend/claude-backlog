@@ -91,3 +91,28 @@ def test_the_example_in_the_rule_is_read_as_a_list():
     example = dedent(text[text.index("  ## Steps"):text.index("  Use this heading")])
     assert steps.parse(example) == [{"name": "Design", "done": True},
                                     {"name": "Tests", "done": False}]
+
+
+def test_every_task_keeps_questions_and_choices_apart():
+    from textwrap import dedent
+
+    from claude_backlog import decisions
+    for t in (task(), task(worktree="/w/x", branch="backlog/x-1", base_branch="main")):
+        text = build_prompt(t, "/data/tasks/x-1")
+        rule = text[text.index("write /data/tasks/x-1/SUMMARY.md"):text.index("The task:")]
+        questions, choices = rule.split("## Choices made")
+        assert "\n  ## Decisions for me\n" in questions
+        said = " ".join(questions.split())
+        assert "Only questions that need the user's answer or action, or \"None\"." in said
+        assert "what happens if nobody answers, and your recommendation" in said
+        assert "a risk of losing data, belongs here, first" in said
+        said = " ".join(choices.split())
+        assert "Always write this heading, with \"None\" if there is nothing." in said
+        # The board recognizes a report with these headings.
+        shape = dedent(rule[rule.index("  ## Decisions for me"):])
+        assert decisions.split(shape).questions
+
+
+def test_a_merge_task_reports_its_choices_as_choices():
+    from claude_backlog.conflicts import FOLLOW_UP_PROMPT
+    assert 'SUMMARY.md under "Choices made"' in FOLLOW_UP_PROMPT

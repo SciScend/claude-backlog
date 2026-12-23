@@ -319,8 +319,9 @@ time and keeps every group's label above its cards.
   ceiling reached; goes on with Run now, or when you are away".
 - **Done**: finished tasks, newest first. Tasks finished since I last
   looked carry a "new" mark. The card shows the number of commits on the
-  task's branch and how many decisions Claude left for me (from
-  `SUMMARY.md`).
+  task's branch and "2 decisions for you": the questions in `SUMMARY.md` that
+  still wait for me ("The task's Decisions tab", below). A click on it opens
+  that tab; at 0 it is absent.
 - **Needs attention**: failed tasks, and tasks that used up their 5-hour
   windows ("Not finished after 6 five-hour windows. Run again to
   continue.").
@@ -374,15 +375,19 @@ edge. All of them stay within the window, the description or prompt field
 takes the extra height, and the size lasts until the page is reloaded.
 The phone layout has no resizing.
 
-Clicking a card opens a side panel with five tabs: **Overview**, **Prompt
-and settings**, **Log**, **Changes** and **Usage** (next part). Each fact has
-one place in it; a tab that needs a fact of another one links to it.
+Clicking a card opens a side panel with up to six tabs: **Overview**,
+**Decisions** (only when there are any; next part), **Prompt and settings**,
+**Log**, **Changes** and **Usage** (the part after it). Each fact has one place
+in it; a tab that needs a fact of another one links to it.
 
 - **Overview**:
   - after a draft, Claude's questions with their assumptions and an answer
     field each; after a failed draft, the error with "Retry the draft" and
     "Write it myself";
-  - `SUMMARY.md` rendered, when there is one;
+  - when questions are open, one line near the top, "2 decisions for you", that
+    opens the Decisions tab;
+  - `SUMMARY.md` rendered, when there is one, without the two sections that the
+    Decisions tab shows;
   - **Steps**, above the progress notes and in every status: the list of the
     task's steps, with ticks at the finished ones and a mark at the current one
     while the task runs. Steps that are open after the end stay open. While a
@@ -413,6 +418,46 @@ one place in it; a tab that needs a fact of another one links to it.
 - **Log**: the full log of an attempt, live while it runs. With more than one
   attempt a small select in the line above it chooses one.
 - **Changes**: the changed files with a diff view.
+
+### The task's Decisions tab
+
+What a finished task leaves for me to decide, apart from the report. Every task
+ends its `SUMMARY.md` with two sections (section 6, "The unattended preamble"):
+"## Decisions for me", only what needs my answer or action, and "## Choices
+made", what the task decided itself.
+
+- The tab stands directly after Overview and only when one of the two sections
+  has an item. Its label has the number of open questions, when there are any.
+- First the open questions, each with its full formatted text and a button
+  **Mark as settled**. The settled ones are below them, dimmed but readable,
+  with **Open again**. Below those "Choices made", quieter and without buttons.
+- Settling only changes the number here, in Overview and on the card. It starts
+  and changes no task, and the board never writes to `SUMMARY.md`.
+- Both sections are left out of the summary in Overview, so nothing stands
+  twice, and nothing is lost: each part of the file is in one of the two tabs.
+
+How the summary is split:
+
+- The heading "Choices made" says that a report is of the new kind. Without it
+  nothing is split: no tab, the whole summary in Overview, and the number on the
+  card is every list item under "Decisions for me", as before.
+- It works on the parsed Markdown, not on lines, so a "#" in a code block is no
+  heading. A section goes up to the next heading of the same or a higher level,
+  or to the other section. Level, case, a number before the heading and a text
+  after it do not matter; such a text is shown.
+- Each item of a top-level list is a question, with everything inside it. Text
+  after an item that is not indented belongs to that item, a heading between
+  items to the next one, and text before the first list is shown above the
+  questions. A section with text but no list is one question.
+- "None", "None needed.", "No open questions" and similar short answers are no
+  item. A longer sentence is one, even when it begins with "None": a question
+  too many is better than a lost warning.
+- When it cannot be split safely, such as with words before "Decisions for me"
+  in the heading, the summary is treated as one of the old kind.
+
+A question is recognized by its text, without its number and line breaks
+(section 5, `settled_decisions`). So after Run again an unchanged question stays
+settled, and a new or reworded one is open.
 
 ### The task's Usage tab
 
@@ -478,7 +523,7 @@ replaced by another one: without recorded waits the working time is "-", not
 the time between start and end. A tooltip here is a button too: a click or a
 tap writes its text below the line. What I opened or typed, and the focus,
 survive a redraw of the panel. In a narrow panel an attempt is two lines, and
-at phone width "Prompt and settings" is called "Prompt", so that all five tabs
+at phone width "Prompt and settings" is called "Prompt", so that all six tabs
 fit.
 
 ### New task form
@@ -1242,6 +1287,11 @@ history (below), `weight`, `window_spent`, `worked`, `model` and `effort`;
 **forecasts**: what a task was expected to use when it first started ("The
 forecast", below).
 
+**settled_decisions**: the questions of a task's summary that I marked as
+settled (section 3, "The task's Decisions tab"): `task_id`, `key` (a hash of the
+question's text) and `at`. Deleting the task deletes them. A mark stays when a
+new summary no longer has the question.
+
 An attempt from when a task could have a 5-hour budget may have the result
 `window-budget` (exit `8`); it is still shown, and the next attempt still
 continues its session.
@@ -1868,8 +1918,20 @@ This is an unattended run. Nobody will answer questions or approve anything.
 - Before you finish, check every completion criterion of the task (its
   "Done when" section, if it has one) and run the checks one last time.
 - When the task is done, write {task-dir}/SUMMARY.md: what was done, the
-  checks you ran and their results, problems left open, and a section
-  "Decisions for me". In the same command, tick the finished steps in
+  checks you ran and their results, problems left open, and at the end two
+  sections with exactly these headings; the board shows them apart:
+
+  ## Decisions for me
+  Only questions that need the user's answer or action, or "None". One list
+  item each, clear without the rest of the report: the question, what
+  happens if nobody answers, and your recommendation. What the user must
+  know to avoid harm, such as a risk of losing data, belongs here, first.
+
+  ## Choices made
+  What you decided yourself and the user may want to know, as a list.
+  Always write this heading, with "None" if there is nothing.
+
+  In the same command, tick the finished steps in
   STATE.md; keep the list. Write SUMMARY.md only when the task is really
   finished; it is the signal that the task is complete.
 
@@ -1878,7 +1940,9 @@ The task:
 
 - `STATE.md` carries progress across attempts; nightshift's status file
   carries it across 5-hour windows within one attempt.
-- The "Decisions for me" section is what the Done card counts.
+- "Decisions for me" is what the Done card counts, without the settled ones, and
+  "Choices made" is how the board recognizes a report with the two sections
+  (section 3, "The task's Decisions tab").
 - The list of steps is what the board shows as progress (section 5, "The list
   of steps"). "Never use a turn only for the list" matters: every turn reads
   the whole conversation again, so ticks in turns of their own would make a
@@ -2234,6 +2298,17 @@ Decided in review (2026-10-18):
     steps are not equally long. The rule is only text to a model, so the board
     looks from outside whether the list is kept and says so in Overview; it does
     not remind the task, which would cost tokens.
+25. **Questions apart from choices, in a tab of their own** (2026-12-23). The
+    card said "4 decisions for you", but they were the last section of a long
+    report, and most were choices the task had already made and only reported.
+    A number that is mostly not for me teaches me to ignore it. Now a task
+    writes two sections, and only open questions count (section 3, "The task's
+    Decisions tab"). "Choices made" is always written, since the board needs a
+    sure sign of the new kind; the older reports have both kinds mixed, which no
+    rule can separate, so they stay as they were. A question is known by its
+    text, not by its place, because Run again writes a new report. Answering on
+    the board, making a task from a question and a list of the questions of all
+    tasks are left out: first it has to show that tasks keep the two apart.
 
 ## 15. Other agents (Codex)
 
