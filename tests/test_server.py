@@ -79,7 +79,7 @@ def post(client, path, body=None, **headers):
 def test_state(client):
     data = client.get("/api/state").json()
     assert data["tasks"] == []
-    assert data["settings"]["reserve"] == 50.0
+    assert data["settings"]["keep"] is None
     assert "threshold" not in data["settings"]
     assert data["settings"]["prompt_template"].startswith("## Goal\n<")
     assert data["default_prompt_template"] == settings.PROMPT_TEMPLATE
@@ -173,7 +173,7 @@ def test_errors_are_json(client):
     r = post(client, "/api/tasks", {"prompt": "x", "project_dir": "/no/such"})
     assert r.status_code == 400
     assert "does not exist" in r.json()["error"]
-    r = client.put("/api/settings", json={"reserve": 500})
+    r = client.put("/api/settings", json={"keep": 500})
     assert r.status_code == 400
 
 
@@ -204,21 +204,23 @@ def test_run_and_stop(client):
 
 
 def test_settings(client):
-    r = client.put("/api/settings", json={"reserve": 65, "away_minutes": 10})
-    assert r.json()["settings"]["reserve"] == 65.0
+    r = client.put("/api/settings", json={"keep": 65, "away_minutes": 10})
+    assert r.json()["settings"]["keep"] == 65.0
 
 
 def test_an_open_page_of_before_still_sends_never_above_for_the_week(client):
-    """The weekly "never above" is gone: what an old page sends has no effect,
-    and the rest of what it sends is saved."""
+    """The weekly "never above" and the permanent share are gone: what an old page
+    sends has no effect, and the rest of what it sends is saved."""
     r = client.put("/api/settings", json={"threshold": 60, "codex_threshold": 70,
+                                          "reserve": 30,
                                           "away_minutes": 10})
     assert r.status_code == 200
     assert r.json()["settings"]["away_minutes"] == 10
     assert client.put("/api/settings", json={"threshold": "x"}).status_code == 200
+    assert client.put("/api/settings", json={"reserve": None}).status_code == 200
     conf = client.get("/api/state").json()["settings"]
-    assert not {"threshold", "codex_threshold"} & set(conf)
-    assert (conf["reserve"], conf["codex_reserve"]) == (50, 50), "not turned into it"
+    assert not {"threshold", "codex_threshold", "reserve"} & set(conf)
+    assert (conf["keep"], conf["codex_reserve"]) == (None, 50), "not turned into it"
     saved = client.service.conn().execute("SELECT key FROM settings").fetchall()
     assert [row["key"] for row in saved] == ["away_minutes"]
 
@@ -227,7 +229,7 @@ def test_the_usage_is_read_for_the_whole_week_and_again_for_a_new_share(client,
                                                                         monkeypatch):
     client.service.conn().executemany("INSERT INTO settings VALUES (?, '60.0')",
                                       [("threshold",), ("codex_threshold",)])
-    assert client.service._share_args() == ["-t", "100", "--reserve", "50"]
+    assert client.service._share_args() == ["-t", "100", "--keep", "auto"]
     assert client.service._codex_share_args() == ["--agent", "codex", "-t", "100",
                                                   "--reserve", "50"]
     read = []
@@ -239,9 +241,51 @@ def test_the_usage_is_read_for_the_whole_week_and_again_for_a_new_share(client,
     client.put("/api/settings", json={"budget": 20})
     client.get("/api/state")
     assert len(read) == 1
-    client.put("/api/settings", json={"reserve": 20})
+    client.put("/api/settings", json={"keep": 20})
     client.get("/api/state")
-    assert read[1:] == [["-t", "100", "--reserve", "20"]]
+    assert [args[:5] for args in read[1:]] == [["-t", "100", "--keep", "20",
+                                                "--keep-since"]]
+    client.put("/api/settings", json={"keep": None})  # "Back to automatic"
+    client.get("/api/state")
+    assert read[2:] == [["-t", "100", "--keep", "auto"]]
+
+
+class Reading:
+    """Usage of which nightshift says by which rule a part of the week is kept."""
+
+    def __init__(self, mode, read_at, error=None):
+        self.answer = {"usage": {"weekly_pct": 1.0, "shares": {"mode": mode}},
+                       "error": error, "read_at": read_at}
+
+    def get(self, force=False):
+        return self.answer
+
+    def expire(self):
+        pass
+
+
+def test_a_value_set_by_hand_ends_with_the_week(client, plain_dir):
+    """nightshift says that automatic holds again: the board drops the value, also
+    for the running tasks."""
+    from claude_backlog import paths
+    conn = client.service.conn()
+    t = tasks.create(conn, "x", plain_dir)
+    tasks.set_status(conn, t["id"], "running")
+    client.put("/api/settings", json={"keep": 30})
+    now = time.time()
+
+    def keep_with(*reading, **more):
+        client.service.usage = Reading(*reading, **more)
+        return client.get("/api/state").json()["settings"]["keep"]
+
+    assert keep_with("manual", now + 60) == 30
+    assert keep_with("auto", now - 60) == 30, "read before the value was set"
+    assert keep_with("auto", now + 60, error="x") == 30, "the reading is an old one"
+    assert keep_with("auto", now + 60) is None
+    limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
+    assert limits["keep"] == "auto"
+    revision = client.get("/api/state").json()["revision"]
+    assert client.get("/api/state").json()["revision"] == revision, "nothing to write"
 
 
 def test_guard_refuses_other_hosts(client):
@@ -662,9 +706,9 @@ def test_running_tasks_show_what_they_spent(backlog_home):
 
 
 def test_settings_take_parallel_tasks_and_budgets(client):
-    r = client.put("/api/settings", json={"parallel": 3, "reserve": 40, "budget": 20})
+    r = client.put("/api/settings", json={"parallel": 3, "keep": 40, "budget": 20})
     assert r.json()["settings"]["parallel"] == 3
-    assert (r.json()["settings"]["reserve"], r.json()["settings"]["budget"]) == (40, 20)
+    assert (r.json()["settings"]["keep"], r.json()["settings"]["budget"]) == (40, 20)
     assert client.put("/api/settings", json={"parallel": 0}).status_code == 400
     assert client.put("/api/settings", json={"budget": "lots"}).status_code == 400
 
@@ -678,9 +722,13 @@ def test_a_changed_budget_reaches_a_running_task(client, plain_dir):
     assert r.status_code == 200
     limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
     assert limits["task_budget"] == 40 and limits["use_leftover"] is True
-    client.put("/api/settings", json={"reserve": 30})
+    client.put("/api/settings", json={"keep": 30})
     limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
-    assert (limits["threshold"], limits["reserve"]) == (100, 30)
+    assert (limits["threshold"], limits["keep"]) == (100, 30)
+    assert limits["keep_since"] == pytest.approx(time.time(), abs=60)
+    client.put("/api/settings", json={"keep": None})
+    limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
+    assert (limits["keep"], limits["keep_since"]) == ("auto", None)
     assert limits["window_threshold"] == 80
     client.put("/api/settings", json={"window_limit": 60, "window_margin": 5,
                                       "week_margin": 2})
@@ -1000,6 +1048,15 @@ def test_the_forms_have_one_field_for_a_tasks_length():
     assert script.count("Max 5-hour windows <input") == 1  # the tab Usage
     for text in (page, script):
         assert "max_attempts" not in text and "windows per attempt" not in text
+
+
+def test_the_forms_have_a_field_for_who_decides():
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    panel = (STATIC / "panel.js").read_text(encoding="utf-8")
+    assert page.count('name="decision_mode"') == 2  # New task and Settings
+    assert panel.count('name="decision_mode"') == 1  # the tab Settings of a task
+    for name in ("Decide itself", "Stop and ask me"):
+        assert page.count(f">{name}</option>") == 2
 
 
 def test_a_changed_number_of_windows_reaches_the_running_task(client, repo):

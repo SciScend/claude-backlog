@@ -52,21 +52,24 @@
       <div id="slots"></div>
       <div class="meter" id="meter">
         <div class="meter-row" data-bar="window">
-          <div class="meter-head"><span>5 hours</span><span class="meter-reset"></span><strong class="meter-pct">-</strong></div>
+          <div class="meter-head"><span class="meter-used">5 hours <strong class="meter-pct">-</strong></span><span class="meter-reset"></span></div>
           <div class="meter-track"><div class="meter-fill"></div><span class="meter-mark" data-mark="window_limit"
             role="slider" tabindex="0" aria-label="5 hours, never above" aria-valuemin="1" aria-valuemax="100" hidden></span><span class="meter-value" aria-hidden="true" hidden></span></div>
         </div>
         <div class="meter-row" data-bar="week">
-          <div class="meter-head"><span>Week</span><span class="meter-reset"></span><strong class="meter-pct">-</strong></div>
-          <div class="meter-track"><div class="meter-fill"></div><span class="kept" hidden></span><span class="meter-mark" data-mark="reserve"
+          <div class="meter-head"><span class="meter-used" title="Used this week, by you and tasks">Week <strong class="meter-pct">-</strong></span><span class="meter-reset"></span></div>
+          <div class="meter-track"><div class="meter-fill"></div><span class="kept" hidden></span><span class="meter-mark" data-mark="keep"
             role="slider" tabindex="0" aria-label="Week, keep for me" aria-valuemin="0" aria-valuemax="100" hidden></span><span class="meter-value" aria-hidden="true" hidden></span></div>
         </div>
         <p class="meter-problem" id="meter-problem" hidden></p>
       </div>
       <div class="limits-place">
         <div class="limits">
-          <button class="limit-open" type="button" data-limit-open="reserve" title="The part of the week that the tasks leave for you"><i class="kept-sign" aria-hidden="true" hidden></i>Keep for me <strong></strong><span id="reserve-left"></span></button>
-          <form class="limit-form" data-limit="reserve" novalidate hidden>
+          <div class="keep-line">
+            <button class="keep-auto" id="keep-auto" type="button" title="Back to automatic" aria-label="Back to automatic" hidden><span data-icon="retry"></span></button>
+            <button class="limit-open" type="button" data-limit-open="keep"><i class="kept-sign" aria-hidden="true" hidden></i>Keep for me <strong></strong></button>
+          </div>
+          <form class="limit-form" data-limit="keep" novalidate hidden>
             <label>Keep for me <input name="value" type="number" inputmode="decimal" min="0" max="100" step="any" required> %</label>
             <button class="btn small primary" type="submit">Save</button>
           </form>
@@ -77,7 +80,7 @@
           <button class="btn small ghost" type="button">Cancel</button>
         </form>
       </div>
-      <p class="limit-warning" id="limit-warning" role="status" hidden>Tasks get almost no room at the start of the week. They get more as your share shrinks.</p>
+      <p class="limit-warning" id="limit-warning" role="status" hidden>Tasks get almost no room until the weekly reset.</p>
       <p class="codex-line" id="codex-line" hidden></p>
       <a class="spend" id="spend" href="#/stats" title="What the tasks cost at the prices of the API. It is not a bill: open Statistics for more."></a>
     </div>
@@ -146,14 +149,17 @@
           <legend>All tasks together</legend>
           <div class="fields">
             <label>5 hours, never above, % <input name="window_limit" type="number" min="1" max="100" step="any" required></label>
-            <label>Week, keep for me, % <input name="reserve" type="number" min="0" max="100" step="any" required></label>
+            <label>Week, keep for me, % <input name="keep" type="number" min="0" max="100" step="any" placeholder="Automatic" aria-describedby="keep-how"></label>
             <label>5 hours, stop early by, points <input name="window_margin" type="number" min="0" max="50" step="any" required></label>
             <label>Week, stop early by, points <input name="week_margin" type="number" min="0" max="50" step="any" required></label>
           </div>
-          <p class="limit-warning" id="settings-limit-warning" role="status" hidden>Tasks get almost no room at the start of the week. They get more as your share shrinks.</p>
+          <p class="keep-how"><span id="keep-how"></span> <button type="button" class="link" id="settings-keep-auto" hidden>Back to automatic</button></p>
+          <p class="limit-warning" id="settings-limit-warning" role="status" hidden>Tasks get almost no room until the weekly reset.</p>
           <p class="hint">These hold for running tasks too. The tasks may use all of the
-            week that is not kept for you now; what is kept shrinks as the week goes by and as
-            you use it. For the 5 hours, 100 is no ceiling.</p>
+            week that is not kept for you. Automatic keeps 86% on the first day after the weekly
+            reset and a seventh of the week less each day, at least 10%, and nothing in the last
+            10 hours; your own use does not change it. A number keeps exactly that much until the
+            weekly reset. For the 5 hours, 100 is no ceiling.</p>
         </fieldset>
         <fieldset class="card-box">
           <legend>Each task</legend>
@@ -162,8 +168,8 @@
             <label>Max 5-hour windows <input name="max_windows" type="number" min="1" required></label>
           </div>
           <p class="hint">Safety nets against a task that goes round in circles, for tasks
-            without a value of their own. At its weekly budget a task waits for the next week, or
-            uses what you leave unused. After its last window it goes to Needs attention and the
+            without a value of their own. At its weekly budget a task waits for the next week; with
+            "Use what I leave unused" it goes on while the week has room for tasks. After its last window it goes to Needs attention and the
             next task starts.</p>
         </fieldset>
         <fieldset class="card-box">
@@ -205,10 +211,16 @@
               <select name="default_agent" title="The agent of a task that does not name one">
                 <option value="claude">Claude</option><option value="codex">Codex</option>
                 <option value="either">Either</option></select></label>
+            <label>Decisions
+              <select name="decision_mode">
+                <option value="auto">Decide itself</option>
+                <option value="ask">Stop and ask me</option></select></label>
           </div>
           <p class="hint">For tasks that do not say it themselves. "Default" is what Claude
             Code's own settings say. A task for "Either" moves to the
             other agent when its agent's week is used up.</p>
+          <p class="hint">Decide itself: the task makes every choice alone and reports it. Stop and
+            ask me: at an important decision it waits on hold for your answer, then goes on.</p>
         </fieldset>
         <fieldset class="card-box">
           <legend>Codex</legend>
@@ -216,7 +228,7 @@
             <label>Week, keep for me, % <input name="codex_reserve" type="number" min="0" max="100" step="1" required></label>
           </div>
           <p class="hint">Codex (OpenAI's Codex CLI) has a weekly pool of its own, read with
-            cclimits; this is your share of it. A task's budget counts in the pool of the agent that
+            cclimits; this is your share of it, which shrinks as its week goes by and as you use it. A task's budget counts in the pool of the agent that
             does it.</p>
         </fieldset>
         <fieldset class="card-box wide">
@@ -269,7 +281,7 @@
   <div class="panel-banner" id="panel-banner" hidden></div>
   <nav class="panel-tabs" id="panel-tabs" role="tablist" aria-label="Parts of the task">
     <button type="button" role="tab" data-tab="overview">Overview</button>
-    <button type="button" role="tab" data-tab="decisions" hidden>Decisions <span class="n" id="decisions-count"></span></button>
+    <button type="button" role="tab" data-tab="decisions" hidden><span id="decisions-name">Choices</span> <span class="n" id="decisions-count"></span></button>
     <button type="button" role="tab" data-tab="edit">Prompt</button>
     <button type="button" role="tab" data-tab="settings">Settings</button>
     <button type="button" role="tab" data-tab="log">Log</button>
@@ -361,7 +373,13 @@
           <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left; Default is what Settings say">
             <option value="">Default</option><option value="claude">Claude</option>
             <option value="codex">Codex</option><option value="either">Either</option></select></label>
+        <label class="two">Decisions
+          <select name="decision_mode"><option value="">Default</option>
+            <option value="auto">Decide itself</option>
+            <option value="ask">Stop and ask me</option></select></label>
       </div>
+      <p class="hint">Decide itself: the task makes every choice alone and reports it. Stop and
+        ask me: at an important decision it waits on hold for your answer, then goes on.</p>
       <label class="inline"><input name="use_leftover" type="checkbox" checked> Use what I leave unused</label>
       <details>
         <summary>5-hour windows and session</summary>

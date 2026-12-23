@@ -2,8 +2,8 @@
 // moment (design section 3, "Settings").
 "use strict";
 
-const TEXT_SETTINGS = ["default_agent", "on_return", "model", "effort", "draft_model", "draft_effort", "tailscale_login", "prompt_template"];
-const NUMBER_SETTINGS = ["reserve", "budget", "window_limit", "window_margin", "week_margin", "codex_reserve", "away_minutes", "max_windows", "parallel"];
+const TEXT_SETTINGS = ["default_agent", "decision_mode", "on_return", "model", "effort", "draft_model", "draft_effort", "tailscale_login", "prompt_template"];
+const NUMBER_SETTINGS = ["keep", "budget", "window_limit", "window_margin", "week_margin", "codex_reserve", "away_minutes", "max_windows", "parallel"];
 const SWITCH_SETTINGS = ["away_enabled", "resume_session"];
 
 let filledWith = null; // the settings that the form was filled with
@@ -74,27 +74,38 @@ function showSettingsChanges() {
   nameDefaults(form, {}, state.claude[""], agentNow(form.default_agent.value));
   $("#save-bar").hidden = !count;
   $("#save-what").textContent = `${plural(count, "setting")} changed`;
-  $("#settings-limit-warning").hidden = !littleRoom(form.reserve.value);
+  $("#settings-limit-warning").hidden = form.keep.value === "" || !littleRoom(form.keep.value);
+  const byHand = form.keep.value !== "";
+  const how = keepHow({ manual: byHand });
+  $("#keep-how").textContent = `Keep for me: ${how[0].toLowerCase()}${how.slice(1)}${!byHand && keepNow().value != null && !keepNow().manual ? `: ${keepPct(keepNow())} now` : ""}.`;
+  $("#settings-keep-auto").hidden = !byHand;
   setHtml($("#in-effect"), inEffectHtml(count > 0));
+}
+
+// The same for the week, with the settings `s`. The automatic value is nightshift's: it is
+// known only while it holds.
+function weekInWords(s) {
+  const kept = s.keep != null ? { value: s.keep, manual: true } : state.settings.keep == null ? keepNow() : { value: null };
+  if (kept.value == null) return "What is kept for you goes down about 14% a day. How much it is now is not known yet.";
+  const stop = `The tasks stop at ${kept.manual ? pct1(Math.max(0, 100 - kept.value - s.week_margin)) : pct0(Math.max(0, 100 - kept.value - s.week_margin))}`;
+  return kept.value > 0 ? `${stop}, because ${keepPct(kept)} is kept for you${kept.manual ? " until the weekly reset" : " now"}.`
+    : `${stop}; nothing is kept for you${kept.manual ? " until the weekly reset" : " now"}.`;
 }
 
 // What the settings mean now, in words. With changes in the form: what they would
 // mean after Save.
 function inEffectHtml(dirty) {
   const s = { ...state.settings, ...settingsInForm() };
-  const sh = state.usage.usage && state.usage.usage.shares;
   const rows = [];
   const stop = Math.max(0, s.window_limit - s.window_margin);
   rows.push(["5 hours", s.window_limit >= 100 ? "The tasks may use a window to its end: there is no ceiling."
     : `The tasks begin to stop at ${pct1(stop)}, so that no window goes above ${pct1(s.window_limit)}.`]);
-  const weekChanged = s.reserve !== state.settings.reserve || s.week_margin !== state.settings.week_margin;
-  rows.push(["This week", weekChanged ? `${pct1(s.reserve)} is kept for you at the start of the week. Where the tasks stop now is worked out after Save.`
-    : sh ? weekStopText(sh) : `${pct1(s.reserve)} is kept for you at the start of the week. The usage is not known now.`]);
+  rows.push(["This week", weekInWords(s)]);
   rows.push(["Parallel tasks", s.parallel === 1 ? "One task runs at a time. Run now on a task can add up to 2."
     : `Up to ${s.parallel} tasks run at once. Run now on a task can add up to 2.`]);
   // Model and effort from here, else from Claude Code's own settings.
   const start = defaultsOf(s, state.claude[""], s.default_agent === "either" ? "claude" : s.default_agent);
-  rows.push(["A new task", `${s.default_agent === "claude" ? "Claude" : AGENT_NAMES[s.default_agent]}${start.model ? ` with ${start.model}` : ""}${start.effort ? `, ${start.effort} effort` : ""}: at most ${plural(s.max_windows || 0, "window")} and ${pct1(s.budget)} of a week.`]);
+  rows.push(["A new task", `${s.default_agent === "claude" ? "Claude" : AGENT_NAMES[s.default_agent]}${start.model ? ` with ${start.model}` : ""}${start.effort ? `, ${start.effort} effort` : ""}: at most ${plural(s.max_windows || 0, "window")} and ${pct1(s.budget)} of a week. ${s.decision_mode === "ask" ? "At an important decision it stops and asks you" : "It decides everything itself"}.`]);
   rows.push(["When you are away", !s.away_enabled ? "Nothing starts by itself; only Run now does."
     : `The queue starts after ${plural(s.away_minutes || 0, "minute")} of screensaver. When you come back, ${s.on_return === "stop" ? "the task stops and goes on next time" : "the task that runs is finished"}.`]);
   rows.push(["Codex", `${pct1(s.codex_reserve)} of its week is kept for you.`]);
@@ -165,6 +176,11 @@ function setupSettings() {
   });
   $("#settings-discard").addEventListener("click", () => {
     fillSettings();
+    showSettingsChanges();
+  });
+  $("#settings-keep-auto").addEventListener("click", () => {
+    form.keep.value = "";
+    form.keep.focus();
     showSettingsChanges();
   });
   $("#template-reset").addEventListener("click", () => {

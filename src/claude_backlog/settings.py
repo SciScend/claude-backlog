@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import time
 
-from claude_backlog import db, models
+from claude_backlog import asking, db, models
 
-__all__ = ["DEFAULTS", "PROMPT_TEMPLATE", "get", "get_all", "update"]
+__all__ = ["DEFAULTS", "PROMPT_TEMPLATE", "end_keep", "get", "get_all", "update"]
 
 PROMPT_TEMPLATE = """\
 ## Goal
@@ -27,7 +28,8 @@ PROMPT_TEMPLATE = """\
 <For a long task: steps in order, each one checkable on its own. Delete for a short task.>
 
 ## When unsure
-<Choices Claude may make alone, choices to leave for you, what to do if blocked.>
+<Choices the task may make alone, choices to ask you about (if it may stop and ask), \
+what to do if blocked.>
 """
 
 DEFAULTS = {
@@ -39,17 +41,23 @@ DEFAULTS = {
     # window: usage is read with a delay (--week-margin, --window-margin).
     "week_margin": 1.0,
     "window_margin": 3.0,
-    # The share of the week kept for me, released as the week goes by
-    # (--reserve). The tasks may use all the rest.
-    "reserve": 50.0,
+    # What of the week is kept for me, in percent, when I set it by hand; None is
+    # automatic, by nightshift's daily plan (--keep). A value holds until the
+    # reset of the week that went on at ``keep_since`` (unix time).
+    "keep": None,
+    "keep_since": None,
     # What a task may spend of the week (--task-budget) when it has no budget
     # of its own: a safety net against a task that goes round in circles.
     "budget": 25.0,
-    # Keep for me for Codex's own weekly pool (design section 15).
+    # My share of Codex's own weekly pool, released as its week goes by
+    # (--reserve; design section 15).
     "codex_reserve": 50.0,
     # Who does a task whose agent is not set: claude, codex, or either
     # (whichever pool has room).
     "default_agent": "claude",
+    # Who decides in a task that does not say it: "auto", the task itself, or "ask",
+    # it stops with a question (design section 6, "Deciding or asking").
+    "decision_mode": asking.AUTO,
     # Start the queue when the screensaver has been on this long.
     "away_enabled": True,
     "away_minutes": 15,
@@ -85,6 +93,7 @@ DEFAULTS = {
 CHOICES = {
     "on_return": {"stop", "finish"},
     "default_agent": {"claude", "codex", "either"},
+    "decision_mode": set(asking.MODES),
     "effort": {"", "low", "medium", "high", "xhigh", "max"},
     "draft_model": {"", "sonnet", "haiku", "opus"},
     "draft_effort": {"", "low", "medium", "high", "xhigh", "max"},
@@ -92,14 +101,22 @@ CHOICES = {
 
 
 def _gone(key) -> bool:
-    """The weekly ceiling of a pool, which is no setting since 2026-12-23. A page
-    that was open during the update still sends it: it has no effect."""
-    return key.removeprefix("codex_") == "threshold"
+    """The weekly ceiling of a pool and Claude's permanent share of the week, which
+    are no settings since 2026-12-23. A page that was open during the update still
+    sends them: they have no effect."""
+    return key == "reserve" or key.removeprefix("codex_") == "threshold"
 
 
 def _validate(key, value):
-    if key not in DEFAULTS:
+    if key not in DEFAULTS or key == "keep_since":  # that one is set by update()
         raise ValueError(f"unknown setting {key!r}")
+    if key == "keep":
+        if value is None:
+            return None
+        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                or not 0 <= value <= 100):
+            raise ValueError("keep must be between 0 and 100, or null for automatic")
+        return float(value)
     default = DEFAULTS[key]
     if isinstance(default, bool):
         if not isinstance(value, bool):
@@ -107,7 +124,7 @@ def _validate(key, value):
     elif isinstance(default, (int, float)):
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(f"{key} must be a number")
-        if key in ("reserve", "codex_reserve") and not 0 <= value <= 100:
+        if key == "codex_reserve" and not 0 <= value <= 100:
             raise ValueError(f"{key} must be between 0 and 100")
         if key == "budget" and not 0 < value <= 100:
             raise ValueError("budget must be more than 0 and at most 100")
@@ -148,6 +165,8 @@ def update(conn: sqlite3.Connection, changes: dict) -> dict:
     """Validate and store ``changes``; returns all settings."""
     clean = {key: _validate(key, value) for key, value in changes.items()
              if not _gone(key)}
+    if "keep" in clean:
+        clean["keep_since"] = None if clean["keep"] is None else time.time()
     with db.transaction(conn):
         for key, value in clean.items():
             conn.execute(
@@ -156,3 +175,19 @@ def update(conn: sqlite3.Connection, changes: dict) -> dict:
                 (key, json.dumps(value)),
             )
     return get_all(conn)
+
+
+def end_keep(conn: sqlite3.Connection, set_before: float) -> bool:
+    """Go back to automatic "keep for me" if it was set by hand before
+    ``set_before``. True when that changed something."""
+    def over():
+        conf = get_all(conn)
+        return conf["keep"] is not None and (conf["keep_since"] or 0) < set_before
+
+    if not over():  # nearly always: no write, which every open page would hear of
+        return False
+    with db.transaction(conn):
+        ends = over()
+        if ends:
+            conn.execute("DELETE FROM settings WHERE key IN ('keep', 'keep_since')")
+    return ends

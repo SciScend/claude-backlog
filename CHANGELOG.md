@@ -8,7 +8,7 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 
 - A page in the browser with a menu and six views, in a dark and a light theme:
   **Board**, **List** (all tasks in a table, also the archived ones, with actions
-  for several at once), **Inbox** (questions, failed tasks and decisions that wait
+  for several at once), **Inbox** (questions and failed tasks that wait
   for you), **Live runs**, **Statistics** and **Settings**. The design is in
   `docs/design.md`, section 3.
 - The columns On hold, Queue (High, Normal, Low), Running, Needs attention and Done,
@@ -22,7 +22,7 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 - Search, filters (such as "Not merged"), a choice of project, Cmd/Ctrl+K and keys
   ("?" lists them). The address of the page names the view and the open task.
 - Cmd/Ctrl+K lists the projects above the views, which the menu already shows.
-- A task's panel with the tabs Overview, Decisions, Prompt, Settings, Log, Changes and
+- A task's panel with the tabs Overview, Choices, Prompt, Settings, Log, Changes and
   Usage. Settings has everything that can be set for the task, its limits too; Prompt
   only the title and the prompt, Usage only figures.
 - The head of the panel always says model and effort, and marks what is not the task's
@@ -66,6 +66,11 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 - **Run now** on one task starts it at once, next to the running ones, also when all
   "Parallel tasks" places are taken: at most 2 above that setting.
 - **Pause** and **Resume** for one task, while the queue goes on.
+- Who decides in a task: **Decide itself** (the default) or **Stop and ask me**. A task
+  that asks goes on hold with its questions, frees its place in the queue, and continues
+  the same session once you have answered. The mode can be set for each task (the form,
+  its settings, `add --decisions`, `decisions:` in a task file) and in Settings (design
+  section 6, "Deciding or asking"). Tasks from before decide themselves.
 - Several tasks at once ("Parallel tasks", default 1). The queue does not run two
   tasks of one repository together when they may change the same files; Run now asks.
 - The next attempt of an unfinished task continues its Claude session (setting
@@ -82,15 +87,18 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 ### Limits
 
 - The same for all tasks, running ones too (design section 4, "Ceilings and budgets"):
-  the 5-hour window is used up to a ceiling (default 80%), and of the week a share is
-  kept for you ("Keep for me", default 50%), which shrinks as the week goes by and as
-  you use it. Tasks that a limit stops go on later with the same session. Codex has a
-  "keep for me" of its own.
+  the 5-hour window is used up to a ceiling (default 80%), and of the week a part is
+  kept for you ("Keep for me"). By itself it goes down by a seventh of the week each
+  day since the weekly reset, to 10% on the last day and 0 in the last 10 hours; what
+  you use yourself does not change it. When you set a number, exactly that much is
+  kept until the reset, and one click goes back to automatic. Tasks that a limit stops go on later with the same session. Codex has a
+  "keep for me" of its own, a permanent share that shrinks (default 50%).
 - Both have a handle on the bars in the menu: drag it, or move it with the arrow keys,
-  and confirm with Save. The stripes at the end of the "Week" bar are what is still
-  kept for you now.
+  and confirm with Save. The stripes at the end of the "Week" bar are what is kept
+  for you; the handle stands where they begin and the number under them is the same.
 - For one task: a weekly budget (default 25%), a safety net against one that goes round
-  in circles, which it may exceed with what you leave unused (on for new tasks); and
+  in circles, which it may exceed while the week has room for tasks ("Use what I leave unused", on
+  for new tasks); and
   "Max 5-hour windows" (default 6), how many windows it may use in all before it needs
   your attention (design section 4, "How long a task may work"). A window counts when
   the task got at least half of it. Run again starts a new count.
@@ -103,9 +111,10 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 
 - Overview shows the task's report, its steps, its branch and the files it used;
   Changes the diff; Log every action live and the full log, for each attempt.
-- What a finished task leaves for you to decide is in the tab Decisions, apart from
-  the choices it made itself (design section 3, "The task's Decisions tab"). A question
-  can be marked as settled.
+- The tab Choices has what a task decided itself and what you answered it (design
+  section 3, "The task's Choices tab"). What only you can do is at the top of the report.
+  A report from before the two modes of decision keeps its "Decisions for me", which can
+  be marked as settled.
 - The board checks finished branches for merge conflicts with their base branch and
   with each other, and warns before a task runs that it may change the same files as
   another one. A task can start after another one, from its branch.
@@ -138,13 +147,15 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 ### Updating from an earlier checkout
 
 - The database (now schema 24) is migrated when the service starts. The board needs the
-  claude-nightshift of the same commit (protocol 7), which is installed with it: a
+  claude-nightshift of the same commit (protocol 8), which is installed with it: a
   second install of claude-nightshift is no longer needed. With another one the board
   says so and no task starts.
 - The weekly "never above" is gone, for Claude and for Codex, and a saved value has no
   effect: the tasks may use everything that is not kept for you. If you had lowered it,
   look at "Keep for me". The setting for what happens at the weekly reset and the limit
   for the next week are gone too.
+- The permanent share of the week ("Keep for me", `reserve`) is gone for Claude: everybody
+  starts on automatic, and a saved value has no effect. Codex keeps `codex_reserve`.
 - The setting `window_limit` was the 5-hour limit of new tasks. It is now the common
   5-hour ceiling of all tasks and keeps its saved value.
 - "Max 5-hour windows" is the total of a task, no longer the number per attempt, and

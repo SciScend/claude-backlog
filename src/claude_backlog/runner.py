@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from claude_backlog import (
+    asking,
     conflicts,
     db,
     forecast,
@@ -62,13 +63,13 @@ KNOWN_EXITS = {COMPLETED, FAILED, BAD_ARGS, WEEKLY_LIMIT, RUN_BUDGET, USAGE_UNKN
 # "window-budget" is only in the history, from when a task could have a
 # 5-hour budget.
 UNFINISHED = {"limit", "deferred", "usage-unknown", "week-ended", "budget",
-              "window-budget", "interrupted", "paused"}
+              "window-budget", "interrupted", "paused", "asked"}
 # The results that move an "either" task to the other agent: that pool
 # is used up for the week (exit 3), its usage could not be read (exit 5), or
 # the task's weekly budget in it is spent (exit 7). Design section 15.
 SWITCH_RESULTS = {"limit", "usage-unknown", "budget"}
 # nightshift's weekly ceiling (-t): the whole week. What the tasks leave free
-# is what is kept for me (--reserve) and the margin (design section 4).
+# is what is kept for me (--keep, --reserve) and the margin (design section 4).
 WEEK_LIMIT = 100.0
 # The points that must be free below where the tasks stop, in the week and in
 # the 5-hour window, for a session to start (design section 4).
@@ -109,7 +110,8 @@ class Attempt:
     task_id: str
     title: str
     exit_code: int | None
-    result: str  # done, deferred, attention, interrupted, limit, usage-unknown, budget
+    # done, asked, deferred, attention, interrupted, limit, usage-unknown, budget
+    result: str
     status: str  # the task's status afterwards
     counted: bool  # whether it used up one of the task's attempts
     stop_queue: bool
@@ -184,6 +186,27 @@ def map_exit(code, summary_exists, windows_used, max_windows) -> Mapping:
         return Mapping("paused", "hold", False, False, tasks.PAUSED_NOTE)
     return Mapping("attention", "attention", True, False,
                    f"nightshift ended unexpectedly (exit {code}): see the log")
+
+
+def map_questions(tdir, mode, code, now) -> tuple[Mapping | None, list]:
+    """What it means that the attempt left a questions file (design section 6, "Deciding
+    or asking"): the mapping, and the questions; (None, []) when it did not ask."""
+    if mode != asking.ASK or code != COMPLETED:
+        return None, []
+    try:
+        questions = asking.read(tdir, now)
+    except asking.QuestionsError as exc:
+        return Mapping("attention", "attention", True, False,
+                       f"the task wanted to ask you, but its {asking.QUESTIONS_FILE} "
+                       f"cannot be used: {exc}"), []
+    return (Mapping("asked", "hold", False, False) if questions else None), questions
+
+
+def set_aside(path) -> None:
+    """Rename a file of an earlier attempt, so that it does not count for this one."""
+    if path.exists():
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        path.rename(path.with_name(f"{path.stem}-{stamp}{path.suffix}"))
 
 
 def session_plan(conn, task, prompt, conf, agent=None) -> tuple[str | None, str]:
@@ -1008,10 +1031,12 @@ class Runner:
         (tdir / "logs").mkdir(parents=True, exist_ok=True)
         (tdir / "tmp").mkdir(exist_ok=True)
         summary = tdir / "SUMMARY.md"
-        if task["attempts"] == 0 and summary.exists():
+        if task["attempts"] == 0:
             # Left from an earlier round; this round must write its own.
-            stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-            summary.rename(tdir / f"SUMMARY-{stamp}.md")
+            set_aside(summary)
+        set_aside(tdir / asking.QUESTIONS_FILE)
+        mode = task["decision_mode"] or conf["decision_mode"]
+        asking.write_answers(tdir, task["questions"])
 
         started, clock = time.time(), time.monotonic()
         try:
@@ -1029,7 +1054,7 @@ class Runner:
         if task["base_ref"] and task["after_task"]:
             with contextlib.suppress(tasks.TaskError):
                 after_title = tasks.get(conn, task["after_task"])["title"]
-        prompt = build_prompt(task, tdir, after_title)
+        prompt = build_prompt(task, tdir, after_title, mode)
         agent = self._agent_for(conn, task, conf) or tasks.agent_of(
             task, conf["default_agent"])
         resume, session_note = session_plan(conn, task, prompt, conf, agent)
@@ -1045,9 +1070,10 @@ class Runner:
         with db.transaction(conn):
             cur = conn.execute(
                 "INSERT INTO runs (task_id, started_at, trigger, session, session_note, "
-                "agent, model, effort, steps_log) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]')",
+                "agent, model, effort, decision_mode, steps_log) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]')",
                 (task_id, started, self.trigger, "continued" if resume else "fresh",
-                 session_note, agent, model or None, effort or None),
+                 session_note, agent, model or None, effort or None, mode),
             )
             run_id = cur.lastrowid
             log_path = tdir / "logs" / f"{run_id}.log"
@@ -1141,14 +1167,19 @@ class Runner:
         windows_used = (task["windows_used"] or 0) + (windows or 0)
         if code == RUN_BUDGET and windows is None:  # the ledger could not be read
             windows_used = max(windows_used, max_windows)
-        mapping = map_exit(code, summary.exists(), windows_used, max_windows)
+        mapping, questions = map_questions(tdir, mode, code, ended)
+        if mapping is None:
+            mapping = map_exit(code, summary.exists(), windows_used, max_windows)
         note = "; ".join(filter(None, [mapping.note, left_out_note(left_out)]))
         fields = {"windows_used": windows_used, "note": note or None}
         if mapping.counted:
             fields["attempts"] = task["attempts"] + 1
         if mapping.status in ("done", "attention"):
             fields["finished_at"] = ended
-        if mapping.status == "hold":  # paused: at the end of On hold
+        if questions:
+            set_aside(summary)  # the task is not done
+            fields["questions"] = json.dumps(task["questions"] + questions)
+        if mapping.status == "hold":  # paused, or it asks: at the end of On hold
             fields["position"] = tasks.end_position(conn, "hold", task["priority"])
         switch = self._switch_either(conn, task, agent, mapping.result)
         if switch:
@@ -1343,16 +1374,36 @@ def append_log_line(log_path, text) -> None:
         f.write(f"{stamp} - INFO - {text}\n")
 
 
+def kept_for_me(conf, agent) -> dict:
+    """What nightshift keeps of the week of ``agent``, by the names of the
+    limits file."""
+    if agent != "claude":
+        return {"reserve": float(conf[f"{agent}_reserve"])}
+    if conf["keep"] is None:
+        return {"keep": "auto", "keep_since": None}
+    return {"keep": float(conf["keep"]), "keep_since": conf["keep_since"]}
+
+
+def keep_args(conf, agent) -> list[str]:
+    """The same as options."""
+    kept = kept_for_me(conf, agent)
+    if "reserve" in kept:
+        return ["--reserve", f"{kept['reserve']:g}"]
+    if kept["keep"] == "auto":
+        return ["--keep", "auto"]
+    return ["--keep", f"{kept['keep']:g}", "--keep-since", f"{kept['keep_since']:.3f}"]
+
+
 def limits_of(conf, task, agent=None) -> dict:
     """The limits nightshift reads from a task's limits file (design
     section 4, "Ceilings and budgets"). "Keep for me" is that of the pool of
-    the agent that does the task (design section 15)."""
+    the agent that does the task: a permanent share for Codex (design section
+    15), the daily plan or the value I set for Claude."""
     agent = agent or tasks.agent_of(task, conf.get("default_agent", "claude"))
-    prefix = "" if agent == "claude" else f"{agent}_"
     budget = task.get("budget")
     return {
         "threshold": WEEK_LIMIT,
-        "reserve": float(conf[f"{prefix}reserve"]),
+        **kept_for_me(conf, agent),
         "task_budget": float(budget if budget is not None else conf["budget"]),
         "use_leftover": bool(task.get("use_leftover")),
         "window_threshold": float(conf["window_limit"]),
@@ -1376,8 +1427,9 @@ def write_limits(conf, task, agent=None) -> Path:
 def budget_args(conf, task, limits_file, agent=None) -> list[str]:
     """nightshift's options for the limits of all tasks, which hold during a
     session too, and the task's weekly budget."""
+    agent = agent or tasks.agent_of(task, conf.get("default_agent", "claude"))
     limits = limits_of(conf, task, agent)
-    args = ["--reserve", f"{limits['reserve']:g}", "--task-key", task["id"],
+    args = [*keep_args(conf, agent), "--task-key", task["id"],
             "--task-budget", f"{limits['task_budget']:g}",
             "--hard-stop", "--week-margin", f"{limits['week_margin']:g}",
             "--min-week-left", str(ROOM_TO_START),

@@ -17,7 +17,7 @@ from claude_backlog import paths
 
 __all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 24
+SCHEMA_VERSION = 25
 
 
 def _one_limit(conn) -> None:
@@ -294,7 +294,7 @@ MIGRATIONS = {
     ALTER TABLE runs ADD COLUMN steps_log TEXT;
     """,
     # The questions of a task's summary that I marked as settled (design section
-    # 3, "The task's Decisions tab"); key is a hash of the question's text.
+    # 3, "The task's Choices tab"); key is a hash of the question's text.
     22: """
     CREATE TABLE settled_decisions (
         task_id TEXT NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
@@ -332,6 +332,12 @@ MIGRATIONS = {
         SELECT agent, resets_at, five_hour_pct, read_at, weekly_resets, weekly_pct,
                window_cost
         FROM windows WHERE five_hour_pct > 0 AND read_at IS NOT NULL;
+    """,
+    # Who decides in a task (design section 6, "Deciding or asking"): "auto", "ask" or
+    # NULL for the setting; and the mode of each attempt, NULL from before the modes.
+    25: """
+    ALTER TABLE tasks ADD COLUMN decision_mode TEXT;
+    ALTER TABLE runs ADD COLUMN decision_mode TEXT;
     """,
 }
 

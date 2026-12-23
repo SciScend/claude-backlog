@@ -19,15 +19,18 @@ the share of your weekly limit that you choose.
   Normal, Low), Running, Needs attention and Done. Drag a card to change its
   priority; click it to read the prompt, the log, the result and the diff. The
   cards of a project have the same color in every column.
-- **One place for what waits for you**: questions about a task, decisions that a
-  finished one leaves you, and tasks that failed. Nothing of it stops the others.
+- **One place for what waits for you**: questions of a task and tasks that failed.
+  Nothing of it stops the others.
+- **You choose who decides**, for each task: it decides everything itself and reports
+  it, or it stops at an important decision and asks you, with answers to click.
 - **Live runs and statistics**: what the running tasks do at this moment, and
   what all of them cost, by day, project and model.
 - **Runs while you are away.** Press **Run now** before you leave, or just
   walk away: when the screensaver has been on for a while (15 minutes by
   default) the queue starts by itself, and it stops when you come back.
-- **Keeps a share of the week for you** (50% by default) and uses the rest.
-  The kept share shrinks towards the reset, so what you do not use is not lost.
+- **Keeps a part of the week for you** and uses the rest. By itself it goes down
+  by a seventh of the week each day, so the tasks cannot use up the week in its
+  first days and what you do not use is not lost; or you set it yourself.
 - **One task at a time, or several, each on its own branch.** Every task runs in its own
   git worktree on a branch `backlog/<task>`. Your working copy is never
   touched; you review the result as a diff and merge what you want.
@@ -187,21 +190,35 @@ The prompt template asks for what guides on unattended coding agents agree
 on: **Goal** (and why), **Context** (where to start, how to run it),
 **Constraints** (what must not change), **Done when** (observable results,
 each with the command that checks it), **Milestones** for long tasks, and
-**When unsure** (which choices Claude may make alone and which to leave for
-you). You can change it in Settings; `claude-backlog template` prints it.
+**When unsure** (which choices Claude may make alone and which to ask you
+about, if the task may ask). You can change it in Settings; `claude-backlog template` prints it.
 
-claude-backlog adds its own rules to every prompt: work without asking,
+claude-backlog adds its own rules to every prompt: who decides (below),
 keep progress notes in `STATE.md` so the work can be resumed, work in small
 checked steps and commit them on the task's branch only, do not weaken
-tests to make them pass, and finish with a `SUMMARY.md` that keeps the
-decisions left for you apart from the choices the task made itself.
+tests to make them pass, and finish with a `SUMMARY.md` that ends with the
+choices the task made itself. What only you can do, such as a login, is at its top.
 
-The board shows these two in the tab **Decisions** of the task's panel, when
-there are any. The card says "2 decisions for you"; a click on that opens the
-tab. **Mark as settled** takes a question out of the number, and **Open again**
-puts it back; neither starts or changes a task. After **Run again**, a question
-with the same text stays settled. Reports from before this tab, without a
-section "Choices made", are shown whole in **Overview**.
+### Who decides
+
+**Decisions** in the new task form, in the task's Settings tab, in `add --decisions` and
+in a task file says what happens at a decision. The default is in Settings, "New tasks".
+
+- **Decide itself** (`auto`, the default): the task takes the best option, goes on and
+  reports it with the reason. It leaves nothing for you to decide. Where data could be
+  lost or a step cannot be undone, it takes the safe way.
+- **Stop and ask me** (`ask`): at an important decision the task finishes what does not
+  depend on it, then goes On hold with its questions, and the next task starts. The card
+  and the **Inbox** show them. Each has 2 to 4 answers to click, with the recommended one
+  marked, and a field for your own. When all are answered the task goes back to the top of
+  its priority group and continues the same session.
+
+This is about decisions, not permissions: in both, a task changes only its own worktree
+and never pushes or merges. The tab **Choices** of the task's panel keeps your answers
+and the choices the task made. Reports from before this had "Decisions for me"; for those
+the tab is named **Decisions**, and **Mark as settled** works as before.
+
+### Steps
 
 Every task also keeps a list of its steps in `STATE.md` (a section `## Steps`
 with `- [x]` and `- [ ]` lines), and the board shows it. The card of a running
@@ -255,7 +272,7 @@ against a task that goes round in circles:
 
 | | 5 hours | Week | Whom it stops |
 |---|---|---|---|
-| **All tasks**: up to where | never above 80% | all that is not kept for you now ("Keep for me", 50%) | every task |
+| **All tasks**: up to where | never above 80% | all that is not kept for you now ("Keep for me") | every task |
 | **Budget** of a task: how much | none | 25% | only that task |
 
 Whichever is reached first stops the task, **a running one too**. Its files
@@ -266,14 +283,17 @@ starts at 40% stops at 65%, and one that starts at 70% stops near 80%.
 - **5 hours, never above** (default 80%): the common ceiling of the 5-hour
   window. At it the tasks wait for the window's reset. They do not work above
   it, but the usage itself can still pass it, because you use Claude too.
-- **Keep for me** (default 50%): your own share of the week, and the only
-  common setting for the week. The tasks may use everything else. Only the
-  part you may still need is kept: it shrinks as the week goes by and as you
-  use it, so near the end of the week what is left goes to the tasks by
-  itself. With 50%, 6.3 days left and 5% used by you, 45% is kept and the
-  tasks stop at about 54%. They go on when 2 points are free. If you want to
-  give them more room now, lower "Keep for me"; the board warns you when it
-  leaves the tasks less than 10% of the week.
+- **Keep for me**: the part of the week that the tasks leave alone, and the only
+  common setting for the week. The number on the board is exactly what is kept.
+  *Automatic* (the default) goes by days of 24 hours from the weekly reset and
+  keeps 86, 71, 57, 43, 29, 14 and on the last day 10% of the week, and nothing in
+  the last 10 hours. The tasks stop at the rest, counted over everything used in
+  the week, by you and by them, so what was not used on one day is there on the
+  next. How much of it was yours does not change what is kept. *Set by you*: as soon
+  as you change the number, exactly that much is kept, until you change it again, go
+  back to automatic, or the week resets. The tasks go on when 2 points are free. If
+  you want to give them more room now, lower "Keep for me"; the board warns you when
+  it leaves the tasks less than 10% of the week.
 - **A little early**: usage is read every two minutes, so the tasks stop 3
   points before the 5-hour ceiling and 1 before what is kept for you (both in
   Settings). When nothing is kept any more they stop at 99%. With fewer than
@@ -286,8 +306,8 @@ starts at 40% stops at 65%, and one that starts at 70% stops near 80%.
   towards it too, because Anthropic reports only the whole account's usage.
   So what a task used is an estimate, shown with a tilde: "~4%".
 - **Use what I leave unused** (on for new tasks): the task may go past its
-  own weekly budget with the part of your share that is released. It never
-  goes past the 5-hour ceiling or what is kept for you.
+  own weekly budget while the week has room for tasks. It never goes past the
+  5-hour ceiling or what is kept for you.
 
 If the usage cannot be read, nothing starts, and a running task stops when
 the last figure is within 10 points of where the tasks stop and older than 10
@@ -297,11 +317,10 @@ The menu shows both windows, each with a handle. The one on "5 hours" is the
 ceiling, the one on "Week" is "Keep for me": drag it to the left to keep more.
 Drag a handle, or move it with the arrow keys; Save (Enter) confirms the new
 value, Cancel (Escape) puts it back. The stripes at the end of "Week" are what
-is still kept for you now. They shrink by themselves, and the tasks may use
-everything before them, also past the handle; point at the handle to see where
-the tasks stop. Both settings are in Settings too, and a click on "Keep for me"
-under the bars opens a field for it. Point at the week to see how it is split between you
-and the tasks.
+is kept for you, from the handle to the end; the tasks may use everything before them.
+On automatic the handle moves by itself. When you have set the number, the handle is
+colored and a round arrow next to "Keep for me" goes back to automatic. Both settings
+are in Settings too, and a click on "Keep for me" under the bars opens a field for it.
 A task's own **Usage** tab shows what it used against its weekly budget ("This
 week ~4% of 25%") and how many 5-hour windows it has used up. They are set in its tab
 **Settings**. All of these can be changed while a task runs, without a restart. The tab
@@ -365,7 +384,8 @@ branch). A task for Claude or for Codex always keeps that agent.
 
 A task that names no agent is done by the one under "New tasks" in Settings
 (Claude by default). Codex has a weekly pool of its own, so Settings has a "keep
-for me" for Codex too (50% by default); a task's budget counts in the pool of the
+for me" for Codex too: a permanent share (50% by default) that shrinks as its week
+goes by and as you use it; a task's budget counts in the pool of the
 agent that does it. The usage of Codex is read with cclimits and shown under the
 usage bars when Codex is signed in or a task uses it. Plans without a 5-hour
 window (some ChatGPT plans have only a weekly one) work too: the 5-hour ceiling
@@ -505,6 +525,7 @@ claude-backlog open                  open the board in the browser
 claude-backlog add [-C DIR] [-p high|normal|low] [-t TITLE] [--hold] [--after ID]
                    [-m MODEL] [-e EFFORT] [-w N] [-b PCT] [--agent claude|codex|either]
                    [--use-leftover | --no-use-leftover] [--resume-session yes|no]
+                   [--decisions auto|ask]
                    PROMPT | FILE | -
 claude-backlog list [-a] [-C DIR]    the queue, what runs, what needs attention;
                                      -C: the tasks of DIR's repository not merged yet
@@ -535,7 +556,7 @@ Migrate every call in src/api/ from the v1 client to the v2 client. ...
 ```
 
 Other fields: `status: hold`, `budget` (weekly %), `use-leftover: yes|no`,
-`resume-session: yes|no`, `agent: claude|codex|either`,
+`resume-session: yes|no`, `agent: claude|codex|either`, `decisions: auto|ask`,
 `base-branch`, `after` (the id of a task to start after). `max-windows` is the
 total for the task; in an older file with `max-attempts` too, the product of
 the two is. Without `project`, `add` uses the git root of the

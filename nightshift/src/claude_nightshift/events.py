@@ -7,7 +7,7 @@ instead of the log, whose wording is for people and may change:
 - ``wait``: the run sleeps. ``reason`` is ``5-hour``, ``window-limit``,
   ``weekly``, ``reserve`` or ``usage-endpoint``; ``window-limit`` is the
   ``--window-threshold`` ceiling, ``reserve`` the weekly line (``--threshold``
-  less what ``--reserve`` keeps); ``until`` the epoch it wakes
+  less what ``--keep`` or ``--reserve`` keeps); ``until`` the epoch it wakes
   at; ``message`` the line it also logs; ``agent`` the agent whose pool it
   waits for (``claude`` or ``codex``).
 - ``wait-end``: the sleep is over (time up, or a changed limits file).
@@ -39,7 +39,7 @@ logger = get_logger(__name__)
 
 # The version of what a wrapper relies on: options, exit codes, the files and
 # the JSON outputs. claude-backlog checks it through --capabilities.
-PROTOCOL = 7
+PROTOCOL = 8
 
 WAIT_REASONS = ("5-hour", "window-limit", "weekly", "reserve", "usage-endpoint")
 

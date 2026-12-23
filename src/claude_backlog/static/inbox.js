@@ -192,6 +192,10 @@ function inboxParts(task, found) {
       ["description", description],
     ];
   }
+  if (askedNow(own).length) {
+    return [["questions", questionsHtml(own)], ["steps", stepsHtml(found)],
+      ["state", found.state_md ? `<details><summary>Progress notes of the task (STATE.md)</summary><pre class="text">${esc(found.state_md)}</pre></details>` : ""]];
+  }
   return [["questions", questionsHtml(own)], ["description", description], ["prompt", promptHtml(own).replaceAll("data-open-tab", "data-inbox-tab")]];
 }
 
@@ -242,6 +246,7 @@ function setupInbox() {
     if (usage) openTask(item.id, usage.dataset.openTab);
     return undefined;
   });
+  root.addEventListener("input", (e) => { if (e.target.matches("[data-q]")) markChosen(root); });
   root.addEventListener("keydown", (e) => {
     const button = e.target.closest("[data-item]");
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];

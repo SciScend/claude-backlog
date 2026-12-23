@@ -1,6 +1,6 @@
-"""What a finished task leaves for the user: the sections "Decisions for me" and
-"Choices made" of its SUMMARY.md, and which questions are settled (design
-section 3, "The task's Decisions tab")."""
+"""What a finished task decided: the section "Choices made" of its SUMMARY.md. In an
+older report also "Decisions for me", questions that the user can only mark as settled
+(design section 3, "The task's Choices tab")."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from markdown_it import MarkdownIt
 
 from claude_backlog import db
 
-__all__ = ["Question", "Report", "render", "settle", "settled", "split"]
+__all__ = ["Question", "Report", "is_old", "render", "settle", "settled", "split"]
 
 QUESTIONS, CHOICES = "decisions for me", "choices made"
 
@@ -43,7 +43,7 @@ class Question(NamedTuple):
 class Report(NamedTuple):
     """A summary in parts. Everything in it is in one of them."""
 
-    rest: str  # what is not in the two sections
+    rest: str  # what is not in the sections
     lead: str  # text before the questions
     questions: tuple[Question, ...]
     choices: str
@@ -113,10 +113,18 @@ def _items(blocks) -> tuple[list, list[tuple[str, list]]]:
     return [], [] if _nothing(alone) else [("", alone)]
 
 
+def is_old(conn, task_id) -> bool:
+    """Is the task's report an older one, which may have questions? It is when the last
+    attempt is from before the modes of decision, or when there is no attempt."""
+    row = conn.execute("SELECT decision_mode FROM runs WHERE task_id = ? "
+                       "ORDER BY started_at DESC, id DESC LIMIT 1", (task_id,)).fetchone()
+    return row is None or row["decision_mode"] is None
+
+
 @lru_cache(maxsize=500)
-def split(summary: str) -> Report | None:
-    """The parts of a summary, or None for one of the old kind (without "Choices
-    made") and for one that cannot be split safely: it is shown whole."""
+def split(summary: str, old: bool = True) -> Report | None:
+    """The parts of a summary, or None for one without "Choices made" and for one that
+    cannot be split safely: it is shown whole. Only an ``old`` one has questions."""
     if CHOICES not in summary.lower():
         return None
     env: dict = {}
@@ -128,6 +136,8 @@ def split(summary: str) -> Report | None:
     for block in _blocks(_markdown.parse(summary, env)):
         if block[0].type == "heading_open":
             section, level = _section_of(block), int(block[0].tag[1])
+            if section and section[0] == QUESTIONS and not old:
+                section = None
             if section:
                 inside, depth = section[0], level
                 new = new or inside == CHOICES
@@ -135,7 +145,7 @@ def split(summary: str) -> Report | None:
                         section[1].strip("*_`~ .!-()")):
                     extra[inside] += block
                 continue
-            if QUESTIONS in _text(block).lower():
+            if old and QUESTIONS in _text(block).lower():
                 return None
             if level <= depth:
                 inside, depth = None, 0

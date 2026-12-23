@@ -372,7 +372,8 @@ kbd {
 .limits-box { display: flex; flex-direction: column; gap: 9px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r2); background: var(--card); }
 
 .slots-head, .meter-head { display: flex; align-items: baseline; gap: 6px; font-size: var(--t1); color: var(--text-2); }
-.slots-head strong, .meter-pct { margin-left: auto; color: var(--text); font-family: var(--mono); font-size: var(--t1); font-weight: 500; }
+.slots-head strong, .meter-reset { margin-left: auto; }
+.slots-head strong, .meter-pct { color: var(--text); font-family: var(--mono); font-size: var(--t1); font-weight: 500; }
 .slots { display: flex; gap: 4px; margin-top: 6px; }
 .slots i { flex: 1; height: 6px; border-radius: 999px; background: var(--track); }
 .slots i.on { background: var(--fill); }
@@ -396,7 +397,7 @@ kbd {
 }
 /* A finger or a mouse does not have to hit the thin mark itself. */
 .meter-mark::before { content: ""; position: absolute; inset: -8px -10px; }
-.meter-mark:hover, .meter-mark:focus-visible, .meter-mark.unsaved { background: var(--brand); }
+.meter-mark:hover, .meter-mark:focus-visible, .meter-mark.unsaved, .meter-mark.manual { background: var(--brand); }
 .meter-value {
   position: absolute; bottom: calc(100% + 9px); transform: translateX(-50%); z-index: 5;
   padding: 3px 7px; border-radius: 6px; background: var(--text); color: var(--canvas);
@@ -405,9 +406,13 @@ kbd {
 .meter-problem { color: var(--amber); font-size: var(--t1); overflow-wrap: anywhere; }
 
 .limits-place { position: relative; }
-.limit-open {
-  display: block; width: calc(100% + 8px); margin: 0 -4px; padding: 2px 4px; border: 0; border-radius: 5px; background: none;
-  color: var(--text-2); font-size: var(--t1); text-align: left;
+/* At the right, under the stripes: the button before it appears without moving it. */
+.keep-line { display: flex; justify-content: flex-end; gap: 4px; margin: 0 -4px; }
+.keep-auto { display: inline-flex; align-items: center; justify-content: center; width: 24px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--brand); }
+.keep-auto:hover { background: var(--hover); }
+.keep-auto svg { width: 13px; height: 13px; }
+.limit-open { padding: 2px 4px; border: 0; border-radius: 5px; background: none;
+  color: var(--text-2); font-size: var(--t1); text-align: right; white-space: nowrap;
 }
 .limit-open:hover { background: var(--hover); color: var(--text); }
 .limit-open strong { color: var(--text); font-weight: 600; }
@@ -570,7 +575,7 @@ dialog::backdrop { background: var(--backdrop); }
   .search kbd { display: none; }
 }
 @media (min-width: 861px) and (max-width: 1080px) {
-  /* "Keep for me 50%, ~48% left" stays on one line. */
+  /* "5 hours 74%" and "resets in 1h 22m" stay on one line. */
   .side-foot, .limits-box { padding-inline: 8px; }
 }
 @media (max-width: 940px) {
@@ -613,6 +618,8 @@ dialog::backdrop { background: var(--backdrop); }
   .search input { min-height: 38px; }
   .limit-form input { width: 76px; min-height: 34px; }
   .limit-open { min-height: 30px; }
+  .keep-auto { width: 38px; }
+  .keep-auto svg { width: 15px; height: 15px; }
   .link { position: relative; }
   .link::after { content: ""; position: absolute; inset: -9px -8px; }
 

@@ -319,6 +319,25 @@ def test_a_new_keep_for_me_ends_the_wait_at_the_line(world):
     assert len(world.waits) == 1
 
 
+def test_a_new_value_kept_for_me_stops_the_running_session(world):
+    """The daily plan leaves room; a value set by hand through the limits file
+    does not, and going back to the plan ends the wait."""
+    world.tasks_spent(20.0, 3.5 * DAY)
+    world.set_limits(keep="auto")
+    world.when_running(1, lambda: world.set_limits(keep=90, keep_since=time.time()))
+
+    def back(number):
+        world.finish()
+        threading.Timer(0.1, lambda: world.set_limits(
+            keep="auto", keep_since=None, max_windows=9)).start()
+
+    world.on_wait = back
+    assert world.run() == Outcome.COMPLETED
+    assert [reason for reason, _ in world.waits] == ["reserve"]
+    assert world.waits[0][1] == pytest.approx(3.5 * DAY, abs=60), "until the reset"
+    assert resumed(world.calls()[1]), "the same session goes on"
+
+
 def test_a_lowered_budget_stops_the_running_session(world):
     world.set_limits(task_budget=15)
 

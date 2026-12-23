@@ -53,7 +53,7 @@ from claude_backlog import (
 from claude_backlog.history import Recorder
 from claude_backlog.presence import Watcher
 from claude_backlog.prompt import decisions_count
-from claude_backlog.runner import WEEK_LIMIT, Runner, write_limits
+from claude_backlog.runner import WEEK_LIMIT, Runner, keep_args, write_limits
 from claude_backlog.usage import (
     RunsCache,
     UsageCache,
@@ -106,12 +106,12 @@ class Service:
 
     def _share_args(self) -> list[str]:
         conf = settings.get_all(self.conn())
-        return ["-t", f"{WEEK_LIMIT:g}", "--reserve", f"{conf['reserve']:g}"]
+        return ["-t", f"{WEEK_LIMIT:g}", *keep_args(conf, "claude")]
 
     def _codex_share_args(self) -> list[str]:
         conf = settings.get_all(self.conn())
         return ["--agent", "codex", "-t", f"{WEEK_LIMIT:g}",
-                "--reserve", f"{conf['codex_reserve']:g}"]
+                *keep_args(conf, "codex")]
 
     def _recorder_args(self, agent) -> list[str]:
         """The same with the limits at which the tasks stop: nightshift's
@@ -121,6 +121,18 @@ class Service:
         return [*share(), "--window-threshold", f"{conf['window_limit']:g}",
                 "--window-margin", f"{conf['window_margin']:g}",
                 "--week-margin", f"{conf['week_margin']:g}"]
+
+    def usage_state(self, force=False) -> dict:
+        """The usage for the board. When nightshift says that the week in which I
+        set "keep for me" is over, my value goes: automatic holds again."""
+        state = self.usage.get(force=force)
+        shares = (state.get("usage") or {}).get("shares") or {}
+        if shares.get("mode") == "auto" and not state["error"]:
+            conn = self.conn()
+            # Only from a reading that knew the value.
+            if settings.end_keep(conn, set_before=state["read_at"]):
+                _rewrite_limits(conn)
+        return state
 
     def codex_usage_state(self, force=False) -> dict | None:
         """Codex's usage for the board, or None when Codex is not installed."""
@@ -334,7 +346,7 @@ def _needs(card) -> str | None:
 def _card(conn, task, spent=None) -> dict:
     card = {**task, **NOTHING_SPENT, **((spent or {}).get(task["id"]) or {})}
     card["decisions"] = 0
-    card["decisions_tab"] = False  # whether the number leads to the Decisions tab
+    card["decisions_tab"] = False  # whether the number leads to the tab Decisions
     card["decision"] = None  # the first open question, as plain text
     card["commits"] = 0
     card["has_summary"] = False
@@ -342,9 +354,10 @@ def _card(conn, task, spent=None) -> dict:
         summary = _read(_summary_path(task["id"]))
         if summary is not None:
             card["has_summary"] = True
-            parts = decisions.split(summary)
+            old = decisions.is_old(conn, task["id"])
+            parts = decisions.split(summary, old)
             if parts is None:
-                card["decisions"] = decisions_count(summary)
+                card["decisions"] = decisions_count(summary) if old else 0
             elif parts.questions:
                 settled = decisions.settled(conn, task["id"])
                 left = [q for q in parts.questions if q.key not in settled]
@@ -473,6 +486,7 @@ def _claude_defaults(conf, cards) -> dict[str, dict]:
 
 def _state(svc: Service) -> dict:
     conn = svc.conn()
+    usage = svc.usage_state()  # first: it may end a "keep for me" set by hand
     conf = settings.get_all(conn)
     warnings = []
     if not runner.nightshift_available():
@@ -497,7 +511,7 @@ def _state(svc: Service) -> dict:
         "projects": projects.describe(conn),
         "spend": stats.spend(conn, live),
         "runner": _runner_status(svc),
-        "usage": svc.usage.get(),
+        "usage": usage,
         "codex_usage": svc.codex_usage_state(),
         "presence": svc.watcher.status() if svc.watcher else None,
         "settings": conf,
@@ -551,13 +565,19 @@ def _steps(svc: Service, task, last, worked) -> dict:
     return {"steps": found, "steps_note": note, "state_md": text}
 
 
+def _report(conn, task_id) -> decisions.Report | None:
+    """The parts of the task's report, or None when it is not split."""
+    text = _read(_summary_path(task_id))
+    return decisions.split(text, decisions.is_old(conn, task_id)) if text else None
+
+
 def _summary(conn, task_id) -> dict:
-    """The task's report for Overview, and its two sections for the Decisions tab
-    when there is something in them."""
+    """The task's report for Overview, and its sections for the tab Choices when there
+    is something in them."""
     text = _read(_summary_path(task_id))
     if not text:
         return {"summary_html": None, "decisions": None}
-    parts = decisions.split(text)
+    parts = _report(conn, task_id)
     if parts is None:
         return {"summary_html": decisions.render(text), "decisions": None}
     settled = decisions.settled(conn, task_id)
@@ -687,7 +707,7 @@ def settled_decisions(request, _):
         "ORDER BY s.at DESC", (time.time() - SETTLED_DAYS * 86400,)).fetchall()
     found = []
     for row in rows:
-        parts = decisions.split(_read(_summary_path(row["task_id"])) or "")
+        parts = _report(conn, row["task_id"])
         question = next((q for q in (parts.questions if parts else ())
                          if q.key == row["key"]), None)
         if question:
@@ -718,7 +738,7 @@ def create_task(request, data):
     allowed = {"prompt", "project_dir", "title", "priority", "status", "model", "effort",
                "max_windows", "budget", "use_leftover",
                "resume_session", "base_branch", "after_task",
-               "description", "agent"}
+               "description", "agent", "decision_mode"}
     task = tasks.create(svc.conn(), **{k: v for k, v in data.items() if k in allowed})
     if task["status"] == "drafting":
         svc.start_draft(task["id"])
@@ -795,7 +815,7 @@ def task_action(request, data):
     elif action == "settle":
         # A question in the task's summary is settled, or open again.
         key = str(data.get("key"))
-        parts = decisions.split(_read(_summary_path(task_id)) or "")
+        parts = _report(conn, task_id)
         if parts is None or key not in {q.key for q in parts.questions}:
             raise tasks.TaskError("this question is not in the task's summary any more")
         decisions.settle(conn, task_id, key, data.get("settled") is not False)
@@ -927,11 +947,11 @@ def put_settings(request, data):
         result = settings.update(conn, data)
     except ValueError as exc:
         raise tasks.TaskError(str(exc)) from None
-    if {"reserve", "budget", "window_limit", "week_margin", "window_margin",
+    if {"keep", "budget", "window_limit", "week_margin", "window_margin",
             "max_windows", "codex_reserve", "default_agent"} & set(data):
         _rewrite_limits(conn)
-    if result["reserve"] != before["reserve"]:
-        # The board shows where the tasks stop now: read the shares again.
+    if result["keep"] != before["keep"]:
+        # The board shows what is kept now: read the shares again.
         svc.usage.expire()
     if result["budget"] != before["budget"]:
         tasks.wake_resting(conn)
@@ -945,7 +965,7 @@ def extra_tasks(request, _):
 
 def refresh_usage(request, _):
     svc = _svc(request)
-    result = svc.usage.get(force=True)
+    result = svc.usage_state(force=True)
     result["codex"] = svc.codex_usage_state(force=True)
     return result
 

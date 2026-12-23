@@ -78,7 +78,7 @@ script (a queue, a cron job) why the run stopped:
 | `4` | Run budget spent: the `-w N` window count or the `-w auto` run ceiling, task not finished. | Run it again later; it resumes from the status file. |
 | `5` | Weekly usage could not be read (a rate-limited or unreachable endpoint after an hour of waiting), so no session was started (see `--allow-unknown-usage`). | Stop; it is an environment problem (login, network), not the task. |
 | `6` | The week ended: the weekly limit reset after `--week-of` (with `--next-threshold`: reset a second time). | Stop; start again when you want to spend the new week. |
-| `7` | The task's weekly budget (`--task-budget`) is spent, and nothing of the `--reserve` is released for it. | Let the task rest until the `retry_at` the ledger gives (`--runs-json`), and run other tasks meanwhile. |
+| `7` | The task's weekly budget (`--task-budget`) is spent (with `--use-leftover`: and nothing of the `--reserve` is released for it). | Let the task rest until the `retry_at` the ledger gives (`--runs-json`), and run other tasks meanwhile. |
 | `8` | The task's 5-hour budget (`--window-budget`) is spent in this window. | The same: `retry_at` is just after the window's reset. |
 | `130` | Interrupted (Ctrl-C). | Stop. |
 
@@ -204,7 +204,15 @@ claude-nightshift -t 90 --hard-stop --week-margin 1 --min-week-left 2 \
   may spend of the week since the weekly reset. It is counted in the ledger,
   per week, and starts again at the reset. When it is spent the run exits
   `7`, also during a session, and records in the ledger when to try again.
-- `--reserve PCT` keeps that much of the week for you, but only the part you
+- `--keep auto` keeps a part of the week by days of 24 hours from the weekly
+  reset: `kept = max(10, 100 - day x 100/7)`, so 86, 71, 57, 43, 29, 14 and 10%,
+  and 0 in the last 10 hours. No session starts while the week's usage, yours and
+  the runs' together, would reach `--threshold - kept`; the run waits until the
+  plan leaves room. `--keep PCT` keeps exactly that much instead; with
+  `--keep-since EPOCH` (when you set it) only until the reset of that week, and then
+  `auto` holds. With `--keep`, a run with `--use-leftover` may go past its task
+  budget while there is room below that line. `--keep` wins over `--reserve`.
+- `--reserve PCT` is another rule: it keeps that much of the week for you, but only the part you
   may still need: `kept = min(PCT x time left / week, PCT - what you spent)`.
   It shrinks as the week goes by. What you spent is the week's usage less
   what the runs in the ledger spent. No session starts while the week's usage
@@ -230,7 +238,8 @@ the account can spend about 1.5% of the week per hour at most, and what is
 released only at the very end could not be spent any more. That is why the
 reserve is released gradually, from the start of the week. `--usage-json -t
 90 --reserve 50` prints the shares (`kept`, `released`, `leftover`,
-`max_by_reset`) next to the usage.
+`max_by_reset`) next to the usage. With `--keep` they also say the `mode` (`auto` or
+`manual`) and `changes_at`, when the kept part changes next.
 
 `--window-threshold PCT` does the same for the 5-hour window: the run works
 in a window only while the window's usage is below PCT, yours included, so
@@ -243,10 +252,10 @@ session stops until there is a newer one. This is not an exit, and such a
 window counts towards `-w`. With 50, a window costs about half of the week
 that a full one does.
 
-`--limits-file FILE` (JSON with any of `threshold`, `reserve`, `task_budget`,
+`--limits-file FILE` (JSON with any of `threshold`, `reserve`, `keep`, `keep_since`, `task_budget`,
 `use_leftover`, `window_threshold`, `window_budget`, `window_margin`,
 `week_margin`, `max_windows`) is read again before every session,
-during one and during a wait for the window limit or the reserve (a changed
+during one and during a wait for the window limit or for what is kept (a changed
 limit ends that wait at once), so a wrapper can change the limits of a run that is already
 going.
 
@@ -334,7 +343,7 @@ claude-nightshift --agent codex --usage-json
   --json --cached`, which asks the installed Codex itself. Without a reading
   nightshift exits 5, as for Claude.
 - Its runs have a ledger of their own, `~/.claude/nightshift-ledger-codex.json`,
-  so `--reserve`, `--task-budget` and `--spend` count only Codex usage.
+  so `--keep`, `--reserve`, `--task-budget` and `--spend` count only Codex usage.
   `--runs-json` lists the runs of both pools, each with its `agent`.
 - Plans without a 5-hour window (some ChatGPT plans have only a weekly one):
   `--window-threshold` and the 5-hour gate do not apply, and `-w N` counts
