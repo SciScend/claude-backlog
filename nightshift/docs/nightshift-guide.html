@@ -571,7 +571,7 @@ claude-nightshift <span class="flg">-t</span> 100 <span class="flg">--week-of</s
         <li>What you did not use and no longer need is <em>released</em>. A run with <code>--use-leftover</code> may go past its task budget with it.</li>
         <li><code>-t</code> stays the hard ceiling.</li>
       </ul>
-      <p><code>--usage-json -t 95 --reserve 50</code> prints the shares (<code>kept</code>, <code>released</code>, <code>leftover</code>, <code>max_by_reset</code>) next to the usage. <code>weekly_at</code> and <code>five_hour_at</code> say when each figure was read, <code>requested</code> whether this call asked for it.</p>
+      <p><code>--usage-json -t 95 --reserve 50</code> prints the shares (<code>kept</code>, <code>released</code>, <code>leftover</code>, <code>max_by_reset</code>) next to the usage. <code>weekly_at</code> and <code>five_hour_at</code> say when each figure was read, <code>requested</code> whether this call asked for it. <code>extra_task</code> says whether the figures allow one more task near the end of the 5-hour window (for a script; nightshift does nothing with it).</p>
 
       <h3><code>--limits-file</code>: changing the limits of a running run</h3>
       <p>A JSON file with any of <code>threshold</code>, <code>reserve</code>, <code>task_budget</code>, <code>use_leftover</code>, <code>window_threshold</code>, <code>window_budget</code>, <code>window_margin</code>, <code>week_margin</code> and <code>max_windows</code>. It is read again before every session and during one, so a wrapper (such as claude-backlog) can change the limits of a run that is already going.</p>

@@ -357,11 +357,12 @@ def capabilities() -> dict:
 
 
 def usage_as_json(usage, runs=None, shares=None, window_cost=None, requested=False,
-                  read_at=None):
+                  read_at=None, extra_task=None):
     """The ``--usage-json`` document for a Usage snapshot, the ledger's runs
     and, with ``--reserve``, the shares of the week. ``requested``: this call
     asked for the usage. ``read_at``: when the weekly and the 5-hour figure
-    were read, when not together."""
+    were read, when not together. ``extra_task``: whether the figures allow one
+    more task near the end of the window (:mod:`claude_nightshift.extra`)."""
     weekly_at, five_hour_at = read_at or (usage.observed_at, usage.observed_at)
     return json.dumps({
         "weekly_pct": usage.weekly_pct,
@@ -376,6 +377,7 @@ def usage_as_json(usage, runs=None, shares=None, window_cost=None, requested=Fal
         "runs": runs or {},
         "shares": shares.as_dict() if shares else None,
         "window_cost": window_cost,
+        "extra_task": extra_task,
         "agent": agents.current_name(),
     })
 
@@ -435,11 +437,15 @@ def print_usage_json(args) -> int:
         print(json.dumps({"error": error, "agent": agents.current_name(),
                           "requested": requested}))
         return int(Outcome.USAGE_UNKNOWN)
-    budget = Budget(args.threshold, reserve=args.reserve, ledger=ledger)
+    budget = Budget(args.threshold, reserve=args.reserve, ledger=ledger,
+                    window_threshold=args.window_threshold,
+                    window_margin=args.window_margin, week_margin=args.week_margin)
     shares = (None if usage.weekly_pct is None else
               budget.compute_shares(usage.weekly_pct, usage.weekly_resets))
+    five_hour_at = read_at[1] if read_at else usage.observed_at
     print(usage_as_json(usage, read_runs(agent=agents.current_name()), shares,
-                        budget.window_cost, requested, read_at))
+                        budget.window_cost, requested, read_at,
+                        budget.extra_task(usage, five_hour_at, shares)))
     return 0
 
 

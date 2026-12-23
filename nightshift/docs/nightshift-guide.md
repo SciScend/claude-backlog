@@ -306,6 +306,21 @@ the answer of a failed call). `--usage-request` says whether it may ask:
   window and week are open (a figure whose window is over is `null`). Exit `5`
   when there is none.
 
+`extra_task` in `--usage-json` says whether the figures allow one more task near
+the end of the 5-hour window, whose usage would otherwise be lost at the reset.
+nightshift does nothing with the answer: whether there is such a task is for the
+script to know. Give it the limits of the runs (`--window-threshold`,
+`--window-margin`, `-t`, `--reserve`, `--week-margin`).
+
+| Field | Meaning |
+|---|---|
+| `minutes_left` | until the 5-hour reset |
+| `rate`, `rate_measured` | how fast the window fills, in percent per minute, over the 20 minutes before the last reading; 1.2 (`rate_measured` false) until a run has worked for 20 minutes |
+| `spare` | what would be left below the ceiling at the reset: ceiling - margin - usage - rate x minutes left. A ceiling of 100 has no margin |
+| `loose` | whether more is left of the week than the windows after this one can use; `null` when the week is not known |
+| `allowed`, `code` | true and `null`, or false and the first condition that fails: `no-window`, `too-early` (over 45 minutes left), `too-late` (under 10), `no-spare` (under 10 points), `not-loose`, `old-reading` (5 minutes or older) |
+| `allowed_any_week`, `code_any_week` | the same without the condition `loose` |
+
 ### `--limits-file` - changing the limits of a running run
 
 `--limits-file FILE` is a JSON file with any of `threshold`, `reserve`,

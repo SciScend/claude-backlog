@@ -27,6 +27,10 @@ runs by how much weight each gained since the last split. When no run
 gained any weight, the rise goes in equal parts to the runs that are in a
 session; with none in a session it is nobody's (the user's own use).
 
+The ledger also keeps the 5-hour readings of the last 20 minutes and since
+when sessions have been going on, for the rate at which the window fills
+(:mod:`claude_nightshift.extra`).
+
 All of this is an estimate: usage readings come in whole percent, and use
 outside nightshift during a session is charged to the runs in it.
 """
@@ -44,6 +48,7 @@ try:
 except ImportError:  # pragma: no cover - not on POSIX
     fcntl = None
 
+from claude_nightshift.extra import RATE_SECONDS
 from claude_nightshift.logsetup import get_logger
 
 __all__ = [
@@ -72,6 +77,9 @@ RESET_DROP = 5.0
 # two windows are hours apart.
 SAME_WINDOW_SECONDS = 1800
 SAME_WEEK_SECONDS = 3600
+
+# From one session to the next within this long the runs count as working on.
+BREAK_SECONDS = 120
 
 # Weight is written to the ledger at most this often while tokens stream in.
 FLUSH_SECONDS = 20
@@ -186,6 +194,39 @@ def _start_over(data, spent, attributed) -> None:
         run[spent] = 0.0
 
 
+def _keep_reading(data, pct, now, new_window) -> None:
+    """Add to the 5-hour readings of the current window: those of the last 20
+    minutes and the one before them. Of equal ones in a row the first and the
+    last are enough."""
+    kept = [] if new_window else data.get("window_readings") or []
+    if len(kept) > 1 and kept[-2][1] == kept[-1][1] == pct:
+        kept.pop()
+    kept.append([now, pct])
+    start = now - RATE_SECONDS
+    while len(kept) > 1 and kept[1][0] <= start:
+        kept.pop(0)
+    data["window_readings"] = kept
+
+
+def _others_working(data, run_id) -> bool:
+    return any(r.get("active") and not r.get("finished") and _pid_alive(r.get("pid"))
+               for rid, r in data["runs"].items() if rid != run_id)
+
+
+def _session_begins(data, run_id, now) -> None:
+    """Note since when sessions have been going on, of any run."""
+    if _others_working(data, run_id):
+        return
+    ended = data.pop("idle_since", None)
+    if ended is None or now - ended > BREAK_SECONDS:
+        data["busy_since"] = now
+
+
+def _session_ends(data, run_id, now) -> None:
+    if not _others_working(data, run_id):
+        data["idle_since"] = now
+
+
 def _attribute_window(data, five, resets, now) -> None:
     """Take a 5-hour figure into account: keep it with the last reading and
     split its rise between the runs (``--window-budget``).
@@ -207,6 +248,7 @@ def _attribute_window(data, five, resets, now) -> None:
     else:
         new_window = old - five > RESET_DROP
     last["five_hour_at"] = now
+    _keep_reading(data, five if new_window else max(old, five), now, new_window)
     if new_window:
         last["five_hour_pct"], last["five_hour_resets"] = five, resets
         _start_over(data, "window_spent", "window_attributed_weight")
@@ -483,6 +525,10 @@ class Ledger:
             self._messages = {}
 
         def change(data, run):
+            if active and not run.get("active"):
+                _session_begins(data, self.run_id, self.clock())
+            elif run.get("active") and not active:
+                _session_ends(data, self.run_id, self.clock())
             run["active"] = active
 
         self._safe_update(change)
@@ -543,6 +589,13 @@ class Ledger:
         five_hour_resets, five_hour_at``; or None."""
         return _load(self.path).get("last")
 
+    def window_readings(self) -> tuple:
+        """The 5-hour readings of the last 20 minutes in the current window,
+        ``[[at, percent], ...]``, and since when sessions have been going on
+        (or None)."""
+        data = _load(self.path)
+        return data.get("window_readings") or [], data.get("busy_since")
+
     def claim_request(self, interval) -> bool:
         """May this run ask for the usage now? Only one run does per
         ``interval`` seconds, and only when none got an answer since: more
@@ -576,6 +629,8 @@ class Ledger:
 
     def finish(self) -> None:
         def change(data, run):
+            if run.get("active"):
+                _session_ends(data, self.run_id, self.clock())
             run["active"] = False
             run["finished"] = True
 

@@ -9,7 +9,7 @@ import os
 import threading
 import time
 
-from claude_nightshift import share
+from claude_nightshift import extra, share
 from claude_nightshift.ledger import SAME_WEEK_SECONDS, SAME_WINDOW_SECONDS
 from claude_nightshift.logsetup import get_logger
 from claude_nightshift.timeutil import fmt_epoch
@@ -795,6 +795,16 @@ class Budget:
         return share.compute(weekly_pct, weekly_resets, self.clock(),
                              self.reserve, self.threshold, week["tasks"],
                              week["overspent"], self.window_cost)
+
+    def extra_task(self, usage, five_hour_at, shares) -> dict:
+        """Do the figures allow one more task near the end of this 5-hour
+        window (:mod:`claude_nightshift.extra`)?"""
+        readings, busy_since = self.ledger.window_readings()
+        return extra.figures(
+            usage, five_hour_at, self.clock(), readings=readings, busy_since=busy_since,
+            ceiling=self.window_threshold, margin=self.window_margin,
+            week_stop=shares.ceiling - self.week_margin if shares else None,
+            window_cost=self.window_cost)
 
     def budget_refusal(self, shares):
         """Why this task may not go on with its weekly budget spent, or None.

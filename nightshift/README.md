@@ -154,6 +154,12 @@ ledger, `shared` asks like a run does, at most once per `--spend-interval` for
 all of them, and leaves the answer in the ledger. The default is `always`,
 unless a run read the usage within `--usage-max-age`.
 
+`extra_task` in `--usage-json` is for a script that wants to start one more run
+near the end of a 5-hour window, so that the usage left at the reset is not
+lost. It says whether the figures allow that (`allowed`, and `code`, the reason
+when not); nightshift itself does nothing with it. The
+[guide](docs/nightshift-guide.md) has the rule.
+
 ### Staying in one week
 
 `--threshold` compares against the account's weekly usage, which drops to
