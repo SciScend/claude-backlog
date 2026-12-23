@@ -98,7 +98,7 @@ function renderMenu() {
   renderSlots();
   renderUsage();
   renderCodexUsage();
-  setHtml($("#spend"), `<span>Tasks today <strong>${money(state.spend.today)}</strong></span><span>7 days <strong>${money(state.spend.week)}</strong></span>`);
+  setHtml($("#spend"), `<span>Cost today <strong>${money(state.spend.today)}</strong></span><span>7 days <strong>${money(state.spend.week)}</strong></span>`);
 }
 
 // --- usage: the two bars and "keep for me" ----------------------------------------------
@@ -708,7 +708,7 @@ function setupFrame() {
   });
   // A phone has no such keys; the button says what it does there.
   const keys = /Mac|iP(hone|ad)/.test(navigator.platform) ? "Cmd K" : "Ctrl K";
-  $("#palette-open").innerHTML = `<span class="keys">${keys}</span><span class="word">${icon("search")}Find</span>`;
+  $("#palette-open").innerHTML = `<span class="key-name">${keys}</span><span class="word">${icon("search")}Find</span>`;
   document.addEventListener("click", (e) => {
     if (closeMenu && !e.target.closest(".menu")) closeMenu();
     const side = e.target.closest("[data-side]");

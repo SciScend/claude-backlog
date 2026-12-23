@@ -4,6 +4,38 @@
 
 First version.
 
+- The board has a new design (design section 3; `docs/proposals/redesign.md` says
+  where each part of the old board is now). Nothing of the old one is lost, and
+  nothing in the new one holds a task up.
+  - A menu at the left, with a dark and a light theme, and six views: **Board**,
+    **List** (all tasks in a table, also the archived ones, with actions for
+    several at once), **Inbox** (questions, failed tasks and decisions that wait
+    for you), **Live runs** (the running tasks next to each other), **Statistics**
+    and **Settings**, which is a page now.
+  - The cards of a project have the same colour in every column, as long as the
+    project has an unfinished task. The colour is kept in the database, so it
+    does not change with a reload or with other projects.
+  - A search, filters, a choice of project, Cmd/Ctrl+K and keys ("?" lists them).
+    The page's address names the view and the open task.
+  - The limits and "Keep for me" are at the bottom of the menu, with what the
+    tasks cost today and in 7 days under them. A cost is what the tokens cost at
+    the prices of the API; with a subscription it is not a bill.
+  - Statistics: cost, time and finished tasks by day, project, model, agent and
+    result, the most expensive tasks, how each 5-hour window was used, and the
+    trial with extra tasks, which was in Settings.
+  - A card can be dragged to Running (Run now) and from Running to On hold (Pause).
+  - An archived task can run again.
+  - The board is still plain HTML, CSS and JavaScript without a build step, now one
+    script for each view. Its two typefaces, Inter and JetBrains Mono, are part of
+    the package; nothing is loaded from elsewhere.
+- What a running task does is shown live: its last action on the card, and all of
+  them in Live runs and in the tab Log, next to the full log (design section 2, "The
+  contract", item 13). It comes from new events of nightshift, not from its log.
+- A running task can be sent a note (design section 6, "Notes to a running task").
+  It reads the note when it finishes the step it is at, and does not stop for it.
+  - The rules before every prompt changed, so an unfinished task that would go on
+    with its session starts a new one once.
+  - Database schema 23, nightshift protocol 7.
 - While a task's panel is open, only the panel shows a scrollbar at the right edge
   of the window (design section 3, "Task card and detail panel"). The board stays
   where it is and still scrolls with the mouse over it; the wheel over the panel no

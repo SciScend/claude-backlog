@@ -229,7 +229,9 @@ function actionsOf({ task, merge, session_kept: sessionKept }) {
   const rare = [];
   if (merge && merge.ok) main.push(["merge", `Merge into ${merge.base}`]);
   if (!bannerHasNext(task)) main.push(...nextSteps(task));
-  if (merge && merge.ok && main.length > 2) rare.push(main.pop());
+  // One line of buttons.
+  const most = isPhone() || (merge && merge.ok) ? 2 : 3;
+  while (main.length > most) rare.unshift(main.pop());
   if (sessionKept && task.status !== "running") rare.push(["fresh", "Start fresh next time"]);
   if (!["running", "archived", "drafting"].includes(task.status)) rare.push(["archive", "Archive"]);
   if (task.branch && !["running", "queued"].includes(task.status)) rare.push(["delete-branch", "Delete the branch"]);

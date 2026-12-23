@@ -5,7 +5,7 @@
 // --- what a card says ---------------------------------------------------------------
 
 function actionText(action) {
-  return `${toolName(action.tool)}${action.target ? `${action.tool === "Bash" ? ":" : ""} ${action.target}` : ""}`;
+  return `${toolName(action.tool)}${action.target ? `${/\s/.test(action.target) ? ":" : ""} ${action.target}` : ""}`;
 }
 
 const after = (o) => numbered(o.task_id, o.with);

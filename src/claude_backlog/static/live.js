@@ -63,6 +63,7 @@ function renderLive() {
   const tiles = $(".tiles", root);
   setChildren(tiles, items);
   tiles.classList.toggle("one", items.length === 1);
+  tiles.classList.toggle("many", items.length > 2);
   for (const [task, live] of shown) {
     const tile = $(`[data-id="${CSS.escape(task.id)}"]`, tiles);
     setHtml($(".tile-place", tile), tileHtml(task, live));

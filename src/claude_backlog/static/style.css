@@ -427,11 +427,11 @@ kbd {
 .side-buttons .btn { background: var(--card); border-color: var(--line); color: var(--text-2); }
 .side-buttons .btn:hover { color: var(--text); }
 .side-buttons [data-theme-toggle] { flex: 1; }
-#palette-open .keys { font-family: var(--mono); }
+#palette-open .key-name { font-family: var(--mono); }
 #palette-open .word { display: none; align-items: center; gap: 6px; }
 @media (hover: none), (pointer: coarse) {
   #palette-open { flex: 1; }
-  #palette-open .keys { display: none; }
+  #palette-open .key-name { display: none; }
   #palette-open .word { display: inline-flex; }
 }
 
