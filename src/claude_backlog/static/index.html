@@ -211,7 +211,13 @@
               <select name="default_agent" title="The agent of a task that does not name one">
                 <option value="claude">Claude</option><option value="codex">Codex</option>
                 <option value="either">Either</option></select></label>
+            <label>Decisions
+              <select name="decision_mode">
+                <option value="auto">Decide itself</option>
+                <option value="ask">Stop and ask me</option></select></label>
           </div>
+          <p class="hint">Decide itself: the task makes every choice alone and reports it. Stop and
+            ask me: at an important decision it waits on hold for your answer, then goes on.</p>
           <p class="hint">For tasks that do not say it themselves. "Default" is what Claude
             Code's own settings say. A task for "Either" moves to the
             other agent when its agent's week is used up.</p>
@@ -275,7 +281,7 @@
   <div class="panel-banner" id="panel-banner" hidden></div>
   <nav class="panel-tabs" id="panel-tabs" role="tablist" aria-label="Parts of the task">
     <button type="button" role="tab" data-tab="overview">Overview</button>
-    <button type="button" role="tab" data-tab="decisions" hidden>Decisions <span class="n" id="decisions-count"></span></button>
+    <button type="button" role="tab" data-tab="decisions" hidden><span id="decisions-name">Choices</span> <span class="n" id="decisions-count"></span></button>
     <button type="button" role="tab" data-tab="edit">Prompt</button>
     <button type="button" role="tab" data-tab="settings">Settings</button>
     <button type="button" role="tab" data-tab="log">Log</button>
@@ -367,7 +373,13 @@
           <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left; Default is what Settings say">
             <option value="">Default</option><option value="claude">Claude</option>
             <option value="codex">Codex</option><option value="either">Either</option></select></label>
+        <label>Decisions
+          <select name="decision_mode"><option value="">Default</option>
+            <option value="auto">Decide itself</option>
+            <option value="ask">Stop and ask me</option></select></label>
       </div>
+      <p class="hint">Decide itself: the task makes every choice alone and reports it. Stop and
+        ask me: at an important decision it waits on hold for your answer, then goes on.</p>
       <label class="inline"><input name="use_leftover" type="checkbox" checked> Use what I leave unused</label>
       <details>
         <summary>5-hour windows and session</summary>

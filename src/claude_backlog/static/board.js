@@ -23,12 +23,15 @@ function marksOf(task) {
     else add("brand", "", "Working");
   }
   if (task.status === "drafting") add("plum", "", "Claude is writing the prompt");
-  if (task.blocking) add("amber", "question", `${plural(task.blocking, "question")} to answer before it can run`, { tab: "overview" });
+  const asked = askedNow(task).filter(([q]) => !q.answer);
+  if (asked.length) add("amber", "question", `${plural(asked.length, "question")} for you: ${asked[0][0].question}`, { tab: "overview" });
+  else if (task.blocking) add("amber", "question", `${plural(task.blocking, "question")} to answer before it can run`, { tab: "overview" });
   if (task.draft_error) add(task.draft_retry_at ? "plum" : "rose", "alert", task.draft_retry_at ? `${sentence(task.draft_error)} ${draftRetryText(task)}` : task.draft_error);
   if (task.status === "attention") {
     add(task.needs === "windows" ? "amber" : "rose", task.needs === "windows" ? "clock" : "cross", capital(task.note || "it did not finish"));
   }
-  // The same tasks as in the Inbox; the number of an older report is in the foot.
+  // Only of a report from before the modes of decision; without "Choices made" its number
+  // is in the foot.
   if (task.needs === "decision") {
     add("amber", "question", `${plural(task.decisions, "decision")} for you${task.decision ? `: ${task.decision}` : ""}`, { tab: "decisions" });
   }

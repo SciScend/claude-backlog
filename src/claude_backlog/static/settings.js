@@ -2,7 +2,7 @@
 // moment (design section 3, "Settings").
 "use strict";
 
-const TEXT_SETTINGS = ["default_agent", "on_return", "model", "effort", "draft_model", "draft_effort", "tailscale_login", "prompt_template"];
+const TEXT_SETTINGS = ["default_agent", "decision_mode", "on_return", "model", "effort", "draft_model", "draft_effort", "tailscale_login", "prompt_template"];
 const NUMBER_SETTINGS = ["keep", "budget", "window_limit", "window_margin", "week_margin", "codex_reserve", "away_minutes", "max_windows", "parallel"];
 const SWITCH_SETTINGS = ["away_enabled", "resume_session"];
 
@@ -105,7 +105,7 @@ function inEffectHtml(dirty) {
     : `Up to ${s.parallel} tasks run at once. Run now on a task can add up to 2.`]);
   // Model and effort from here, else from Claude Code's own settings.
   const start = defaultsOf(s, state.claude[""], s.default_agent === "either" ? "claude" : s.default_agent);
-  rows.push(["A new task", `${s.default_agent === "claude" ? "Claude" : AGENT_NAMES[s.default_agent]}${start.model ? ` with ${start.model}` : ""}${start.effort ? `, ${start.effort} effort` : ""}: at most ${plural(s.max_windows || 0, "window")} and ${pct1(s.budget)} of a week.`]);
+  rows.push(["A new task", `${s.default_agent === "claude" ? "Claude" : AGENT_NAMES[s.default_agent]}${start.model ? ` with ${start.model}` : ""}${start.effort ? `, ${start.effort} effort` : ""}: at most ${plural(s.max_windows || 0, "window")} and ${pct1(s.budget)} of a week. ${s.decision_mode === "ask" ? "At an important decision it stops and asks you" : "It decides everything itself"}.`]);
   rows.push(["When you are away", !s.away_enabled ? "Nothing starts by itself; only Run now does."
     : `The queue starts after ${plural(s.away_minutes || 0, "minute")} of screensaver. When you come back, ${s.on_return === "stop" ? "the task stops and goes on next time" : "the task that runs is finished"}.`]);
   rows.push(["Codex", `${pct1(s.codex_reserve)} of its week is kept for you.`]);

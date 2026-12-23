@@ -321,6 +321,7 @@ function confirmIt({ title, text, ok, danger = false }) {
 // --- the tasks -----------------------------------------------------------------
 
 const AGENT_NAMES = { claude: "Claude", codex: "Codex", either: "Either" };
+const DECISION_NAMES = { auto: "Decide itself", ask: "Stop and ask me" };
 const PRIORITY_NAMES = { 1: "High", 2: "Normal", 3: "Low" };
 const STATUS_NAMES = {
   drafting: "Writing the prompt", hold: "On hold", queued: "In the queue", running: "Running",
@@ -330,6 +331,14 @@ const STATUS_TONES = { drafting: "plum", running: "brand", attention: "amber", d
 const NEED_NAMES = { question: "Question", failed: "Failed", windows: "Windows used up", draft: "Draft failed", decision: "Decision" };
 
 const taskById = (id) => state.tasks.find((t) => t.id === id);
+// The questions with which the task itself stopped, while some have no answer:
+// [question, its number]. Those of the draft are not among them.
+function askedNow(task) {
+  const asked = (task.questions || []).map((q, i) => [q, i]).filter(([q]) => q.asked);
+  const open = asked.find(([q]) => !q.answer);
+  return open ? asked.filter(([q]) => q.asked === open[0].asked) : [];
+}
+
 const liveOf = (id) => ((state && state.runner.tasks) || []).find((r) => r.task_id === id);
 const isActive = (t) => ["queued", "running", "hold", "drafting"].includes(t.status);
 const agentOf = (t) => t.agent || state.settings.default_agent || "claude";
