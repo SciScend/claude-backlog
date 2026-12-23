@@ -398,7 +398,7 @@ function nowHtml(detail) {
   if (task.draft_error && task.draft_retry_at) lines.push(["plum", "alert", `${esc(sentence(task.draft_error))} ${esc(draftRetryText(task))} Or retry the draft now, or write the prompt yourself.`]);
   if (task.waiting) lines.push(["", "lock", `Waits for "${esc(numbered(task.after_task, task.after_title))}"${task.attempts ? "" : ": its branch starts from that task's branch, unless that one is merged already"}.`]);
   if (limit && !inBanner) lines.push(["", "clock", `${esc(limit.text)}${limit.usage ? `${/[.]$/.test(limit.text) ? "" : "."} ${usageLink()}` : ""}`]);
-  if (limit && inBanner && limit.usage) lines.push(["", "clock", `More windows or a larger budget can be given in ${usageLink("the tab Usage")}.`]);
+  if (limit && inBanner && limit.usage) lines.push(["", "clock", `Its limits can be raised in ${usageLink("the tab Usage")}.`]);
   if (note && !inBanner) lines.push(["", task.paused ? "pause" : "note", esc(capital(note))]);
   return lines.map(([tone, name, text]) => `<p class="line${tone ? ` tone-${tone}` : ""}">${name ? icon(name) : '<i class="dot pulse"></i>'}<span>${text}</span></p>`).join("");
 }
