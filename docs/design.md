@@ -166,6 +166,13 @@ files, never in its log text:
   - `session`: a Claude session starts.
   - `resume-failed`: the session given with `--resume-session` could not
     be continued; the task starts afresh.
+  - `action` (protocol 7): the agent starts a tool; `id`, `tool` (its name)
+    and `target`, what it works on in one line of at most 300 characters:
+    the file, the command, the pattern. `agent` is true when an agent that the
+    session started does it. `action-end` with the same `id` when it is over;
+    `failed` says how. Never the output or the content of a file.
+  - `say` (protocol 7): what the agent writes between its actions, at most 600
+    characters.
 
   The board says "Waiting until ..." when the last event is a `wait`,
   takes the waits (each `wait` to the next `wait-end`, or to now while it
@@ -248,182 +255,343 @@ Changes backlog needed from nightshift so far, all made in nightshift:
    tasks near the end of a window"): `extra_task` in `--usage-json`, and in
    the ledger the 5-hour readings of the last 20 minutes and since when
    sessions have been going on.
+13. What a session does (protocol 7; section 3, "The task's panel"): the
+   events `action`, `action-end` and `say`, for Claude and for Codex, so the
+   board can show "Edit src/parser.py" without reading the log.
 
 ## 3. The board
 
 ```
-+------------------------------------------------------------------------------+
-| Claude Backlog  5 hours   12% [##-------|--]  resets in 2h 5m   [New task]    |
-|                 This week 38% [####----:---]  resets in 3d 19h  [Run now v]   |
-| [Keep for me 50%, ~27% left]                                    [Settings]    |
-| Idle. Starts when away: ON (15 min)                                           |
-+------------------+----------------------+-------------------+-----------------+
-| ON HOLD          | QUEUE 4 ------- High | RUNNING           | DONE            |
-| [Refactor CSS]   | [Migrate API to v2]  | [Course anim. 7]  | [Docs cleanup]  |
-|  site / draft    |  acme-app  opus/high |  teaching         |  done 05:12 new |
-|                  | [Fix flaky tests]    |  1h20m, window 1  |  4 commits      |
-|                  | -- Normal ---------- |  > running tests  |  3 decisions    |
-|                  | [Write README]       |                   |                 |
-|                  | -- Low ------------- |                   | NEEDS ATTENTION |
-|                  | [Rename variables]   |                   | [Lint fixes]    |
-|                  |                      |                   |  failed, exit 1 |
-+------------------+----------------------+-------------------+-----------------+
++------------------+-----------------------------------------------------------------------+
+| # claude-backlog | Board  (2 running) (3 needs you) (6 queued)  [Search] [Away] [Run now v] [+ New task] |
+| [All projects v] |-----------------------------------------------------------------------|
+|                  | [All] [Active] [Needs you 3] [Blocked] [Not merged 1]  Idle. 6 tasks in the queue. |
+| > Board          |-----------------------------------------------------------------------|
+|   List           | On hold 2  | Queue 6  High | Running 2   | Needs attention 1 | Done 24 |
+|   Inbox        3 | .--------. | .----------.  | .---------. | .-------------.   | .------.|
+|   Live runs    . | |api  53 | | |web    61 |  | |api   58 | | |cli      49  |   | |docs  ||
+|   Statistics     | |Title   | | |Title     |  | |Title    | | |Title        |   | |Title ||
+|   Settings       | |        | | |          |  | |> Edit x | | |! Failed     |   | |done  ||
+|                  | |opus    | | |2 after 53|  | |### 3of6 | | |             |   | |$1.20 ||
+| Parallel   2 / 3 | '--------' | '----------'  | |12m $0.48| | '-------------'   | '------'|
+| 5 hours      62% |            |  Normal       | '---------' |                   |         |
+| Week         38% |            |  ...          |             |                   |         |
+| Keep for me  50% |            |               |             |                   |         |
+| Today      $4.10 |            |               |             |                   |         |
+| [Light] [Ctrl K] |            |               |             |                   |         |
++------------------+-----------------------------------------------------------------------+
 ```
 
-"New task" is in the header (on the phone, a button at the bottom of the
-screen). An empty queue says so and offers the same button. The empty
-drop zones ("Drag a task here") show only while a card is being dragged.
+The board has six views: **Board**, **List**, **Inbox**, **Live runs**,
+**Statistics** and **Settings**. The frame around them is always the same: a
+side menu, a header and, under it, a bar for warnings when there are any. A
+task opens in a panel at the right, over any view. The address of the page
+names the view and the open task (`#/list`, `#/board/api-v2-17`), so reloading
+keeps both and Back closes the panel.
 
-The first card of every column, or the box of an empty one, is at the same
-height. So the label of the first priority group that has cards is on the
-line of the column's name, at its right end; the other groups have theirs
-above their cards. The empty groups before the first one take no room: while
-a card is dragged, their drop zones ("High", "Normal") appear over that line,
-beside the label, and no card moves. The phone layout shows one column at a
-time and keeps every group's label above its cards.
+It follows a design made as a prototype
+(`docs/proposals/claude-backlog-design-by-gemini.jsx`); which part of it became
+what is in `docs/proposals/redesign.md`.
+
+Three rules hold for all of it:
+
+- Nothing here holds a task up. The board shows what waits for me; it never
+  makes a running task wait for an answer.
+- Only what is true and does something is shown: a figure that is not known is
+  "-" or absent, and an action that is not possible now is absent, or disabled
+  with its reason.
+- The page talks only to the service on this computer. It is plain HTML, CSS
+  and JavaScript without a build step; the two typefaces, Inter and JetBrains
+  Mono, are files of the package (SIL Open Font License).
+
+### The look
+
+- **Surfaces**: four steps, from the canvas to a raised part, with hairlines
+  between them. The dark theme is a warm graphite, not black; the light one a
+  cool white. The theme is the one of the system until the button in the menu
+  changes it; the choice is kept in the browser, and is forgotten when it is
+  the system's again.
+- **Tones**, soft and each with one meaning, always together with a word or an
+  icon: terracotta for the brand, the main button and work that goes on; amber
+  for what needs me; sage for what is done and for "on"; rose for a failure and
+  for what cannot be undone; plum for a prompt that Claude writes. Everything
+  else is grey: there is no blue.
+- **Type**: Inter for text, JetBrains Mono for numbers that change, branches,
+  files and models. 14 px for text and titles of cards, 12 px for the rest,
+  never below 11 px.
+- All text has a contrast of at least 4.5:1 to what is behind it, in both
+  themes, also on the colours of the projects. `tests/test_contrast.py`
+  computes it from the style sheet.
+- Motion only answers an action, except for two signs of work that goes on: the
+  dot of a running task and the current step. With reduced motion they stand
+  still.
+
+### Colours of the projects
+
+Which cards belong together must be visible at a look, across the columns.
+
+- A project has a colour while it is **active**: while at least one task of it
+  is not finished (drafting, on hold, in the queue, running or needs
+  attention). The others are grey, so that twenty projects in Done do not make
+  a rainbow.
+- The **head of the card**, a strip over its whole width, is in the colour of
+  the project, with a solid square and the project's name. The rest of the card
+  stays neutral, so the tones above keep their meaning there. A finished task of
+  an active project has a grey head with the square in the colour. The same
+  square and name stand in the project menu, List, the Inbox, Live runs, the
+  panel and Statistics.
+- The service gives the colour (table `project_colors`, section 5), so it is
+  the same after a reload and on the phone. A project gets the first free one
+  when it becomes active and keeps it until its last task is finished; what
+  other projects do does not change it. When it becomes active again it gets its
+  last colour, if nobody else has it.
+- There are seven hues of equal strength, chosen to be far from each other and
+  from blue: teal, lilac, olive, pink, mint, sand and clay. The eighth to the
+  fourteenth project have the same hues with a striped head. With more than
+  fourteen active projects the least used colour is given twice; the name tells
+  them apart.
+- Two projects whose folders have the same name are shown with the folder above
+  it ("work/site", "home/site").
+- There is no setting for the colours.
+
+### The menu
+
+- The name and version of the board.
+- **The projects**: all, or one of them; the active ones first, with their
+  colours and the number of their unfinished tasks, then the others. The choice
+  holds in every view, is kept in the browser, and the counts in the header
+  and the menu keep counting all projects.
+- The views. The Inbox has the number of things that wait for me; Live runs a
+  dot while a task works.
+- **Parallel**: "2 / 3", one segment for each task that may run at once (the
+  setting "Parallel tasks"); a filled one works, a dashed one waits for a limit.
+  Tasks started by hand above that number have a segment too.
+- **Two usage bars**, "5 hours" and "Week": the percentage, the bar with a
+  mark, and when the window resets. The two marks look different, because only
+  one is a handle. Hovering the week says how it is split and, when time leaves
+  less than the rest of the week, what can still be used: "You ~52%, tasks ~28%.
+  At most ~6% more can be used before the reset."
+- **The mark on "5 hours"** is a handle at the common ceiling (the setting
+  `window_limit`); hovering it says where the tasks begin to stop, a little
+  before it. Dragging it changes the ceiling, in whole percents from 1 to 100;
+  the filled part, the usage, does not move, and a click elsewhere on the bar
+  does nothing. While it is dragged, the value is next to it ("Never above
+  80%"). Nothing is saved by the drag: after the release "Never above 80% in 5
+  hours" appears in the place of "Keep for me" with Save and Cancel (so nothing
+  moves), Enter saves, and Escape or Cancel puts the mark back. A release at the
+  old value asks nothing. A drawing of the board after a server event keeps a
+  value that is not saved yet. The mark has the `slider` role, and the arrow
+  keys move it by 1, with the same confirmation. At 100 (no ceiling) it stays
+  visible at the end of the bar, so it can be dragged back. On the phone the
+  rows are higher, so a finger can take it.
+- **The mark on "Week"** is a thin line that shows where the tasks stop
+  now: 100 less what is kept for me at the moment, less the margin. It moves by
+  itself as the kept part shrinks and cannot be dragged. Hovering it says so in
+  one sentence: "The tasks stop at ~54% now, because ~45% is kept for you."
+  While something is kept the value is an estimate, with a tilde. Without a
+  reading of the usage there is no mark.
+- **Keep for me 50%, ~20% left** ("used up" when nothing is left), the one
+  setting for the week: a click opens an input in place (Enter saves, Esc leaves
+  it), and a new value leads to a new reading, so the mark follows. The 5-hour
+  ceiling has no such button: it is changed with its mark or in Settings. While
+  "keep for me" is changed, here or in Settings, a warning appears under the
+  field when it leaves under 10 points of the week: "Tasks get almost no room at
+  the start of the week. They get more as your share shrinks." It does not block
+  saving.
+- **Codex** has a line of its own with the same figures, shown only when its
+  usage can be read (Codex is signed in) or a task uses it.
+- **Cost of the tasks**, under the limits and quieter: today and in the last 7
+  days. It is no limit; a click opens Statistics, which says what it is.
+- The theme, and the button for Cmd/Ctrl+K.
+
+A percentage that comes from splitting the usage between me and the tasks is an
+estimate and has a tilde directly before it, here and everywhere else ("~20%
+left", "~4% of 25%"). What Anthropic or Codex reports and what I set are exact
+and have none.
+
+### The header
+
+- The name of the view, and three counts: running, needs you (what the
+  Inbox counts) and queued. A click on one goes there.
+- **Search**: number, title, project, branch, model, note. It holds in Board,
+  List, the Inbox and Live runs. "/" goes to it, Escape empties it.
+- **Start when away**, on or off with one click: start the queue when I am away. Its
+  tooltip says after how many minutes, or that this desktop does not tell when I
+  am away. Off is for days when I want to keep the week for myself.
+- **Run now**, with a small menu: until the queue is empty or a limit is reached
+  (default), or "until HH:MM" (no new task starts after that time). This is the
+  "I am leaving" button.
+- While the queue runs, in the same place: **Stop after this task** and, in its
+  menu, **Stop now** (the running task goes back to the queue; its `STATE.md`
+  and its branch keep its progress). With several tasks running, both apply to
+  all of them. When the run started because I was away, there is also **Keep
+  running**, so it does not stop when I come back; in a window without room for
+  it, it is in the menu of Stop.
+- **New task**.
+
+With less room the header first gives up the words of the counts, then the
+counts, then "after this task" on the button Stop.
+
+Under the header, in Board and List, a strip: at the left the filters, at the
+right the **status line**: idle, running (started by me or because I was away),
+or stopped and why. The filters are All, Active (drafting, in the queue,
+running), Needs you (what the Inbox counts), Blocked (waits for another task,
+for the same files or for an answer) and Not merged (finished, with commits that
+are neither in the base branch nor in the branch of another task); List has Done and Archived besides.
+
+Warnings (the computer may sleep, nightshift does not fit) and "The board cannot
+reach the service" are a bar between the header and the view, in every view.
 
 ### Columns
 
+Five columns share the width; one without cards takes less of it. Every column
+scrolls by itself, so the names of the columns and the header stay. The first
+card of every column is at the same height: the label of the first priority
+group that has cards is on the line of the column's name, at its right end; the
+other groups have theirs above their cards. The empty groups before the first
+one take no room: their drop zones appear only while a card is dragged. An empty
+queue says so and offers New task.
+
 - **On hold**: tasks that exist but must not run yet (drafts, waiting for
-  something, or waiting for an answer to a blocking question). The new
-  task form can put a task here.
-- **Queue**: what will run, in the order shown, top first. A task marked
-  "waits for ..." is skipped until the task it starts after is done
-  (section 6, "Tasks on the same project"). One marked "waits for ... (same
-  files)" or "(files unknown)" was left out because of a running task of its
-  repository (section 4, "Several tasks at once"). It has three priority groups:
-  High, Normal, Low. Dragging a card moves it within a group or into
-  another group; that is how priority is changed. Arrows on the card ("to
-  top", "up", "down") do the same without dragging.
-- **Running**: the tasks being worked on (up to the "Parallel tasks"
-  setting, and up to 2 more started by hand): the time it has worked so far, which 5-hour window, how much of the week the
-  task has spent against its weekly budget, and the last lines of its
-  log, updated live. While nightshift waits out a limit (a 5-hour reset,
-  the common 5-hour ceiling, the tasks' weekly line, a busy usage
-  endpoint), the
-  card and the detail panel say "Waiting until <time>" and what for, read
-  from the last event nightshift wrote to the attempt's events file
-  (section 2, "The contract"): the card turns
-  grey with a dashed edge, the work light stops moving, its big line counts
-  down ("Goes on in 4h35m") instead of up, and the status line in the
-  header says "waiting until <time>, <left> left" after the task's name.
-  The time worked stands still while nightshift waits ("worked 1h12m" on
-  the card) and goes on when the wait ends: it is the attempt's time
-  without its waits, from the same events. The task's Usage tab
-  and the report give each attempt's time the same way; backlog records
-  it when the attempt ends (for attempts from before that was recorded
-  it is not known, and the tab says "-").
-  Each running card has **Pause** (section 4, "Pausing one task").
-  A queued card that waits for a limit says which one it is and when it
-  tries again: "Weekly budget spent; tries again Mon 09:00", or "Weekly
-  ceiling reached; goes on with Run now, or when you are away".
-- **Done**: finished tasks, newest first. Tasks finished since I last
-  looked carry a "new" mark. The card shows the number of commits on the
-  task's branch and "2 decisions for you": the questions in `SUMMARY.md` that
-  still wait for me ("The task's Decisions tab", below). A click on it opens
-  that tab; at 0 it is absent.
-- **Needs attention**: failed tasks, and tasks that used up their 5-hour
-  windows ("Not finished after 6 five-hour windows. Run again to
-  continue.").
+  something, or waiting for an answer to a blocking question). The new task form
+  can put a task here.
+- **Queue**: what will run, in the order shown, top first. A task marked "waits
+  for ..." is skipped until the task it starts after is done (section 6, "Tasks
+  on the same project"). One marked "waits for ... (same files)" or "(files
+  unknown)" was left out because of a running task of its repository (section 4,
+  "Several tasks at once"). It has three priority groups: High, Normal, Low.
+  Dragging a card moves it within a group or into another group; that is how
+  priority is changed.
+- **Running**: the tasks being worked on (up to the "Parallel tasks" setting,
+  and up to 2 more started by hand).
+- **Needs attention**: failed tasks, and tasks that used up their 5-hour windows
+  ("Not finished after 6 five-hour windows. Run again to continue."). The column
+  has an amber border while it has cards.
+- **Done**: finished tasks, newest first; those finished since I last looked
+  carry "new".
 
-A task whose prompt Claude is still writing shows in the column it will
-go to, marked "drafting"; it cannot be dragged until the draft is done
-(section 3, "New task form").
+A task whose prompt Claude is still writing shows in the column it will go to;
+it cannot be dragged until the draft is done (section 3, "New task form").
 
-Dragging between columns: On hold <-> Queue; Done or Needs attention ->
-Queue means "run it again" (on the same branch, with the same or an edited
-prompt).
+Dragging between columns: On hold <-> Queue; Done or Needs attention -> Queue
+means "run it again" (on the same branch, with the same or an edited prompt); a
+card from the queue or On hold -> Running is Run now on it, with its question
+about the same files; Running -> On hold is Pause. While a card is dragged only
+the columns that would take it light up.
 
-### Task card and detail panel
+A redraw replaces only the cards that changed, so a click, a selection, the
+focus and the place of a scrolled column survive it.
 
-The card shows the title with the task's number before it ("53. Fix the
-imports"; the number at the end of its id), the project (folder name), priority, model and
-effort when they differ from the defaults, and attempts so far. A task that
-starts after another one says so ("waits for ..." until that task is
-done). A finished task's card says when its branch is already merged, or
-contained in another task's branch, and warns when merging it would
-conflict with its base branch or with another finished task's branch; a
-task that has not started yet warns when its prompt names files that
-another unmerged task of the same repository changes too (section 6,
-"Tasks on the same project"). While
-Claude writes the prompt the card says "drafting"; when the draft failed
-it shows the error (and, after a usage limit, when Claude tries again by
-itself), and when Claude asked questions it shows how many and whether
-one blocks the task.
+### Cards
 
-**The steps of a running task.** Its card shows how far it is: a thin bar with
-one segment for each step of its list (section 5, "The list of steps"), and
-"3 of 6" beside it, between the time and the project.
+From top to bottom, in every column:
 
-- Finished steps are filled, the current one (the first that is open) is taller
-  and pulses gently, later ones are only a thin line. When all are done every segment is
-  filled and nothing pulses. When the task goes back to an earlier step, so
-  does the bar.
-- The number is the position of the current step. Its name is in the bar's
-  tooltip and accessible text ("Step 3 of 6: Tests"), not on the card.
-- While the task waits at a limit nothing pulses; the card already says that it
-  waits. With reduced motion nothing pulses either, and the height still marks
-  the current step.
-- Only a running card has the bar, and only when its list is known. The other
-  columns say enough with their status.
-- It shows steps, not time: no percentage, and no estimate of the time left.
+1. **The head** in the colour of the project: its name, the number of the task
+   (the one at the end of its id) and the priority as bars.
+2. **The title**, up to three lines.
+3. **One strip for each thing that matters now**, with an icon and a tone. At
+   most three; the rest is "2 more" and stands in the panel. In the order of
+   their weight:
+   - a running task: its last action with the file ("Edit src/parser.py"), or
+     "Waiting until 14:20, for the 5-hour reset"; then the card is grey with a
+     dashed edge;
+   - what needs me: questions to answer before it can run, a failed draft (and
+     when Claude tries again by itself), why it failed, decisions for me (a click
+     opens that tab; the same tasks as in the Inbox);
+   - what it waits for: another task, the same files as a running one, its
+     weekly budget ("tries again Mon 09:00"), the end of the week;
+   - finished work that is on its own branch only: "Not merged", in a quiet tone;
+   - what may go wrong: a merge conflict, the same files as another task.
+4. **The steps** of a running task: a segment for each step of its list (section
+   5, "The list of steps") and "3 of 6". Finished ones are filled, the current
+   one is taller and pulses gently. Its name is in the tooltip and the
+   accessible text. When the task goes back to an earlier step, so does the bar.
+   Without a known list there is no bar. It shows steps, not time.
+5. **The foot**: at the left model and effort when they differ from the
+   defaults, the agent when it is not Claude, "attempt 2", "no branch"; at the
+   right the time worked and the cost. A finished card has the time it was
+   finished, its commits, and "merged" or "in the branch of 58". A report from
+   before the Decisions tab adds its number, "4 decisions", without a strip: it
+   does not tell questions from choices.
 
-The dialogs (New task, Settings) are resized by dragging any edge or
-corner; the pointer shows the direction, and only the bottom right corner
-has a visible grip. The side panel is resized (width only) by its left
-edge. All of them stay within the window, the description or prompt field
-takes the extra height, and the size lasts until the page is reloaded.
-The phone layout has no resizing.
+The **time worked** is without the waits: it stands still while nightshift waits
+and goes on when the wait ends. The **cost** is only a sum ("$1.20"): what all
+attempts of the task cost at the prices of the API. Its tooltip says that it is
+not a bill and when it is not exact; Statistics explains it once.
 
-While the side panel is open the page's own scrollbar is hidden, so that the
-one at the window's right edge is the panel's. Its width stays free, so nothing
-on the board moves. The board still scrolls, with the mouse over it or with the
-keys; scrolling in the panel never goes on to the page. On the phone the panel
-covers the page, which does not scroll behind it.
+Buttons: Pause and Resume are always there. Top, Up, Down and Hold appear in the
+head of the card, and Queue it, Run again, Answer, Retry the draft and Write it
+myself in its foot, when the mouse or the focus is on the card. On a touch screen
+all of them are always there, large, at the bottom of the card.
 
-Clicking a card opens a side panel with up to six tabs: **Overview**,
-**Decisions** (only when there are any; next part), **Prompt and settings**,
-**Log**, **Changes** and **Usage** (the part after it). Each fact has one place
-in it; a tab that needs a fact of another one links to it.
+### The task's panel
+
+A click on a card, a row or an item opens it at the right. It lies over the view
+but does not cover all of it, and another card can be clicked while it is open.
+Its left edge can be dragged; the width is kept in the browser. Escape, the
+cross and a click on the empty board close it; Back too. On the phone it fills
+the screen.
+
+Its head has the project, the number, the state, the title, the branch and the
+worktree (a click copies them), the agent with model and effort, the time and
+the cost. The **state** is a menu with the changes that are possible now: a
+queued task can go on hold, a paused one can resume, a finished one can run
+again. Under the head a banner says what the task needs from me, or that merging
+it conflicts with something, with the button that solves it or leads there.
+
+The **actions** are at the bottom of the panel, in every tab: Run now (in the
+queue; section 4, "Run now on a task"), Run next, Put on hold, Add to the queue,
+Pause, Resume, Run again with or without a note, Merge into <base branch>, as far
+as the state allows them. Under **More** are the rarer ones: Start fresh next
+time (section 6, "Continuing the session"), Archive, Delete the branch, Delete the
+task. A finished task with nothing left to merge or to decide has Archive first
+instead. Only the next step is highlighted; what the banner offers already is not
+repeated. While the prompt or a setting is being changed, Save and Discard are in
+their place.
+
+Below are up to six tabs: **Overview**, **Decisions** (only when there are any),
+**Prompt**, **Log**, **Changes** and **Usage**. Each fact has one place in it; a
+tab that needs a fact of another one links to it.
 
 - **Overview**:
-  - after a draft, Claude's questions with their assumptions and an answer
-    field each; after a failed draft, the error with "Retry the draft" and
-    "Write it myself";
-  - when questions are open, one line near the top, "2 decisions for you", that
-    opens the Decisions tab;
+  - after a draft, Claude's questions with their assumptions and an answer field
+    each; what is typed survives a redraw;
+  - for a task that has not started, the files it shares with other unmerged
+    tasks, with "Start after it";
   - `SUMMARY.md` rendered, when there is one, without the two sections that the
     Decisions tab shows;
-  - **Steps**, above the progress notes and in every status: the list of the
-    task's steps, with ticks at the finished ones and a mark at the current one
-    while the task runs. Steps that are open after the end stay open. While a
-    task runs without a list it says "No steps yet". Below it, when it applies,
-    one hint that the list was not kept as it should be (section 5, "The list
-    of steps");
-  - the progress notes (`STATE.md`), without the steps when they are shown as a
-    list, otherwise whole;
-  - the branch: name, base commit, number of commits, and the merge check
-    (which branches it conflicts with, and in which files), with "Update with
-    Claude" or "Combine with Claude";
-  - for a task that has not started, the files it shares with other
-    unmerged tasks, with "Start after it";
-  - buttons: Run now (in the queue; first in the row, in the same colour as
-    Run now in the header; section 4, "Run now on a task"), Run next, Hold,
-    Pause (running), Resume (paused), Start fresh
-    (section 6, "Continuing the session"), Retry,
-    Merge into <base branch>, Archive,
-    Delete, Open worktree folder, Copy merge command (section 6, "After a
+  - **Steps**: the list of the task's steps, with ticks at the finished ones and
+    a mark at the current one while the task runs. Steps that are open after the
+    end stay open. While a task runs without a list it says "No steps yet".
+    Below it, when it applies, one hint that the list was not kept as it should
+    be (section 5, "The list of steps");
+  - the branch: name, base commit, number of commits, the merge check (which
+    branches it conflicts with, and in which files) with "Update with Claude" or
+    "Combine with Claude", and the command to merge by hand (section 6, "After a
     task");
-  - no usage figures. When a task waits, rests or stopped because of a
-    limit, it shows the same text as the card ("Weekly budget spent; tries
-    again 14:20") and a link **Usage**, which opens that tab.
-- **Prompt and settings**: title, prompt, folder, "start after", priority,
-  model, effort, session and agent, editable while the task is not running.
-  While it runs the tab is locked as a whole, and a note says that the limits
-  are in the task's Usage tab.
-- **Log**: the full log of an attempt, live while it runs. With more than one
-  attempt a small select in the line above it chooses one.
-- **Changes**: the changed files with a diff view.
+  - the notes the task got while it ran, and whether it has read them;
+  - the files that the last attempt changed and read, from nightshift's events;
+  - the first lines of the prompt, with a link to its tab;
+  - "About the task": the folder, priority, agent, what it starts after, its
+    files and when it was added;
+  - the progress notes (`STATE.md`) without the steps, folded;
+  - no usage figures. When a task waits, rests or stopped because of a limit, it
+    shows the same text as the card and a link **Usage**, which opens that tab.
+- **Prompt**: title, prompt, folder, "start after", priority, model, effort,
+  session and agent, editable while the task is not running. While it runs the
+  tab is locked as a whole, and a note says that the limits are in the task's
+  Usage tab.
+- **Log**, for one attempt (a select chooses which), live while it runs:
+  - **Activity**: what the agent did, a row for each action with the hour, the
+    action, its file or command and how long it took; a failed one is marked.
+    What the agent said stands between the rows. It comes from nightshift's
+    events (section 2, "The contract"), not from the log. A filter shows only
+    changes, only commands or only what failed.
+  - **Full log**: nightshift's log as it is. An attempt from before the events
+    were recorded has only this one.
+  - **Note to the task**, while it runs (section 6, "Notes to a running task").
+- **Changes**: the number of lines added and removed, the changed files, and the
+  diff of the chosen one with its line numbers.
 
 ### The task's Decisions tab
 
@@ -446,7 +614,7 @@ How the summary is split:
 
 - The heading "Choices made" says that a report is of the new kind. Without it
   nothing is split: no tab, the whole summary in Overview, and the number on the
-  card is every list item under "Decisions for me", as before.
+  card is every list item under "Decisions for me", in its foot.
 - It works on the parsed Markdown, not on lines, so a "#" in a code block is no
   heading. A section goes up to the next heading of the same or a higher level,
   or to the other section. Level, case, a number before the heading and a text
@@ -474,7 +642,7 @@ how much has this task used, how near is it to its limits, was that more or
 less than expected. The order is Limits, Used or Forecast, Attempts while the
 task can still run; for a done or archived task Used comes first.
 
-**Limits**, one row each, with a thin bar like those of the header:
+**Limits**, one row each, with a thin bar like those of the menu:
 
 ```
 This week                 [####------------]   ~4% of 25%
@@ -485,7 +653,7 @@ Uses what you leave unused: yes                    [Change]
 - The tilde says that the used value is an estimate (section 4, "Ceilings
   and budgets"); a tooltip explains it. It stands wherever the board or
   the report shows what a task or an attempt used, never before a limit,
-  and not on the header's bars, which show Anthropic's own figures.
+  and not on the menu's bars, which show Anthropic's own figures.
 - The windows are a count, not usage (section 4, "How long a task may
   work"). While the task runs, the windows that nightshift reports for this
   attempt are added. When they are used up the row says that Run again starts
@@ -528,9 +696,7 @@ A value that is not known is "-", with the reason as a tooltip, and is never
 replaced by another one: without recorded waits the working time is "-", not
 the time between start and end. A tooltip here is a button too: a click or a
 tap writes its text below the line. What I opened or typed, and the focus,
-survive a redraw of the panel. In a narrow panel an attempt is two lines, and
-at phone width "Prompt and settings" is called "Prompt", so that all six tabs
-fit.
+survive a redraw of the panel. In a narrow panel an attempt is two lines.
 
 ### New task form
 
@@ -703,119 +869,175 @@ waiting out a limit that stopped it. Tasks
 added from the command line are not drafted and do not use the template;
 the `/backlog` skill follows it (`claude-backlog template` prints it).
 
-"Duplicate" on any card fills the form from that task.
+### List
 
-### Header
+All tasks in one table: number, title with the branch, project, state, priority,
+agent with model and effort, steps, cost, last change, and the next step of the
+task as a button (Answer, Decide, Run now, Pause, Resume, Merge, Run again or
+Open). A click on a column's name sorts by it, a second one the other way round;
+the choice is kept. A click on a row opens the task.
 
-A percentage that comes from splitting the usage between me and the tasks
-is an estimate and has a tilde directly before it, here and everywhere
-else ("~20% left", "~4% of 25%"). What Anthropic or Codex reports and what
-I set are exact and have none.
+In a narrower window the columns that matter less give way: agent, last change,
+steps, priority and at last the button; a title takes two lines.
 
-- **New task** opens the new task form (on the phone, the button at the
-  bottom of the screen).
-- **Two usage bars** with names, "5 hours" and "This week": the
-  percentage, the bar with a mark, and when the window resets. The two
-  marks look different, because only one is a handle. Hovering the week
-  says how it is split and, when time leaves less than the rest of the
-  week, what can still be used: "You ~52%, tasks ~28%. At most ~6% more
-  can be used before the reset."
-- **The mark on "5 hours"** is a handle at the common ceiling (the setting
-  `window_limit`); hovering it says where the tasks begin to stop, a little
-  before it. Dragging it changes the ceiling, in whole percents from 1 to
-  100; the filled part, the usage, does not move, and a click elsewhere on
-  the bar does nothing. While it is dragged, the value is next to it
-  ("Never above 80%"). Nothing is saved by the drag: after the release the
-  setting below the bars gives its place to "Never above 80% in 5 hours"
-  with Save and Cancel (so the header keeps its height), Enter saves, and
-  Escape or Cancel puts the mark back. A release at the old value asks
-  nothing. A drawing of the board after a server event keeps a value that
-  is not saved yet. The mark has the `slider` role, and the arrow keys move
-  it by 1, with the same confirmation. At 100 (no ceiling) it stays visible
-  at the end of the bar, so it can be dragged back. On the phone the rows
-  are higher, so a finger can take it.
-- **The mark on "This week"** is a thin line that shows where the tasks
-  stop now: 100 less what is kept for me at the moment, less the margin. It
-  moves by itself as the kept part shrinks and cannot be dragged. Hovering
-  it says so in one sentence: "The tasks stop at ~54% now, because ~45% is
-  kept for you." While something is kept the value is an estimate, with a
-  tilde. Without a reading of the usage there is no mark.
-- **Keep for me 50%, ~20% left** ("used up" when nothing is left), the one
-  setting for the week: a click opens an input in place (Enter saves, Esc
-  leaves it), and a new value leads to a new reading, so the mark follows.
-  The 5-hour ceiling has no such button: it is changed with its mark or in
-  Settings. While "keep for me" is changed, here or in Settings, a warning
-  appears under the field when it leaves under 10 points of the week:
-  "Tasks get almost no room at the start of the week. They get more as your
-  share shrinks." It does not block saving.
-- **Codex** has a line of its own with the same figures, shown only when
-  its usage can be read (Codex is signed in) or a task uses it.
-- **Status line**: idle / running (started by me or because I was away) /
-  stopped and why.
-- **Starts when away: ON / OFF**, one click to switch. OFF is for days
-  when I want to keep the week's budget for myself.
-- **Run now**, with a small menu: "until the queue is empty or the limit
-  is reached" (default) or "until HH:MM" (no new task starts after that
-  time). This is the "I am leaving" button.
-- **Stop after this task** and, in its menu, **Stop now** (the running task
-  goes back to the queue; its `STATE.md` and its branch keep its progress).
-  With several tasks running, both apply to all of them.
+Archived tasks are here too, under the filter Archived, with Run again and
+Delete. They are read when the filter is chosen, not with every refresh.
+
+**Several at once**: the box of a row, or the one in the head for all rows that
+the filters show (Shift selects a range). Then a bar offers Run, Queue, Hold,
+Priority, Archive and Delete, each with the number of selected tasks that it is
+for; what is for none of them is absent. Run puts them at the top of the queue
+in the order of the table and starts the queue. Delete asks first. When it did
+not work for some, the message says for which and why; those stay selected.
+
+### Inbox
+
+What waits for me, one item for each task, at the left; its details with the
+actions at the right. In this order:
+
+1. **Question**: a draft with a question that must be answered before the task
+   can run. The questions with their assumptions; "Save answers and queue it".
+2. **Failed**, **Windows used up**, **Draft failed**: the reason, the end of the
+   report, and Run again (with or without a note to the task), Retry the draft,
+   Write it myself, or Archive.
+3. **Decision**: the open questions of a finished task ("The task's Decisions
+   tab"), each with "Mark as settled", and Merge when it is possible.
+
+These are counted in the menu and the header. Below them, without a count, are
+"Can also be answered": the drafts whose questions have an assumption that is
+good enough; and "Recently settled": the decisions settled in the last 14 days,
+with "Open again".
+
+After an action the next item is chosen. The arrow keys go through the list. A
+report from before the two sections existed has nothing to settle, so it is not
+here; its card still shows the number.
+
+### Live runs
+
+The running tasks next to each other, two in a row on a wide screen. Each has
+its project, number and title, Pause and "Open task"; branch, time, cost and the
+part of its weekly budget; the steps with the name of the current one; and the
+last actions, as in the tab Log, live. When it waits for a limit it says for
+which and counts down.
+
+While fewer tasks run than may, one empty place says how many are free. It starts
+the queue when there is a task that can start; otherwise it says why nothing
+starts, or offers New task.
+
+### Statistics
+
+What the tasks cost and how the limits were used, for the last 7, 30 (default)
+or 90 days or all of it, and for all projects or the chosen one.
+
+- **At the top**: cost, time worked, tasks finished and cost of a finished task
+  (the median), each with the figure of the same time before, when there is one.
+- **5-hour windows this week**, of everything I use and not only of the tasks:
+  how many so far and how full, how many full ones that is, how many fit in a
+  week, a bar for each, and the weeks before (section 5, "The windows of the
+  week"). It is the same for every period and project.
+- **By day** (by week above 90 days): a bar for each, of the cost, the time or
+  the finished tasks. The value is in the tooltip and in a table that can be
+  opened.
+- **Where it went**: by project, by model (with a sum for each agent when there
+  are two) and by result of the attempt, each with cost, time and attempts.
+- **The most expensive tasks**, ten of them; a click opens one.
+- **5-hour windows**: for each recorded window how much of it was used at its
+  reset, and how its 300 minutes were spent (worked, waited, idle, not known);
+  and why nothing more was started, when something was left (section 5, "The
+  history of the usage").
+- **Extra tasks near the end of a window**: one line for Claude, and one for
+  Codex if it has windows, for the last 28 days or since the log began (section
+  5, "Extra tasks near the end of a window"): "Last 14 days: 41 windows with
+  tasks. Extra tasks would have started in 3 and saved ~2% of the week (~4% more
+  only moved forward)." A click opens the list of these windows.
+
+**What the cost is** stands here, once: the tokens of the attempts at the prices
+of the API. With a subscription nobody pays this sum; it is a measure that can
+be compared. It is exact for a Claude session that ended by itself, and an
+estimate from the tokens otherwise. Attempts without a known cost are left out
+of the sums, and their number is given. Where no attempt has a known cost or
+time, the figure is "-" or "not recorded", never 0.
+
+An attempt counts on the day it ended, a running one today. A task counts as
+finished on the day it was done. Deleting a task deletes its attempts, so they
+leave the statistics too; archiving keeps them.
 
 ### Settings
 
-The Settings dialog has tabs, so each part fits on one screen: **Usage**
-(the week and the 5-hour window), **Queue** (parallel tasks and the
-defaults of a new task), **When away**, **Prompts** (writing prompts
-with Claude, project roots, the prompt template) and **Phone**. Save
-saves all tabs; a field that is not valid opens its tab.
+One page of cards, and beside them **In effect now**: what the settings mean at
+this moment, in words ("The tasks begin to stop at 77% of the 5 hours", "They
+stop at ~54% of the week now, because ~45% is kept for you", "A new task: Opus,
+up to 6 windows and 25% of a week"), with **Copy as JSON** for the settings
+themselves. When something was changed, a bar with Save and Discard appears at
+the bottom; leaving the page with changes asks first. A field that is not valid
+is scrolled to.
 
-- All tasks together: 5 hours, never above, % (setting `window_limit`,
-  default 80); keep for me, weekly % (`reserve`, default 50); how many
-  points early the tasks stop in each window (`window_margin` 3,
-  `week_margin` 1); and the weekly budget of a task that has none of its own, % (`budget`,
-  default 25): section 4, "Ceilings and budgets".
-- Extra tasks near the end of a window (Usage, not a setting): one line for
-  Claude, and one for Codex if it has windows, for the last 28 days or since
-  the log began (section 5, "Extra tasks near the end of a window"): "Last 14
-  days: 41 windows with tasks. Extra tasks would have started in 3 and saved
-  ~2% of the week (~4% more only moved forward)." It names windows whose
-  result is not known, and says so when nothing has been recorded so far. A
-  click opens the list of the windows with a start: date, usage at the first
-  start, what was left at the reset, and saved or moved forward.
-- Start when away: on/off (default on), and after how many minutes of
-  screensaver (default 15).
-- When I come back to a run that started by itself: stop now (default) or
-  let the current task finish.
-- Defaults for model (the same list as in the new task form), effort, and
-  "Max 5-hour windows" (`max_windows`, default 6; section 4, "How long a
-  task may work").
-- Parallel tasks: how many tasks run at the same time (default 1).
-- Continue the previous session (setting `resume_session`, default on):
-  an attempt of an unfinished task continues the Claude session the
+- **All tasks together**: 5 hours, never above, % (setting `window_limit`,
+  default 80); keep for me, weekly % (`reserve`, default 50); how many points
+  early the tasks stop in each window (`window_margin` 3, `week_margin` 1); and
+  the weekly budget of a task that has none of its own, % (`budget`, default
+  25): section 4, "Ceilings and budgets".
+- **Codex**: my share of its week, and who does a new task.
+- **The queue**: parallel tasks (default 1), a slider from 1 to 8 with a field
+  for more; and "Continue the previous session" (setting `resume_session`,
+  default on): an attempt of an unfinished task continues the Claude session the
   previous attempt left (section 6, "Continuing the session"). Off: every
-  attempt starts a fresh session. A task can override it (its own
-  "Continue the previous session": Default, Yes or No).
-- Writing prompts with Claude: the model (Sonnet, Haiku, Opus, or Claude
-  Code's default; setting `draft_model`, default `sonnet`, the alias, not
-  a pinned model) and the effort (setting `draft_effort`, default `low`;
-  empty means Claude Code's default). They are separate from the task
-  model, which is for runs only.
-- Project roots for the folder picker (default: the home folder; the
-  parent folders of recent projects are added by themselves).
-- Prompt template for the new task form (section 3, "New task form"),
-  with a button that restores the default one.
-- Port (default 8765; the Tailscale port is the next one).
-- Phone access: my Tailscale login, the phone address and its QR code.
+  attempt starts a fresh session. A task can override it (its own "Continue the
+  previous session": Default, Yes or No).
+- **New tasks**: model (the same list as in the new task form), effort, and "Max
+  5-hour windows" (`max_windows`, default 6; section 4, "How long a task may
+  work").
+- **When I am away**: start the queue, on/off (default on), after how many
+  minutes of screensaver (default 15), what this computer reports; and, when I
+  come back to a run that started by itself: stop now (default) or let the
+  current task finish.
+- **Prompts**: the model (Sonnet, Haiku, Opus, or Claude Code's default; setting
+  `draft_model`, default `sonnet`, the alias, not a pinned model) and the effort
+  (setting `draft_effort`, default `low`; empty means Claude Code's default) for
+  writing prompts. They are separate from the task model, which is for runs
+  only. The folders that hold my projects, for the folder picker (default: the
+  home folder; the parent folders of recent projects are added by themselves).
+  The template of a prompt ("New task form"), with a button that restores the
+  default one.
+- **Phone**: my Tailscale login, the phone address and its QR code.
+
+The port is set when the service is installed (default 8765; the Tailscale port
+is the next one).
+
+### Cmd/Ctrl+K and the keys
+
+Cmd/Ctrl+K opens a field over the page that finds actions and tasks as I type:
+New task; Run now, or Stop after this task; Start when away on or off; the first item
+of the Inbox; the six views; a project; the theme; and tasks by number, title,
+project or branch, archived ones too. The arrow keys choose, Enter does it.
+
+Outside of a field, N opens New task, 1 to 6 the views, "/" the search (in a view
+without one, Cmd/Ctrl+K), and "?" the list of these keys. Every action of the board can be reached with Tab and
+Enter; the focus is always visible.
 
 ### On the phone
 
-The same page, laid out for a narrow screen: the columns become tabs
-(Queue first), and every card has large "to top", "up", "down" and "hold"
-buttons, because dragging on a phone is fiddly. The header scrolls away with
-the page and the tabs stay at the top, so the cards get the screen. Everything else works as
-on the computer: Run now, Stop, Starts when away ON/OFF, adding a task,
-reading `SUMMARY.md`, the live log. A change made on the phone shows up at
-once on the computer and the other way round (Server-Sent Events).
+The same page below a width of 860 px:
+
+- The menu is hidden behind a button, and slides in over the page. The two usage
+  bars stay visible as a thin line under the header; a tap on it opens the menu,
+  where they can be changed. The status line, "Start when I am away" and the
+  button Find, for Cmd/Ctrl+K, are in the menu too.
+- The board shows one column at a time. The columns slide sideways under a
+  finger and snap; above them stand their names with the counts, which can be
+  tapped. The last one is remembered.
+- Every card in the queue has large "Top", "Up", "Down" and "Hold" buttons,
+  because dragging on a phone is fiddly.
+- New task is a button at the bottom, except in the Inbox and Settings, where the
+  answers and Save are there. Its form fills the screen. So does the panel; its
+  tabs fit in one line.
+- List shows each task as a small card, the Inbox its list first and the chosen
+  item after it, Live runs and Statistics one part under the other.
+- The page never scrolls sideways.
+
+Everything works as on the computer. A change made on the phone shows up at once
+on the computer and the other way round (Server-Sent Events). The board can be
+added to the home screen.
 
 Typical use when I am out: open the board, move the task I want next to
 the top of the queue (or press "Run next" on it), and, if nothing is
@@ -1298,6 +1520,13 @@ settled (section 3, "The task's Decisions tab"): `task_id`, `key` (a hash of the
 question's text) and `at`. Deleting the task deletes them. A mark stays when a
 new summary no longer has the question.
 
+**project_colors**: the colour of a project (section 3, "Colours of the
+projects"): `project_dir`, `color` (0 to 13) and `active`. A project gets a row
+when it becomes active; the row stays, with `active` 0, after its last task is
+finished, so it can get the same colour again. The service brings the table up to
+date whenever it gives out the state of the board; it writes only when
+something changed.
+
 An attempt from when a task could have a 5-hour budget may have the result
 `window-budget` (exit `8`); it is still shown, and the next attempt still
 continues its session.
@@ -1428,8 +1657,47 @@ a window that spans a restart adds up. `minutes_idle` is the rest of the
 window.
 
 This runs in a thread of the service (`history.Recorder`), apart from the
-runner. An error in it is logged and never reaches a task. With the queue off
-and no window open it starts no process and makes no request.
+runner. An error in it is logged and never reaches a task. For this
+table it starts no process and makes no request while the queue is off and no
+window is open.
+
+#### The windows of the week
+
+To plan a week I need to know how many 5-hour windows fit in it and how full
+they are. That is about all my usage, so `windows`, which has only those in
+which the queue ran, is not enough. The table `used_windows` (schema 24,
+`week.py`) has a row for each window with any use: `agent`, `resets_at`, the
+highest `five_hour_pct` read, `read_at`, the week it began in (`weekly_resets`),
+the first and the highest percent of that week read during it, and nightshift's
+`window_cost`. It begins with the rows of `windows`.
+
+The recorder fills it with every reading of the board. When the last one is 20
+minutes old, and once more 2 minutes before the reset of a known window, it asks
+with `--usage-request shared`, which makes no request when a run has just read
+the usage. This goes on with the queue off and the board closed: it is the only
+way to see a window that I use without a task. What is used after the last
+reading of a window is missing from its percent, not from that of the week.
+
+For the week that goes on (`GET /api/stats`, `weeks`): the number of windows; the
+average of those that ended; the percent of the week divided by `window_cost`, as
+full windows; and how many fit in a week, `100 / window_cost`, for full windows
+and for windows as full as the average. When the record begins in the middle of a
+week it says so, and the number is "at least".
+
+**What Statistics shows** is worked out from these two tables when it is asked
+for, and stored nowhere (`stats.py`, `GET /api/stats?days=30&project=...`). The
+sums are over `runs`: `weight`, `worked` and the number of attempts, each
+counted on the local day of `ended_at`. An attempt that runs counts today, with
+the cost and time nightshift reports for it now. An attempt whose `weight` or
+`worked` is empty is left out of that sum and counted as not known.
+
+### What an attempt did
+
+The tab Log and Live runs show the actions of an attempt (section 3) from the
+events that nightshift writes next to the attempt's log.
+`GET /api/tasks/{id}/activity?run=...&offset=...` gives them from a place in the
+file on, so a page that follows an attempt reads only what is new. Paths inside
+the worktree are shown relative to it. Nothing of it goes into the database.
 
 ### The forecast
 
@@ -1486,7 +1754,7 @@ which nightshift does not have, since its ledger forgets a run after 7 days.
 
 Near the end of a 5-hour window usage can be lost although tasks wait. A rule
 says when one extra task could start then. **It starts nothing yet**: it is
-evaluated and logged, and Settings, Usage sums up what it would have saved.
+evaluated and logged, and Statistics sums up what it would have saved.
 
 Why log first: one task after the other normally fills a window, and with a
 full queue the week runs out before the windows do. An extra task then only
@@ -1566,7 +1834,7 @@ apart.
 A window whose last percent is not known is counted as unknown, not as 0.
 This is worked out from the log when it is shown and stored nowhere.
 
-**How to decide after 4 weeks** (from the line in Settings, Usage; its
+**How to decide after 4 weeks** (from the line in Statistics; its
 percentages are the sum of all its weeks, so divide by 4):
 
 - 3% of a week or more saved per week on average, in at least 3 windows:
@@ -1921,6 +2189,10 @@ This is an unattended run. Nobody will answer questions or approve anything.
   id when you start something, and stop only that id.
 - Do not end your turn while any agent you started is still running. Wait
   for all of them to finish.
+- The user may leave you notes in {task-dir}/NOTES.md. Look there at the
+  start and after each step (chain it to another command, not in a turn of
+  its own); no such file means no notes. A note is newer than the task's text
+  and counts more. Say in STATE.md what you did about it.
 - Before you finish, check every completion criterion of the task (its
   "Done when" section, if it has one) and run the checks one last time.
 - When the task is done, write {task-dir}/SUMMARY.md: what was done, the
@@ -1953,6 +2225,22 @@ The task:
   of steps"). "Never use a turn only for the list" matters: every turn reads
   the whole conversation again, so ticks in turns of their own would make a
   short task noticeably more expensive.
+
+### Notes to a running task
+
+I can write to a task while it runs (section 3, tab Log), and when I run a
+finished or failed one again ("Run again with a note"). The board adds the text
+with the time to `{task-dir}/NOTES.md`; the preamble tells every task to look
+there at the start and after each step. So a note reaches the task when it
+finishes the step it is at, for Claude and for Codex alike, and no session is
+interrupted for it. The panel shows the notes, and "read" once the task opened
+the file after the last one (its actions say so).
+
+It is no question and no answer: a task never waits for a note. The other way,
+writing into the running session itself, would need another way of running
+Claude (`--input-format stream-json`), in which a session no longer ends by
+itself; that is not worth it for something the task can read a few minutes
+later.
 
 ## 7. Adding tasks
 
@@ -2022,11 +2310,11 @@ need the service).
 - Python 3.10+, uv. claude-nightshift is a package of the same uv
   workspace (`nightshift/`, section 2) and a normal dependency of
   backlog, so installing backlog installs it too.
-- Starlette + uvicorn for the web server, Jinja2 for the page, sqlite3 from
-  the standard library.
-- Front end: one HTML page with plain JavaScript, no build step.
-  SortableJS (vendored, so it works offline) for drag and drop. Live
-  updates through Server-Sent Events.
+- Starlette + uvicorn for the web server, sqlite3 from the standard library.
+- Front end: one HTML page with plain JavaScript and CSS, no build step and no
+  library. The scripts are split by view (`static/*.js`); the two typefaces are
+  files in `static/fonts`, with their licences. Live updates through Server-Sent
+  Events.
 - Tests: the runner with a fake nightshift script that exits with each code
   and a throwaway git repository; API tests; the presence watcher with
   fake D-Bus answers. A contract test checks that the real nightshift
@@ -2286,7 +2574,7 @@ Decided in review (2026-10-18):
     There is no setting to switch it on.
 23. **A Usage tab for a task, with a forecast for information** (2026-12-23).
     What a task may use and what it used was spread over Overview (the budget,
-    the attempts), Prompt and settings (the windows) and the log, so "is this a
+    the attempts), Prompt (the windows) and the log, so "is this a
     lot?" had no answer in one place. Now each of these facts stands only in
     the task's Usage tab (section 3), and what other tabs need of them is a
     link. The cards stay as they are: fuller cards are harder to scan. Item 20
@@ -2315,6 +2603,20 @@ Decided in review (2026-10-18):
     text, not by its place, because Run again writes a new report. Answering on
     the board, making a task from a question and a list of the questions of all
     tasks are left out: first it has to show that tasks keep the two apart.
+    (The list came with item 26: the Inbox.)
+26. **A new design, from a prototype** (2026-12-23). The board had grown one
+    line at a time: everything was in one header and one page. The prototype in
+    `docs/proposals` has a menu with views, and a look that is easier to read;
+    the board now follows it (section 3). What it has for approving actions,
+    plans and pull requests is left out, since a task here never waits for
+    anyone; `docs/proposals/redesign.md` goes through it part by part. Three
+    things were added because the views needed them: a colour for each active
+    project, the actions of a task as events of nightshift, and notes to a
+    running task. The colour is on the head of the card and not on the whole
+    card or its edge: a tinted card would drown the tones that say what state it
+    is in, and an edge is too thin to group five columns at a look. The service
+    gives the colours, not a hash of the name: with a hash, two of five projects
+    get the same hue too often.
 
 ## 15. Other agents (Codex)
 
@@ -2366,7 +2668,7 @@ same exit codes.
   moved to the other agent (below, "Either agent").
 - The board: an agent choice in the new task form and in the detail
   panel, a small agent mark on each card, and the usage of each agent
-  that is installed (section 3, "Header").
+  that is installed (section 3, "The menu").
 - The agent can be changed while the task is not running. A session
   cannot be continued by another agent, so the next attempt after a
   change starts fresh (`session_note`: "agent changed"), from `STATE.md`

@@ -1,0 +1,164 @@
+/* New task, Cmd/Ctrl+K and Settings (design section 3). */
+
+/* --- New task --------------------------------------------------------------------- */
+
+dialog.sheet { width: min(720px, calc(100% - 32px)); overflow: hidden; }
+dialog.sheet form { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); }
+.sheet-head { display: flex; align-items: center; gap: 18px; flex: none; padding: 12px 12px 12px 20px; border-bottom: 1px solid var(--line); }
+.sheet-head h2 { font-size: var(--t4); }
+.sheet-head .btn { margin-left: auto; }
+.sheet-steps { display: flex; gap: 6px; font-size: var(--t1); }
+.sheet-steps li { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); }
+.sheet-steps .current { border-color: var(--brand-line); background: var(--brand-soft); color: var(--brand); font-weight: 500; }
+.sheet-body { flex: 1 1 auto; display: flex; flex-direction: column; gap: 18px; min-height: 0; padding: 18px 20px; overflow: auto; }
+.sheet-body > * { flex: none; }
+.sheet-body[data-step="1"] { min-height: min(500px, calc(100dvh - 170px)); }
+.sheet-foot { display: flex; flex-direction: column; gap: 10px; flex: none; padding: 12px 20px; border-top: 1px solid var(--line); }
+.sheet-foot .back { margin-right: auto; }
+.field { display: flex; flex-direction: column; gap: 5px; }
+.sheet-body details > summary { margin-bottom: 0; }
+.sheet-body details[open] > summary { margin-bottom: 14px; }
+.for-project { color: var(--text-2); font-size: var(--t2); overflow-wrap: anywhere; }
+#prompt { font-family: var(--mono); font-size: var(--t1); line-height: 1.6; }
+
+/* The project folder picker. It opens under the field: label, gap, input, gap. */
+.picker { position: relative; }
+.picker-pop { position: absolute; z-index: 3; left: 0; right: 0; top: 62px; border: 1px solid var(--line-strong); border-radius: var(--r2); background: var(--surface); box-shadow: var(--shadow-high); overflow: hidden; }
+.picker-list { max-height: min(320px, 45vh); padding: 5px; overflow-y: auto; overscroll-behavior: contain; }
+.picker-list li[role="option"] { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 7px 9px; border-radius: 6px; font-size: var(--t2); cursor: pointer; }
+.picker-list li[role="option"]:hover { background: var(--hover); }
+.picker-list li.active, .picker-list li.active:hover { background: var(--brand-soft); }
+.picker-list .name { font-weight: 500; white-space: nowrap; }
+.picker-list .where { flex: 1; min-width: 0; color: var(--muted); font-size: var(--t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-list li.active .where { color: var(--text-2); }
+.picker-list.browsing .where { display: none; }
+.picker-list .tag { margin-left: auto; }
+.picker-group { padding: 9px 9px 3px; color: var(--muted); font-size: var(--t0); font-weight: 600; }
+.picker-empty { padding: 10px; color: var(--muted); font-size: var(--t2); }
+.picker-foot { padding: 7px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--t0); }
+
+/* Committing the project's uncommitted changes from the form. */
+.uncommitted { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: -8px; }
+.commit-box { display: flex; flex-direction: column; gap: 12px; align-self: stretch; padding: 12px 14px; border: 1px solid var(--amber-line); border-radius: var(--r2); background: var(--amber-soft); }
+.commit-box .hint, .commit-box label { color: var(--text); }
+.changed-files { max-height: 12em; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--canvas); color: var(--text-2); font-family: var(--mono); font-size: var(--t0); line-height: 1.6; overflow-y: auto; }
+.changed-files li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changed-files .status { display: inline-block; width: 2.5ch; color: var(--muted); white-space: pre; }
+.changed-files .more { color: var(--muted); font-family: var(--sans); }
+
+/* Radio buttons shown as one segmented control. */
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+legend { padding: 0; }
+.segmented legend { margin-bottom: 5px; color: var(--text-2); font-size: var(--t1); font-weight: 500; }
+.segments { display: flex; padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--r2); background: var(--canvas); }
+.segments label { position: relative; flex: 1; display: block; }
+.segments input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.segments span { display: block; padding: 5px 12px; border-radius: 6px; color: var(--text-2); font-size: var(--t2); line-height: 18px; text-align: center; cursor: pointer; }
+.segments span:hover { color: var(--text); }
+.segments input:checked + span { background: var(--hover); color: var(--text); }
+.segments input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 1px; }
+
+/* The form can be dragged larger with a mouse, by any edge or corner. */
+.resize-handle { display: none; }
+@media (min-width: 861px) and (pointer: fine) {
+  .resize-handle { display: block; position: absolute; z-index: 4; touch-action: none; }
+  .resize-handle.n, .resize-handle.s { cursor: ns-resize; }
+  .resize-handle.w, .resize-handle.e { cursor: ew-resize; }
+  .resize-handle.nw, .resize-handle.se { cursor: nwse-resize; }
+  .resize-handle.ne, .resize-handle.sw { cursor: nesw-resize; }
+  /* The handles lie on the border and 8 px outside it, clear of the scrollbar and the
+     fields. So the form clips the content, not the dialog. */
+  dialog.sheet { overflow: visible; }
+  dialog.sheet form { overflow: hidden; border-radius: 11px; }
+  .resize-handle { width: 9px; height: 9px; }
+  .resize-handle.n, .resize-handle.s { left: 0; right: 0; width: auto; }
+  .resize-handle.w, .resize-handle.e { top: 0; bottom: 0; height: auto; }
+  .resize-handle.n, .resize-handle.nw, .resize-handle.ne { top: -9px; }
+  .resize-handle.s, .resize-handle.sw, .resize-handle.se { bottom: -9px; }
+  .resize-handle.w, .resize-handle.nw, .resize-handle.sw { left: -9px; }
+  .resize-handle.e, .resize-handle.ne, .resize-handle.se { right: -9px; }
+  /* The corners reach inside, over the padding of the head and the foot. */
+  .resize-handle.nw, .resize-handle.ne, .resize-handle.sw { width: 18px; height: 18px; }
+  .resize-handle.se { width: 24px; height: 24px; }
+  /* The only visible one: the grip in the bottom right corner. */
+  .resize-handle.se::after {
+    content: ""; position: absolute; right: 12px; bottom: 12px; width: 10px; height: 10px; color: var(--muted);
+    background: linear-gradient(135deg, transparent 50%, currentColor 50% calc(50% + 1.5px), transparent calc(50% + 1.5px) calc(50% + 4px), currentColor calc(50% + 4px) calc(50% + 5.5px), transparent calc(50% + 5.5px));
+  }
+  .resize-handle.se:hover::after { color: var(--brand); }
+  dialog.resized { width: var(--w); min-width: 440px; max-width: calc(100% - 32px); }
+  dialog.resized form { height: var(--h); min-height: min(360px, calc(100dvh - 34px)); }
+  /* The field that grows takes the height the others leave. */
+  dialog.resized .sheet-body[data-step] { min-height: 0; }
+  dialog.resized .sheet-body > .grow { flex: 1 0 auto; }
+  dialog.resized .grow textarea { flex: 1; resize: none; }
+}
+
+/* --- Cmd/Ctrl+K ----------------------------------------------------------------------- */
+
+dialog.palette { width: min(600px, calc(100% - 24px)); margin-top: min(14vh, 120px); overflow: hidden; }
+.palette-field { display: flex; align-items: center; gap: 11px; padding: 4px 14px 4px 16px; border-bottom: 1px solid var(--line); }
+.palette-field .icon { color: var(--muted); }
+.palette-field input:not([type="checkbox"], [type="radio"], [type="range"]) { flex: 1; min-height: 44px; padding: 0; border: 0; background: none; font-size: var(--t3); outline: 0; }
+.palette-list { max-height: min(430px, 60vh); padding: 6px; overflow-y: auto; overscroll-behavior: contain; }
+.palette-group { padding: 9px 10px 4px; color: var(--muted); font-size: var(--t0); font-weight: 600; }
+.palette-item { display: flex; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 6px; font-size: var(--t2); cursor: pointer; }
+.palette-item > .icon { color: var(--muted); }
+.palette-item[aria-selected="true"] { background: var(--hover); }
+.palette-item .num { color: var(--text-2); font-family: var(--mono); font-size: var(--t1); }
+.palette-item .name { flex: 1; min-width: 0; }
+.palette-item .more { flex: none; color: var(--muted); font-size: var(--t1); }
+.palette-empty { padding: 26px; color: var(--muted); font-size: var(--t2); text-align: center; }
+
+/* --- Settings ----------------------------------------------------------------------------- */
+
+.settings-view { padding: 20px 24px 0; }
+.settings { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; gap: 16px; max-width: 1240px; padding-bottom: 28px; }
+.settings-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 16px; }
+.settings-side { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 0; }
+.card-box { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 16px 18px 18px; border: 1px solid var(--line); border-radius: var(--r3); background: var(--card); }
+.card-box.wide { grid-column: 1 / -1; }
+/* The name of a card inside its border, as a heading. */
+.card-box > legend { float: left; width: 100%; margin-bottom: 0; color: var(--text); font-size: var(--t3); font-weight: 600; }
+.card-box h2 { font-size: var(--t3); }
+.settings label:not(.inline) { justify-content: flex-end; }
+.settings .fields { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.settings .fields input, .settings .fields select { max-width: 220px; }
+.slider { display: grid; grid-template-columns: 1fr 72px; align-items: center; gap: 14px; margin-top: -8px; }
+#settings-form [name="prompt_template"] { font-family: var(--mono); font-size: var(--t1); line-height: 1.6; }
+#in-effect dl { display: flex; flex-direction: column; margin: 0; font-size: var(--t2); }
+#in-effect dt { color: var(--muted); font-size: var(--t1); }
+#in-effect dd { margin: 1px 0 11px; }
+#in-effect dd:last-child { margin-bottom: 0; }
+.part-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.phone-info { display: flex; flex-direction: column; gap: 12px; overflow-wrap: anywhere; }
+.phone-info img { padding: 8px; border-radius: var(--r2); background: #fff; }
+.save-bar { position: sticky; z-index: 5; bottom: 16px; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px 10px 18px; border: 1px solid var(--brand-line); border-radius: var(--r3); background: var(--raised); box-shadow: var(--shadow-high); font-size: var(--t2); }
+.save-bar > span { flex: 1; font-weight: 500; }
+.save-bar .form-error { flex-basis: 100%; }
+
+@media (max-width: 1180px) {
+  .settings { grid-template-columns: minmax(0, 1fr); }
+  .settings-side { position: static; }
+}
+
+@media (max-width: 860px) {
+  dialog.sheet { width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
+  dialog.sheet form { height: 100dvh; max-height: none; }
+  .sheet-head { padding: calc(10px + env(safe-area-inset-top)) 8px 10px 16px; gap: 10px; }
+  .sheet-steps li:not(.current) { display: none; }
+  .sheet-body, .sheet-body[data-step="1"] { min-height: 0; padding: 16px; }
+  .sheet-foot { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+  .sheet-foot .actions .btn { flex: 1; min-height: 44px; }
+  .sheet-foot .actions .btn.primary { flex: 1 1 100%; order: -1; }
+  .segments span { padding-block: 9px; }
+  .picker-pop { top: 68px; }
+  .picker-list li[role="option"] { padding-block: 10px; }
+  .settings-view { padding: 12px 12px 0; }
+  .settings { gap: 12px; padding-bottom: 90px; }
+  .settings-cards, .settings-side { gap: 12px; }
+  .card-box { padding: 14px; }
+  .settings .fields input, .settings .fields select { max-width: none; }
+  .save-bar { bottom: 12px; }
+  .palette-item { padding-block: 11px; }
+}

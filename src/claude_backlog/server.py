@@ -30,6 +30,7 @@ from starlette.staticfiles import StaticFiles
 
 from claude_backlog import (
     __version__,
+    activity,
     conflicts,
     db,
     decisions,
@@ -37,10 +38,13 @@ from claude_backlog import (
     extra,
     gitops,
     merging,
+    notes,
     paths,
+    projects,
     report,
     runner,
     settings,
+    stats,
     steps,
     task_usage,
     tasks,
@@ -64,6 +68,10 @@ logger = logging.getLogger(__name__)
 
 STATIC = Path(__file__).parent / "static"
 LOG_CHUNK = 200_000
+# How much of a question a card has, for the list in the Inbox.
+DECISION_LENGTH = 200
+# How long a settled decision stays in the Inbox.
+SETTLED_DAYS = 14
 # How often the service looks for drafts due to be tried again after a usage limit.
 DRAFT_RETRY_CHECK = 30
 # How often it looks whether the running tasks keep their lists of steps.
@@ -196,7 +204,7 @@ class Service:
         self._recorder = Recorder(
             self.conn, self.runner, self._recorder_args,
             lambda agent: getattr(read[agent], "value", None),
-            came_back_at=lambda: getattr(self.watcher, "came_back_at", None))
+            came_back_at=lambda: getattr(self.watcher, "came_back_at", None), watch=True)
         self.runner.on_change = self._recorder.wake
         self._recorder.start()
 
@@ -290,10 +298,42 @@ def _commit_count(task) -> int:
     return int(out) if out.isdigit() else 0
 
 
-def _card(conn, task) -> dict:
-    card = dict(task)
+def _live(svc: Service) -> dict[int, dict]:
+    """What each running attempt cost and worked so far, by its id."""
+    rows = svc.conn().execute("SELECT id, task_id, started_at, log_path FROM runs "
+                              "WHERE ended_at IS NULL").fetchall()
+    if not rows:
+        return {}
+    used, now = svc.runs.get(), time.time()
+    return {r["id"]: {"cost": (used.get(f"{r['task_id']}-{r['id']}") or {}).get("weight"),
+                      "worked": worked_seconds(r["log_path"], r["started_at"], now)}
+            for r in rows}
+
+
+# What a task without attempts cost.
+NOTHING_SPENT = {"cost": None, "cost_missing": 0, "cost_exact": True, "worked": None,
+                 "worked_missing": 0, "last_model": None, "last_agent": None,
+                 "last_outcome": None}
+
+
+def _needs(card) -> str | None:
+    """What of the user the task waits for (design section 3, "Inbox"), or None."""
+    if card["status"] == "attention":
+        return "windows" if card["last_outcome"] == "windows" else "failed"
+    if card["status"] == "hold" and card["blocking"]:
+        return "question"
+    if card["status"] == "hold" and card["draft_error"] and not card["draft_retry_at"]:
+        return "draft"
+    if card["status"] == "done" and card["decisions_tab"] and card["decisions"]:
+        return "decision"
+    return None
+
+
+def _card(conn, task, spent=None) -> dict:
+    card = {**task, **NOTHING_SPENT, **((spent or {}).get(task["id"]) or {})}
     card["decisions"] = 0
     card["decisions_tab"] = False  # whether the number leads to the Decisions tab
+    card["decision"] = None  # the first open question, as plain text
     card["commits"] = 0
     card["has_summary"] = False
     if task["status"] in ("done", "attention", "queued") and task["attempts"]:
@@ -305,18 +345,21 @@ def _card(conn, task) -> dict:
                 card["decisions"] = decisions_count(summary)
             elif parts.questions:
                 settled = decisions.settled(conn, task["id"])
-                card["decisions"] = sum(q.key not in settled for q in parts.questions)
+                left = [q for q in parts.questions if q.key not in settled]
+                card["decisions"] = len(left)
                 card["decisions_tab"] = True
+                card["decision"] = left[0].text[:DECISION_LENGTH] if left else None
         card["commits"] = _commit_count(task)
     card["new"] = bool(task["finished_at"] and (task["seen_at"] or 0) < task["finished_at"])
     card["blocking"] = len(tasks.open_blocking(task))
     card["paused"] = task["status"] == "hold" and task["note"] == tasks.PAUSED_NOTE
+    card["needs"] = _needs(card)
     return card
 
 
-def _cards(conn) -> list[dict]:
+def _cards(conn, spent=None) -> list[dict]:
     """All cards, with "start after" and the merge check filled in."""
-    cards = [_card(conn, t) for t in tasks.list_tasks(conn)]
+    cards = [_card(conn, t, spent) for t in tasks.list_tasks(conn)]
     by_id = {c["id"]: c for c in cards}
     for card in cards:
         card["after_title"] = None
@@ -374,14 +417,20 @@ def power_warnings(away_minutes) -> list[str]:
     return warnings
 
 
+def _folders(task) -> tuple:
+    """The folders to which the paths in a task's actions are relative."""
+    return task["worktree"], paths.task_dir(task["id"]), task["project_dir"]
+
+
 def _runner_status(svc: Service) -> dict:
-    """The runner's status, with what each running task has spent so far."""
+    """The runner's status, with what each running task has spent and does."""
     status = svc.runner.status()
     if status["tasks"]:
         runs = svc.runs.get()
         for task in status["tasks"]:
             run = runs.get(task["run_key"] or "") or {}
             task["spent"] = run.get("spent")
+            task["cost"] = run.get("weight")
             # What the task spent this week over all its runs, and its budget.
             # Only the runs of this run's pool: an "either" task has one
             # budget in each agent's week.
@@ -401,6 +450,9 @@ def _runner_status(svc: Service) -> dict:
         task["worked"] = (worked_seconds(log_path, task["started_at"], now)
                           if task["started_at"] else None)
         task["worked_at"] = now
+        with contextlib.suppress(tasks.TaskError):
+            row = tasks.get(svc.conn(), task["task_id"])
+            task["action"] = activity.last_action(log_path, _folders(row))
         task["steps"] = svc.steps.running(task["task_id"], task["started_at"])
     return status
 
@@ -422,10 +474,13 @@ def _state(svc: Service) -> dict:
         warnings += power_warnings(conf["away_minutes"])
         if svc.watcher and svc.watcher.detector is None and svc.watcher.read_at:
             warnings.append("Away detection does not work on this desktop; use Run now.")
+    live = _live(svc)
     return {
         "version": __version__,
         "revision": db.revision(conn),
-        "tasks": _cards(conn),
+        "tasks": _cards(conn, stats.of_tasks(conn, live)),
+        "projects": projects.describe(conn),
+        "spend": stats.spend(conn, live),
         "runner": _runner_status(svc),
         "usage": svc.usage.get(),
         "codex_usage": svc.codex_usage_state(),
@@ -497,11 +552,25 @@ def _summary(conn, task_id) -> dict:
             "decisions": found if parts.questions or parts.choices else None}
 
 
+def _notes(task_id, runs) -> list[dict]:
+    """The user's notes to the task, and which it has read: those from before the
+    last attempt that opened their file did so."""
+    found = notes.read(task_id)
+    opened = None
+    if found:
+        opened = next((at for run in runs
+                       if (at := activity.opened_at(run["log_path"], notes.FILE))), None)
+    # The time of a note has no fractions, so it may be up to a second later.
+    return [{**note, "read": opened is not None and opened >= note["at"] + 1}
+            for note in found]
+
+
 def _detail(svc: Service, task_id) -> dict:
     conn = svc.conn()
-    task = next((c for c in _cards(conn) if c["id"] == task_id), None)
+    spent = stats.of_tasks(conn, _live(svc))
+    task = next((c for c in _cards(conn, spent) if c["id"] == task_id), None)
     if task is None:  # archived
-        task = _card(conn, tasks.get(conn, task_id))
+        task = _card(conn, tasks.get(conn, task_id), spent)
         task.update(after_title=None, waiting=False, merged=False, conflicts=[],
                     included_in=None, overlaps=[], followers=[])
     rows = conn.execute("SELECT * FROM runs WHERE task_id = ? ORDER BY started_at DESC",
@@ -528,6 +597,9 @@ def _detail(svc: Service, task_id) -> dict:
         "session_kept": (paths.task_dir(task_id) / runner.SESSION_FILE).exists(),
         # Why Run now cannot start the task (its button is disabled), or None.
         "run_now_problem": tasks.run_now_problem(conn, task),
+        "notes": _notes(task_id, runs),
+        # What the last attempt read and changed, from its events.
+        "files_used": activity.files(runs[0]["log_path"] if runs else None, _folders(task)),
     }
     if task["status"] == "running" and runs and runs[0]["ended_at"] is None:
         detail["waiting"] = read_wait(runs[0]["log_path"])
@@ -572,6 +644,57 @@ def _svc(request) -> Service:
 
 def get_state(request, _):
     return _state(_svc(request))
+
+
+def get_live(request, _):
+    """The running tasks as they are now: what the page asks for every few seconds,
+    without everything else in the state."""
+    svc = _svc(request)
+    return {"runner": _runner_status(svc), "now": time.time()}
+
+
+def archived_tasks(request, _):
+    svc = _svc(request)
+    conn = svc.conn()
+    spent = stats.of_tasks(conn)
+    rows = conn.execute("SELECT * FROM tasks WHERE status = 'archived' "
+                        "ORDER BY updated_at DESC").fetchall()
+    return {"tasks": [_card(conn, tasks.to_dict(r), spent) for r in rows]}
+
+
+def settled_decisions(request, _):
+    """The decisions settled lately that are still in their task's summary."""
+    conn = _svc(request).conn()
+    rows = conn.execute(
+        "SELECT s.task_id, s.key, s.at, t.title, t.project_dir FROM settled_decisions s "
+        "JOIN tasks t ON t.id = s.task_id WHERE s.at >= ? AND t.status != 'archived' "
+        "ORDER BY s.at DESC", (time.time() - SETTLED_DAYS * 86400,)).fetchall()
+    found = []
+    for row in rows:
+        parts = decisions.split(_read(_summary_path(row["task_id"])) or "")
+        question = next((q for q in (parts.questions if parts else ())
+                         if q.key == row["key"]), None)
+        if question:
+            found.append({**dict(row), "text": question.text[:DECISION_LENGTH]})
+    return {"settled": found}
+
+
+def get_stats(request, _):
+    svc = _svc(request)
+    days = request.query_params.get("days") or None
+    if days is not None and not (days.isdigit() and 0 < int(days) <= 3660):
+        raise tasks.TaskError("days must be a whole number from 1 to 3660")
+    return stats.collect(svc.conn(), int(days) if days else None,
+                         request.query_params.get("project") or None, _live(svc))
+
+
+def add_note(request, data):
+    """A note to a task that runs now or will run again."""
+    task = tasks.get(_svc(request).conn(), request.path_params["task_id"])
+    if task["status"] in ("drafting", "archived"):
+        raise tasks.TaskError("a note is for a task that runs or can run")
+    notes.add(task["id"], data.get("text"))
+    return {"notes": notes.read(task["id"])}
 
 
 def create_task(request, data):
@@ -641,8 +764,6 @@ def task_action(request, data):
     elif action == "resume":
         # Back to the top of its priority group; the queue starts if it is idle.
         tasks.move(conn, task_id, "queued", None, 0)
-        if task["note"] == tasks.PAUSED_NOTE:
-            tasks.set_status(conn, task_id, "queued", note=None)
         started = svc.runner.resume(task_id)
         return {"task": tasks.get(conn, task_id), "started": started}
     elif action == "fresh":
@@ -653,6 +774,8 @@ def task_action(request, data):
         (paths.task_dir(task_id) / runner.SESSION_FILE).unlink(missing_ok=True)
     elif action in ("queue", "retry"):
         tasks.move(conn, task_id, "queued")
+        if str(data.get("note") or "").strip():
+            notes.add(task_id, data["note"])
     elif action == "settle":
         # A question in the task's summary is settled, or open again.
         key = str(data.get("key"))
@@ -715,16 +838,33 @@ def task_diff(request, _):
                                          task["branch"]))
 
 
-def task_log(request, _):
+def _asked_run(request):
+    """The attempt that the request names, or the task's last one."""
     conn = _svc(request).conn()
     task_id = request.path_params["task_id"]
     run_id = request.query_params.get("run")
     if run_id:
-        row = conn.execute("SELECT * FROM runs WHERE id = ? AND task_id = ?",
-                           (run_id, task_id)).fetchone()
-    else:
-        row = conn.execute("SELECT * FROM runs WHERE task_id = ? ORDER BY started_at "
-                           "DESC LIMIT 1", (task_id,)).fetchone()
+        return conn.execute("SELECT * FROM runs WHERE id = ? AND task_id = ?",
+                            (run_id, task_id)).fetchone()
+    return conn.execute("SELECT * FROM runs WHERE task_id = ? ORDER BY started_at "
+                        "DESC LIMIT 1", (task_id,)).fetchone()
+
+
+def task_activity(request, _):
+    """What an attempt did, from a place in its events file on."""
+    task = tasks.get(_svc(request).conn(), request.path_params["task_id"])
+    row = _asked_run(request)
+    try:
+        offset = int(request.query_params.get("offset") or 0)
+    except ValueError:
+        raise tasks.TaskError("offset must be a whole number") from None
+    found = activity.read(row["log_path"] if row else None, offset, _folders(task))
+    return {"run": row["id"] if row else None,
+            "running": row is not None and row["ended_at"] is None, **found}
+
+
+def task_log(request, _):
+    row = _asked_run(request)
     if row is None or not row["log_path"]:
         return {"run": None, "text": "", "offset": 0}
     offset = int(request.query_params.get("offset", 0) or 0)
@@ -783,7 +923,7 @@ def put_settings(request, data):
 
 
 def extra_tasks(request, _):
-    """What the rule for extra tasks would have saved (Settings, Usage)."""
+    """What the rule for extra tasks would have saved (also in the statistics)."""
     return {"agents": extra.summary(_svc(request).conn(), time.time())}
 
 
@@ -998,11 +1138,11 @@ async def events(request: Request):
 
 
 def _versioned(html: str) -> str:
-    """Add a content hash to the script and style links, so a browser that cached
-    the old files loads the new ones after an update."""
-    for name in ("app.js", "style.css"):
-        digest = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
-        html = html.replace(f'"/static/{name}"', f'"/static/{name}?v={digest}"')
+    """Add a content hash to the links to scripts and style sheets, so a browser that
+    cached the old files loads the new ones after an update."""
+    for path in (*STATIC.glob("*.js"), *STATIC.glob("*.css")):
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+        html = html.replace(f'"/static/{path.name}"', f'"/static/{path.name}?v={digest}"')
     return html
 
 
@@ -1075,6 +1215,10 @@ def create_app(service: Service, on_shutdown=None) -> Starlette:
         Route("/", index),
         Route("/api/state", h(get_state)),
         Route("/api/events", events),
+        Route("/api/live", h(get_live)),
+        Route("/api/stats", h(get_stats)),
+        Route("/api/settled", h(settled_decisions)),
+        Route("/api/archived", h(archived_tasks)),
         Route("/api/tasks", h(create_task), methods=["POST"]),
         Route("/api/tasks/{task_id}", h(get_task)),
         Route("/api/tasks/{task_id}", h(patch_task), methods=["PATCH"]),
@@ -1083,6 +1227,8 @@ def create_app(service: Service, on_shutdown=None) -> Starlette:
         Route("/api/tasks/{task_id}/answers", h(answer_questions), methods=["POST"]),
         Route("/api/tasks/{task_id}/diff", h(task_diff)),
         Route("/api/tasks/{task_id}/log", h(task_log)),
+        Route("/api/tasks/{task_id}/activity", h(task_activity)),
+        Route("/api/tasks/{task_id}/note", h(add_note), methods=["POST"]),
         Route("/api/run", h(start_run), methods=["POST"]),
         Route("/api/stop", h(stop_run), methods=["POST"]),
         Route("/api/settings", h(put_settings), methods=["PUT"]),

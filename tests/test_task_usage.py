@@ -171,7 +171,7 @@ def test_a_plan_without_a_window_is_known_without_a_reading(conn, plain_dir):
 
 
 def test_the_limits_are_edited_only_in_the_usage_tab():
-    script = (STATIC / "app.js").read_text()
+    script = (STATIC / "panel.js").read_text()
 
     def between(start, end):
         return script[script.index(f"function {start}("):script.index(f"function {end}(")]

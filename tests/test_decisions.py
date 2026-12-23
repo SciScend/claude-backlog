@@ -194,7 +194,8 @@ def test_settle_and_undo(client, plain_dir):  # noqa: F811
     settle(client, t, first, False)
     assert card(client, t) == (1, True)
     # Nothing else changed, neither the task nor its report.
-    assert after["task"] == {**before["task"], "decisions": 1}
+    assert after["task"] == {**before["task"], "decisions": 1,
+                             "decision": second["text"]}
     assert (paths.task_dir(t) / "SUMMARY.md").read_text() == NEW
     assert client.service.runner.started == []
 

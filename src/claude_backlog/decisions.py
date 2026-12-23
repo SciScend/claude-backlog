@@ -37,6 +37,7 @@ class Question(NamedTuple):
     key: str  # from its text: the same question has the same one in a new summary
     number: str  # in a numbered list, or ""
     html: str
+    text: str = ""  # without its marks, on one line
 
 
 class Report(NamedTuple):
@@ -65,6 +66,19 @@ def _blocks(tokens) -> list[list]:
 
 def _text(tokens) -> str:
     return " ".join(" ".join(t.content for t in tokens if t.content).split())
+
+
+def _plain(tokens) -> str:
+    """The text without the marks of its Markdown."""
+    parts = []
+    for token in tokens:
+        if token.type in ("fence", "code_block"):
+            parts.append(token.content)
+        parts += [child.content if child.type in ("text", "code_inline") else " "
+                  for child in token.children or ()
+                  if child.type in ("text", "code_inline", "softbreak", "hardbreak")]
+        parts.append(" ")
+    return " ".join("".join(parts).split())
 
 
 def _nothing(tokens) -> bool:
@@ -141,11 +155,12 @@ def split(summary: str) -> Report | None:
         return None  # the heading itself says something, and has no item to go with
     questions, seen = [], {}
     for number, tokens in items:
-        key = hashlib.sha256(_text(tokens).encode()).hexdigest()[:20]
+        text = _text(tokens)
+        key = hashlib.sha256(text.encode()).hexdigest()[:20]
         seen[key] = seen.get(key, 0) + 1
         if seen[key] > 1:
             key += f"-{seen[key]}"
-        questions.append(Question(key, number, html(tokens)))
+        questions.append(Question(key, number, html(tokens), _plain(tokens)))
     choices = [t for block in found[CHOICES] for t in block]
     return Report(html(rest), html(extra[QUESTIONS] + lead), tuple(questions),
                   html(extra[CHOICES] + choices) if has_choices else "")

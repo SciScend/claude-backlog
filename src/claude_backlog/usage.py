@@ -18,7 +18,7 @@ from pathlib import Path
 __all__ = ["NIGHTSHIFT_ENV", "PROTOCOL", "agent_available", "nightshift_command",
            "protocol_problem",
            "ask_usage", "events_path", "read_events", "read_runs", "read_wait",
-           "resume_failed", "worked_seconds", "RunsCache", "UsageCache"]
+           "resume_failed", "tail_events", "worked_seconds", "RunsCache", "UsageCache"]
 
 NIGHTSHIFT_ENV = "CLAUDE_BACKLOG_NIGHTSHIFT"
 
@@ -34,7 +34,7 @@ def nightshift_command() -> list[str]:
 # The protocol of nightshift's options, exit codes, files and JSON output
 # that this board is written for (claude_nightshift.events.PROTOCOL). Both
 # packages raise it together (design section 2, "The contract").
-PROTOCOL = 6
+PROTOCOL = 7
 
 
 @functools.cache
@@ -110,10 +110,15 @@ def events_path(log_path) -> Path:
     return Path(log_path).with_suffix(".events.jsonl")
 
 
+# What nightshift itself does. The events of a session (its actions and what it
+# says, claude_backlog.activity) are many more.
+_OF_THE_SESSION = ('"event": "action', '"event": "say"')
+
+
 def read_events(log_path, tail=None) -> list[dict]:
-    """The events nightshift wrote for the attempt whose log is ``log_path``
-    (only those in the last ``tail`` bytes, when given). Lines that are not
-    whole JSON objects (one being written) are skipped."""
+    """The events nightshift wrote for the attempt whose log is ``log_path``,
+    without what its session did; with ``tail``, all in the last ``tail`` bytes.
+    Lines that are not whole JSON objects (one being written) are skipped."""
     if not log_path:
         return []
     try:
@@ -126,6 +131,8 @@ def read_events(log_path, tail=None) -> list[dict]:
         return []
     found = []
     for line in data.splitlines():
+        if not tail and any(mark in line for mark in _OF_THE_SESSION):
+            continue
         try:
             event = json.loads(line)
         except ValueError:
@@ -135,11 +142,16 @@ def read_events(log_path, tail=None) -> list[dict]:
     return found
 
 
+def tail_events(log_path) -> list[dict]:
+    """The last events of the attempt, whatever they are."""
+    return read_events(log_path, tail=_TAIL_BYTES)
+
+
 def read_wait(log_path) -> dict | None:
     """Is nightshift waiting out a limit? Yes when the last event of the
     attempt whose log is ``log_path`` is a ``wait``: ``{until, reason, line}``
     or None. ``reason`` is one of ``WAIT_REASONS``."""
-    found = read_events(log_path, tail=_TAIL_BYTES)
+    found = tail_events(log_path)
     if not found or found[-1]["event"] != "wait":
         return None
     last = found[-1]

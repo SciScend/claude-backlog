@@ -6,7 +6,8 @@ object keeps a list of steps per task id, for tasks that run at the same time.
 ``--capabilities`` reports protocol $FAKE_NS_PROTOCOL (default: the one the
 board needs); ``none`` plays a nightshift too old to know the option.
 ``summary`` of a step writes SUMMARY.md: true, or its text.
-Waits and failed resumes go to the events file, like the real one's. The
+Waits and failed resumes go to the events file, like the real one's, and so do
+the ``actions`` of a step: [tool, target] or [tool, target, "failed"] each. The
 5-hour windows a run counted go to its entry in --runs-json: ``windows`` of the
 step, or, with exit 4, all that -w left; so do the fields of its ``ledger``.
 --usage-json with --usage-request answers from usage.json next to the plan
@@ -115,6 +116,9 @@ def main():
         session = step.get("session_id", "auto")
         Path(args[args.index("--session-file") + 1]).write_text(
             (f"session-{number}" if session == "auto" else session) + "\n")
+    for number, (tool, target, *how) in enumerate(step.get("actions", [])):
+        event(args, "action", id=f"a{number}", tool=tool, target=target)
+        event(args, "action-end", id=f"a{number}", failed=how == ["failed"])
     if step.get("wait"):
         # nightshift sleeps on a limit: {"reason", "minutes"}, and with
         # "seconds" it wakes up after that long.

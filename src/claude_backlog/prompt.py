@@ -89,6 +89,10 @@ OUTRO = """\
   id when you start something, and stop only that id.
 - Do not end your turn while any agent you started is still running. Wait
   for all of them to finish.
+- The user may leave you notes in {task_dir}/NOTES.md. Look there at the
+  start and after each step (chain it to another command, not in a turn of
+  its own); no such file means no notes. A note is newer than the task's text
+  and counts more. Say in STATE.md what you did about it.
 - Before you finish, check every completion criterion of the task (its
   "Done when" section, if it has one) and run the checks one last time.
 - When the task is done, write {task_dir}/SUMMARY.md: what was done, the

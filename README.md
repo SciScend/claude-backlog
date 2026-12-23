@@ -5,7 +5,7 @@ own into a queue, each with a prompt and a priority. When you leave, Claude
 works through them one by one, each on its own git branch, and leaves you
 the share of your weekly limit that you choose.
 
-![The board: tasks on hold, the queue in three priority groups, the running task, and what is done or needs attention](docs/images/board.png)
+![The board: tasks on hold, the queue in three priority groups, two running tasks, and what needs attention or is done; the head of each card has the color of its project](docs/images/board.png)
 
 > claude-backlog is an independent open-source tool. It is not made or
 > endorsed by Anthropic. It runs Claude Code with your own login and
@@ -16,8 +16,13 @@ the share of your weekly limit that you choose.
 ## What it does
 
 - **A board in the browser**, on your own computer: On hold, Queue (High,
-  Normal, Low), Running, Done and Needs attention. Drag a card to change its
-  priority; click it to read the prompt, the log, the result and the diff.
+  Normal, Low), Running, Needs attention and Done. Drag a card to change its
+  priority; click it to read the prompt, the log, the result and the diff. The
+  cards of a project have the same color in every column.
+- **One place for what waits for you**: questions about a task, decisions that a
+  finished one leaves you, and tasks that failed. Nothing of it stops the others.
+- **Live runs and statistics**: what the running tasks do at this moment, and
+  what all of them cost, by day, project and model.
 - **Runs while you are away.** Press **Run now** before you leave, or just
   walk away: when the screensaver has been on for a while (15 minutes by
   default) the queue starts by itself, and it stops when you come back.
@@ -36,7 +41,7 @@ the share of your weekly limit that you choose.
   writes the unattended prompt for the task you were discussing. There is
   also a form on the board and a command line.
 
-<img src="docs/images/phone.png" alt="The board on a phone: tabs for the columns, large buttons to move a task" width="260">
+<img src="docs/images/phone.png" alt="The board on a phone: the usage limits, the names of the columns and the running tasks" width="260">
 
 ## Requirements
 
@@ -92,6 +97,35 @@ A restart stops a running task cleanly: it goes back to the queue without
 counting an attempt, and Run now (or the next away start) resumes it.
 
 ## Using it
+
+### The board
+
+The menu at the left has six views, and under them how many tasks run, the two
+usage limits and what the tasks cost:
+
+- **Board**: the columns. The head of a card has the color and name of its
+  project. A project has a color while it has an unfinished task; the same one in
+  every column and after a reload.
+- **List**: all tasks in a table that can be sorted, also the archived ones.
+  Select several to run, queue, hold, archive or delete them together.
+- **Inbox**: what waits for you, with the buttons to deal with it. The number in
+  the menu says how much there is.
+- **Live runs**: the running tasks next to each other, with their steps and what
+  they do, action by action.
+- **Statistics**: cost, time and finished tasks by day, project, model and
+  result; the most expensive tasks; and how each 5-hour window was used. The cost
+  is what the tokens would cost at the prices of the API. With a subscription it
+  is not a bill, only a measure to compare by.
+- **Settings**.
+
+The menu can also show one project only. **Ctrl+K** (Cmd+K on a Mac) finds a task,
+a view or an action as you type; "?" lists the other keys. The board has a dark
+and a light theme.
+
+![Statistics: the cost by day, by project and by model](docs/images/statistics.png)
+
+While a task runs you can write it a **note**, in the tab Log of its panel. It
+reads the note when it finishes the step it is at; nothing stops for it.
 
 ### Add tasks
 
@@ -248,12 +282,12 @@ If the usage cannot be read, nothing starts, and a running task stops when
 the last figure is within 10 points of where the tasks stop and older than 10
 minutes.
 
-The header shows both windows and "Keep for me"; click it to change it. The
+The menu shows both windows and "Keep for me"; click it to change it. The
 handle on "5 hours" is the ceiling: drag it, or move it with the arrow keys;
 Save (Enter) confirms the new value, Cancel (Escape) puts it back. The thin
-line on "This week" shows where the tasks stop now. It moves by itself as your
+line on "Week" shows where the tasks stop now. It moves by itself as your
 share shrinks; point at it to see how much is kept for you. Both settings are
-in Settings, Usage, too. Point at the week to see how it is split between you
+in Settings too. Point at the week to see how it is split between you
 and the tasks.
 A task's own **Usage** tab shows what it used against its weekly budget ("This
 week ~4% of 25%") and how many 5-hour windows it has used up, with **Change** next
@@ -269,12 +303,12 @@ account can spend only about 1.5% of the week per hour.
 
 Usage that is left when a 5-hour window resets is lost, although tasks may wait.
 The board records when one more task could have started near the end of a window,
-and Settings, Usage sums up what that would have saved in the last 28 days: how
+and Statistics sums up what that would have saved in the last 28 days: how
 much of the week would really have been saved, and how much only used earlier. A
 click on the line lists the windows. It only records: no extra task is started.
 
 **Max 5-hour windows** says how long a task may work: the number of 5-hour
-windows it may use in all (default 6, in Settings, Queue; or per task). The
+windows it may use in all (default 6, in Settings; or per task). The
 task works until the window is used up, waits for the reset, and goes on in
 the next one; the other tasks wait for it. If it is not finished after its
 last window, it goes to Needs attention ("Not finished after 6 five-hour
@@ -296,10 +330,10 @@ previous attempt left, so agents that session started can be continued
 instead of starting over. An attempt starts a new session instead when it
 is the task's first, when the previous one ended done or needing attention
 (except when it used up its 5-hour windows: **Run again** then continues the
-session), when you changed the task's prompt since, or after **Start fresh** in the
-task's panel. A click on the attempt in the task's Usage tab shows
+session), when you changed the task's prompt since, or after **Start fresh next time** in the
+task's panel, under More. A click on the attempt in the task's Usage tab shows
 which it was. Turn it
-off for all tasks with "Continue the previous session" in Settings, Queue
+off for all tasks with "Continue the previous session" in Settings
 (setting `resume_session`, on by default). A task can override it with its
 own "Continue the previous session" (Default, Yes or No) in the new task
 form or its panel: No suits a task made of small independent steps, where
@@ -317,7 +351,7 @@ used up, its budget there is spent, or its usage cannot be read, the
 task goes on with the other agent (in a new session, from its `STATE.md` and
 branch). A task for Claude or for Codex always keeps that agent.
 
-Codex has a weekly pool of its own, so Settings, Usage has a "keep for me"
+Codex has a weekly pool of its own, so Settings has a "keep for me"
 for Codex; a task's budget counts in the
 pool of the agent that does it. The usage of Codex is read with cclimits and
 shown under the usage bars when Codex is signed in or a task uses it. Plans without a 5-hour window (some ChatGPT plans
@@ -332,7 +366,7 @@ installed.
 
 ### Several tasks at once
 
-"Parallel tasks" in Settings, tab Queue (default 1), says how many tasks run at the same
+"Parallel tasks" in Settings (default 1) says how many tasks run at the same
 time. They share the same 5-hour window and weekly pool, so they do not get
 more usage between them, but a long task no longer holds up the short ones.
 
@@ -372,7 +406,7 @@ branch, every attempt with its log, and the command to merge the branch:
 git -C ~/projects/site merge backlog/migrate-the-api-client-to-v2-1
 ```
 
-Or press **Merge into main** (the task's base branch) at the top of the
+Or press **Merge into main** (the task's base branch) at the bottom of the
 panel, also from the phone. It merges with a merge commit, your git hooks
 and your git identity, and never pushes. The board offers it only when the
 merge is safe: the base branch is checked out in the project folder, no
@@ -424,8 +458,8 @@ independent: you can merge or drop each one on its own.
 3. On the board, open Settings, enter your Tailscale login, and scan the QR
    code with the phone. Add the page to the home screen.
 
-On the phone the columns become tabs, and each card has Top, Up, Down and
-Hold buttons.
+On the phone one column fills the screen: slide to the next one, or tap its name.
+Each card in the queue has Top, Up, Down and Hold buttons.
 
 ## Safety
 

@@ -2,6 +2,11 @@
 
 ## 1.1.0 - unreleased
 
+- Protocol 7: `--events-file` also says what a session does: `action` when the
+  agent starts a tool, with the file or command it works on, `action-end` when
+  it is over and whether it failed, and `say` for what the agent writes in
+  between. For Claude and for Codex. A wrapper can show it live without reading
+  the log.
 - Protocol 6: `extra_task` in `--usage-json` says whether the usage figures
   allow one more task near the end of the 5-hour window, whose usage would be
   lost at the reset: how fast the window fills, what would be left, whether

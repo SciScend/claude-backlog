@@ -135,7 +135,7 @@ def test_a_database_of_the_previous_version_keeps_its_runs(tmp_path):
     old.commit()
     old.close()
     conn = db.connect(path)
-    assert db.SCHEMA_VERSION == 22
+    assert db.SCHEMA_VERSION == 24
     rows = conn.execute("SELECT * FROM runs ORDER BY id").fetchall()
     # From before waits were recorded, or cut short: no working time.
     assert [r["worked"] for r in rows] == [600, None, None, None]
@@ -528,7 +528,8 @@ def test_the_service_records_and_the_queue_goes_on(conn, make_task, task_plans, 
     assert row["minutes_worked"] > 0
     asked = [json.loads(line) for line in
              (tmp_path / "usage-calls.jsonl").read_text().splitlines()]
-    assert sum("shared" in args for args in asked) == 1
+    # The other requests are for the windows of the week, whatever the queue does.
+    assert sum("shared" in args and "1200" not in args for args in asked) == 1
     assert all("--reserve" in args for args in asked)
     assert [tasks.get(conn, t)["status"] for t in (one, two)] == ["done", "done"]
     assert before < db.revision(conn)

@@ -3,7 +3,7 @@
   "short_name": "Backlog",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#eef1f5",
-  "theme_color": "#1b2433",
+  "background_color": "#131315",
+  "theme_color": "#19191c",
   "icons": [{ "src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
 }
