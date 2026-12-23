@@ -387,7 +387,7 @@ kbd {
    the two colors one can always be seen, on the empty track and on each fill. */
 .kept, .kept-sign { background: repeating-linear-gradient(-45deg, var(--text) 0 1.5px, var(--track) 1.5px 3px, transparent 3px 5px); }
 .kept { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
-.kept-sign { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 3px; background-color: var(--track); vertical-align: -1px; }
+.kept-sign { display: inline-block; width: 11px; height: 11px; margin-right: 5px; border-radius: 3px; background-color: var(--track); vertical-align: -1px; }
 .meter-reset { color: var(--muted); font-size: var(--t0); white-space: nowrap; }
 .meter-mark {
   position: absolute; top: 50%; width: 6px; height: 16px; margin-left: -3px; transform: translateY(-50%);
@@ -570,7 +570,8 @@ dialog::backdrop { background: var(--backdrop); }
   .search kbd { display: none; }
 }
 @media (min-width: 861px) and (max-width: 1080px) {
-  .side-foot { padding-inline: 8px; } /* "Keep for me 50%, ~48% left" stays on one line */
+  /* "Keep for me 50%, ~48% left" stays on one line. */
+  .side-foot, .limits-box { padding-inline: 8px; }
 }
 @media (max-width: 940px) {
   #stop-label .word { display: none; }

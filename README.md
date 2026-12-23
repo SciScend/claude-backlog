@@ -282,12 +282,14 @@ If the usage cannot be read, nothing starts, and a running task stops when
 the last figure is within 10 points of where the tasks stop and older than 10
 minutes.
 
-The menu shows both windows and "Keep for me"; click it to change it. The
-handle on "5 hours" is the ceiling: drag it, or move it with the arrow keys;
-Save (Enter) confirms the new value, Cancel (Escape) puts it back. The thin
-line on "Week" shows where the tasks stop now. It moves by itself as your
-share shrinks; point at it to see how much is kept for you. Both settings are
-in Settings too. Point at the week to see how it is split between you
+The menu shows both windows, each with a handle. The one on "5 hours" is the
+ceiling, the one on "Week" is "Keep for me": drag it to the left to keep more.
+Drag a handle, or move it with the arrow keys; Save (Enter) confirms the new
+value, Cancel (Escape) puts it back. The stripes at the end of "Week" are what
+is still kept for you now. They shrink by themselves, and the tasks may use
+everything before them, also past the handle; point at the handle to see where
+the tasks stop. Both settings are in Settings too, and a click on "Keep for me"
+under the bars opens a field for it. Point at the week to see how it is split between you
 and the tasks.
 A task's own **Usage** tab shows what it used against its weekly budget ("This
 week ~4% of 25%") and how many 5-hour windows it has used up, with **Change** next

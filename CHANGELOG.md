@@ -33,6 +33,11 @@ First version.
   - The board is still plain HTML, CSS and JavaScript without a build step, now one
     script for each view. Its two typefaces, Inter and JetBrains Mono, are part of
     the package; nothing is loaded from elsewhere.
+- "Keep for me" has a handle on the "Week" bar (design section 14, item 27): drag
+  it, or move it with the arrow keys, and confirm with Save, as on "5 hours".
+  To the left keeps more. What is still kept for you now is striped at the end of
+  the bar; the thin line where the tasks stop is gone, and pointing at the handle
+  says it. The tasks may use everything before the stripes, also past the handle.
 - What a running task does is shown live: its last action on the card, and all of
   them in Live runs and in the tab Log, next to the full log (design section 2, "The
   contract", item 13). It comes from new events of nightshift, not from its log.
@@ -120,8 +125,8 @@ First version.
   - With the defaults the tasks now stop up to 10 points later than before,
     and at 99% when nothing is kept any more. A saved "never above" for the
     week has no effect; if you had lowered it, look at "Keep for me".
-  - The mark on "This week" shows where the tasks stop now and is no handle
-    any more. The 5-hour ceiling and its handle stay as they are.
+  - The handle on "This week" for "never above" is gone. The 5-hour ceiling and
+    its handle stay as they are.
   - A queue that stops at the end of the week says "the week is used up".
 - One limit for a task's length, "Max 5-hour windows" (default 6), instead
   of "5-hour windows per attempt" and "Attempts" (design section 4, "How long
