@@ -41,6 +41,7 @@ from claude_backlog import (
     report,
     runner,
     settings,
+    task_usage,
     tasks,
 )
 from claude_backlog.history import Recorder
@@ -248,14 +249,6 @@ def _summary_path(task_id) -> Path:
     return paths.task_dir(task_id) / "SUMMARY.md"
 
 
-def _run_worked(run) -> float | None:
-    """How long a finished attempt worked: its time without the waits it
-    recorded (none for attempts from before that was recorded)."""
-    if run["ended_at"] is None:
-        return None
-    return max(0.0, run["ended_at"] - run["started_at"] - (run["waited"] or 0))
-
-
 def _read(path: Path) -> str | None:
     try:
         return path.read_text(encoding="utf-8", errors="replace")
@@ -410,6 +403,26 @@ def _state(svc: Service) -> dict:
     }
 
 
+def _run(svc: Service, row) -> dict:
+    """An attempt; the one that runs has nightshift's figures so far."""
+    run = dict(row)
+    if run["ended_at"] is None:
+        used = svc.runs.get().get(f"{run['task_id']}-{run['id']}") or {}
+        run.update(weight=used.get("weight"), window_spent=used.get("window_total"),
+                   spent=used.get("spent"), windows=used.get("windows"))
+    return run
+
+
+def _usage(svc: Service, task, runs) -> dict:
+    """What the task used and may use, for its Usage tab."""
+    conn = svc.conn()
+    default = settings.get(conn, "default_agent")
+    readings = {"claude": svc.usage.get()["usage"]}
+    if "codex" in {tasks.agent_of(task, default), *(r["agent"] for r in runs)}:
+        readings["codex"] = (svc.codex_usage_state() or {}).get("usage")
+    return task_usage.describe(conn, task, runs, readings, default)
+
+
 def _detail(svc: Service, task_id) -> dict:
     conn = svc.conn()
     task = next((c for c in _cards(conn) if c["id"] == task_id), None)
@@ -418,13 +431,14 @@ def _detail(svc: Service, task_id) -> dict:
         task.update(after_title=None, waiting=False, merged=False, conflicts=[],
                     included_in=None, overlaps=[], followers=[])
     summary = _read(_summary_path(task_id))
-    runs = [dict(r, worked=_run_worked(r)) for r in conn.execute(
+    runs = [_run(svc, r) for r in conn.execute(
         "SELECT * FROM runs WHERE task_id = ? ORDER BY started_at DESC", (task_id,))]
     detail = {
         "task": task,
         "summary_html": _markdown.render(summary) if summary else None,
         "state_md": _read(paths.task_dir(task_id) / "STATE.md"),
         "runs": runs,
+        "usage": _usage(svc, task, runs),
         "commits": [],
         "files": [],
         "task_dir": str(paths.task_dir(task_id)),
@@ -649,7 +663,7 @@ def task_log(request, _):
             "waiting": read_wait(path) if running else None,
             # The time the attempt worked, without its waits, at worked_at.
             "worked": (worked_seconds(path, row["started_at"], now) if running
-                       else _run_worked(row)),
+                       else row["worked"]),
             "worked_at": now}
 
 

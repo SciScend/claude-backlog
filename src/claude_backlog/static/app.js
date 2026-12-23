@@ -417,60 +417,10 @@ function setHeaderHeight() {
   document.documentElement.style.setProperty("--header-height", `${$(".top").offsetHeight}px`);
 }
 
-// --- a task's weekly budget: a line in its overview --------------------------
-
-// The pool a task's budget counts in: Claude's, or Codex's own.
-function poolOf(task) {
-  const chosen = task.agent || state.settings.default_agent || "claude";
-  const agent = chosen === "either" ? task.current_agent || "claude" : chosen;
-  const cache = agent === "codex" ? state.codex_usage : state.usage;
-  return (cache && cache.usage) || null;
-}
-
-// What a task used of the week, over all its attempts, or null when that is
-// not known.
-function usedBy(task) {
-  const live = (state.runner.tasks || []).find((r) => r.task_id === task.id);
-  if (live && live.week_spent != null) return live.week_spent;
-  const pool = poolOf(task);
-  if (!pool || !pool.runs) return null;
-  return Object.values(pool.runs).filter((r) => r && r.key === task.id)
-    .reduce((total, r) => total + (Number(r.week_spent) || 0), 0);
-}
-
 // "~4% of 25%": what a task used is an estimate (design section 4), its
 // budget is exact.
 function ofBudget(task, used) {
   return `${used == null ? "-" : `~${pct1(used)}`} of ${pct1(task.budget ?? state.settings.budget)}`;
-}
-
-function budgetsHtml(task) {
-  if (task.status === "archived") return "";
-  const change = ["hold", "queued", "running", "attention"].includes(task.status);
-  return `<section class="budgets" id="budgets">
-    <dl title="An estimate: it includes what you used while the task worked."><dt>This week</dt><dd>${esc(ofBudget(task, usedBy(task)))}</dd></dl>
-    ${change ? '<button class="btn small" type="button" data-budgets="open">Change</button>' : ""}</section>`;
-}
-
-const weekBudgetDefault = () => `Default (${pct1(state.settings.budget)})`;
-
-function budgetsFormHtml(task) {
-  return `<form class="budgets" id="budgets-form" data-id="${esc(task.id)}" novalidate>
-    <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any" value="${esc(task.budget ?? "")}" placeholder="${esc(weekBudgetDefault())}"></label>
-    <div class="budgets-actions"><button class="btn small primary" type="submit">Save</button>
-      <button class="btn small ghost" type="button" data-budgets="close">Cancel</button></div>
-    <small class="hint">Empty is the default.</small>
-  </form>`;
-}
-
-async function saveBudgets(form) {
-  if (!form.reportValidity()) return;
-  const task = detail.task;
-  const budget = form.budget.value;
-  if (String(task.budget ?? "") !== budget
-      && !(await act(api("PATCH", `/api/tasks/${encodeURIComponent(task.id)}`, { budget }), "Budget saved."))) return;
-  form.remove(); // so that drawing the panel again does not keep it
-  await loadDetail();
 }
 
 // Codex's own pool (design section 15): one line under the bars, shown only
@@ -714,8 +664,8 @@ function showWait(taskId) {
   if (big) big.textContent = bigLine(taskId, Number(big.dataset.since));
   const worked = $(".worked", card);
   if (worked) worked.textContent = wait ? `worked ${duration(workedOf(taskId, Number(big.dataset.since)))}` : "";
-  for (const took of $$(`[data-took="${CSS.escape(taskId)}"]`)) {
-    took.textContent = `running, ${duration(workedOf(taskId, Number(took.dataset.since)))}`;
+  for (const el of $$(`[data-worked="${CSS.escape(taskId)}"]`)) {
+    el.textContent = duration(Number(el.dataset.plus) + workedOf(taskId, Number(el.dataset.since)));
   }
   $("#status-line").innerHTML = statusLine();
 }
@@ -1046,6 +996,8 @@ async function openTask(id, tab) {
   openTaskId = id;
   openTab = tab || "overview";
   logState = { run: null, offset: 0, text: "" };
+  openAttempts.clear();
+  openWhy = null;
   $("#panel").hidden = false;
   await loadDetail();
   const task = state.tasks.find((t) => t.id === id);
@@ -1081,13 +1033,7 @@ function renderPanel() {
     const typed = $$("[data-q]", body).filter((el) => el.value !== el.defaultValue)
       .map((el) => [el.dataset.q, el.value]);
     const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.q : undefined;
-    const budgets = $("#budgets-form", body); // being changed: keep it
-    const active = document.activeElement;
     body.innerHTML = overviewHtml();
-    if (budgets && budgets.dataset.id === task.id && $("#budgets", body)) {
-      $("#budgets", body).replaceWith(budgets);
-      if (budgets.contains(active)) active.focus();
-    }
     for (const [q, value] of typed) {
       const el = $(`[data-q="${q}"]`, body);
       if (el) el.value = value;
@@ -1100,6 +1046,13 @@ function renderPanel() {
   }
   if (openTab === "log") renderLog(body);
   if (openTab === "changes") renderChanges(body);
+  if (openTab === "usage") renderTaskUsage(body);
+}
+
+function showTab(name) {
+  openTab = name;
+  $("#panel-body").innerHTML = "";
+  renderPanel();
 }
 
 const STATUS_NAMES = { drafting: "Claude is writing the prompt", hold: "On hold", queued: "In the queue", running: "Running", done: "Done", attention: "Needs attention", archived: "Archived" };
@@ -1114,7 +1067,7 @@ function runNowAttrs() {
 }
 
 function overviewHtml() {
-  const { task, runs, commits } = detail;
+  const { task, commits } = detail;
   const merge = detail.merge;
   const actions = [];
   if (merge && merge.ok) actions.push(["merge", `Merge into ${merge.base}`]);
@@ -1131,18 +1084,19 @@ function overviewHtml() {
   const after = task.after_title
     ? `<p>${task.waiting ? "Waits for" : "Starts after"} "${esc(numbered(task.after_task, task.after_title))}"${task.attempts ? "" : ": its branch starts from that task's branch, unless that one is merged already"}.</p>`
     : "";
-  const status = detail.waiting ? `Running, ${waitText(detail.waiting).replace(/^W/, "w")}` : STATUS_NAMES[task.status];
+  const limit = limitReached(task);
+  const note = limit ? limit.note : task.note;
   const agentName = AGENT_NAMES[task.agent || state.settings.default_agent] || "Claude";
   const agentNow = task.current_agent && (task.agent || state.settings.default_agent) === "either" ? `, now ${AGENT_NAMES[task.current_agent]}` : "";
-  parts.push(`<section><p>${esc(status)}, ${esc(task.priority_name)} priority. Project <span class="mono">${esc(task.project_dir)}</span>. Agent: ${esc(agentName)}${esc(agentNow)}.</p>
+  parts.push(`<section><p>${esc(STATUS_NAMES[task.status])}, ${esc(task.priority_name)} priority. Project <span class="mono">${esc(task.project_dir)}</span>. Agent: ${esc(agentName)}${esc(agentNow)}.</p>
     ${after}
-    ${task.note ? `<p class="note-box">${esc(task.note)}</p>` : ""}
+    ${limit ? `<p${task.status === "running" ? "" : ' class="note-box"'}>${esc(limit.text)}${limit.usage ? `${/[.]$/.test(limit.text) ? "" : "."} ${usageLink()}` : ""}</p>` : ""}
+    ${note ? `<p class="note-box">${esc(note)}</p>` : ""}
     ${task.status === "drafting" ? '<p class="drafting-mark">Claude is writing the prompt from your description. This usually takes 10 to 20 seconds.</p>' : ""}
     ${task.draft_error ? `<p class="note-box">${esc(task.draft_error)}<br>${task.draft_retry_at ? `${esc(draftRetryText(task))} Or retry the draft now, or write the prompt yourself.` : "Retry the draft, or write the prompt yourself."}</p>` : ""}
     <div class="actions-bar">${actions.map(([a, label]) => `<button class="btn small${ACTION_STYLES[a] || ""}" data-action="${a}"${a === "run-now" ? runNowAttrs() : ""}>${esc(label)}</button>`).join("")}</div></section>`);
   if (task.questions && task.questions.length && task.status !== "running") parts.push(questionsHtml(task));
   parts.push(overlapsHtml(task));
-  parts.push(budgetsHtml(task));
   if (task.description && (task.status === "drafting" || task.draft_error)) {
     parts.push(`<section><h3>Your description</h3><pre>${esc(task.description)}</pre></section>`);
   }
@@ -1161,17 +1115,28 @@ function overviewHtml() {
   } else if (!task.in_git) {
     parts.push("<section><p class=\"hint\">This folder is not a git repository, so the task runs in the folder itself, without a branch.</p></section>");
   }
-  if (runs.length) {
-    parts.push(`<section><h3>Attempts</h3><table><tr><th>Started</th><th>Took</th><th>Result</th><th>Exit</th><th>Agent</th><th>Session</th><th></th></tr>
-      ${runs.map((r) => `<tr><td>${when(r.started_at)}</td><td${r.ended_at ? "" : ` data-took="${esc(task.id)}" data-since="${r.started_at}"`}>${r.ended_at ? duration(r.worked) : `running, ${duration(workedOf(task.id, r.started_at))}`}</td>
-        <td>${esc(r.result || "")}</td><td>${r.exit_code ?? ""}</td>
-        <td>${esc(AGENT_NAMES[r.agent || "claude"] || r.agent)}</td>
-        <td title="${esc(r.session_note || "")}">${esc(r.session || "")}</td>
-        <td><button class="btn small" data-log="${r.id}">Log</button></td></tr>`).join("")}</table></section>`);
-  }
   if (detail.state_md) parts.push(`<section><h3>Progress notes (STATE.md)</h3><pre>${esc(detail.state_md)}</pre></section>`);
   parts.push(`<section><p class="hint">Task files: <span class="mono">${esc(detail.task_dir)}</span></p></section>`);
   return parts.join("");
+}
+
+function usageLink() {
+  return '<button type="button" class="link" data-open-tab="usage">Usage</button>';
+}
+
+// The notes of a task that a limit of its own or of the week stopped.
+const LIMIT_NOTE = /^(?:Not finished after \d+ five-hour windows?[.] Run again to continue[.]|weekly budget spent|the week is used up|weekly ceiling reached[^;]*)(; )?/;
+
+// What a task waits for or was stopped by, in the words of its card, and what
+// its note says besides; null when there is no such thing. "usage": it is a
+// limit, which the Usage tab explains.
+function limitReached(task) {
+  if (detail.waiting) return { text: waitText(detail.waiting), note: task.note, usage: detail.waiting.reason !== "usage-endpoint" };
+  if (!["queued", "hold", "attention"].includes(task.status)) return null;
+  const match = LIMIT_NOTE.exec(task.note || "");
+  const text = restText(task);
+  if (text) return { text, note: match ? task.note.slice(match[0].length) : task.note, usage: true };
+  return match ? { text: task.note, note: "", usage: true } : null;
 }
 
 // Why "Merge into <base>" is not offered; a conflict is explained in the merge check.
@@ -1304,7 +1269,7 @@ function editHtml() {
   const prompt = t.prompt || (t.description ? templateWith(t.description) : "");
   const opt = (value, label, current) => `<option value="${value}"${String(current ?? "") === value ? " selected" : ""}>${label}</option>`;
   return `<form id="edit-form" data-id="${esc(t.id)}" class="edit">
-    ${locked ? '<p class="note-box">The task is running. Only its weekly budget, "Use what I leave unused" and "Max 5-hour windows" can change now; stop it to edit the rest.</p>' : ""}
+    ${locked ? '<p class="note-box">The task is running; stop it to edit this. Its limits are in its Usage tab and can change at any time. ' + usageLink() + "</p>" : ""}
     ${drafting ? '<p class="note-box">Claude is writing the prompt. It can be edited once the draft is done.</p>' : ""}
     <label>Title <input name="title" value="${esc(t.title)}" ${locked || drafting ? "disabled" : ""}></label>
     <label>Prompt <textarea name="prompt" rows="16" ${locked || drafting ? "disabled" : ""}>${esc(prompt)}</textarea></label>
@@ -1318,16 +1283,11 @@ function editHtml() {
       <label>Priority <select name="priority" ${locked ? "disabled" : ""}>${opt("1", "High", t.priority)}${opt("2", "Normal", t.priority)}${opt("3", "Low", t.priority)}</select></label>
       <label>Model <input name="model" value="${esc(t.model || "")}" placeholder="Default" ${locked ? "disabled" : ""}></label>
       <label>Effort <select name="effort" ${locked ? "disabled" : ""}>${opt("", "Default", t.effort)}${["low", "medium", "high", "xhigh", "max"].map((e) => opt(e, e, t.effort)).join("")}</select></label>
-      <label>Max 5-hour windows <input name="max_windows" type="number" min="1" value="${esc(t.max_windows || "")}" placeholder="Default (${esc(state.settings.max_windows)})" title="How many 5-hour windows the task may use in all. If it is not finished after the last one, it goes to Needs attention and the next task starts."></label>
       <label>Continue the previous session <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is the setting in Settings, Queue" ${locked ? "disabled" : ""}>${opt("", `Default (${state.settings.resume_session ? "yes" : "no"})`, t.resume_session)}${opt("1", "Yes", t.resume_session)}${opt("0", "No", t.resume_session)}</select></label>
       <label>Agent <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left. Another agent starts a new session." ${locked ? "disabled" : ""}>${opt("", `Default (${esc(AGENT_NAMES[state.settings.default_agent] || "Claude")})`, t.agent)}${Object.entries(AGENT_NAMES).map(([v, l]) => opt(v, l, t.agent)).join("")}</select></label>
     </div>
-    <div class="row">
-      <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any" value="${esc(t.budget ?? "")}" placeholder="${esc(weekBudgetDefault())}" title="How much of the week the task may spend, over all its attempts"></label>
-      <label class="inline"><input name="use_leftover" type="checkbox" ${t.use_leftover ? "checked" : ""}> Use what I leave unused</label>
-    </div>
     <p class="form-error" id="edit-error" hidden></p>
-    <div class="actions"><button class="btn primary" type="submit">Save changes</button></div>
+    <div class="actions"><button class="btn primary" type="submit" ${locked ? "disabled" : ""}>Save changes</button></div>
   </form>`;
 }
 
@@ -1343,19 +1303,46 @@ function afterChoices(root, exceptId, current) {
 
 async function renderLog(body) {
   if (!body.querySelector(".log")) {
-    body.innerHTML = '<p class="hint" id="log-hint"></p><pre class="log" id="log"></pre>';
+    body.innerHTML = `<p class="hint" id="log-hint"><span id="log-which"></span><select id="log-run" aria-label="Attempt" hidden></select><span id="log-live"></span></p>
+      <pre class="log" id="log"></pre>`;
+    $("#log-run").addEventListener("change", (e) => {
+      logState = { run: Number(e.target.value), offset: 0, text: "" };
+      $("#log").textContent = "";
+      pollLog();
+    });
   }
   await pollLog();
+}
+
+// Which attempt the log is of; with several, a select of them.
+function showLogHint(data) {
+  const runs = detail ? detail.runs : [];
+  const several = runs.length > 1;
+  const select = $("#log-run");
+  select.hidden = !several;
+  $("#log-which").textContent = !data.run ? "The task has not run yet." : several ? "Attempt " : `Attempt log ${data.run}`;
+  $("#log-live").textContent = !data.run ? "" : several ? (data.running ? " live" : "") : `${data.running ? ", live" : ""}.`;
+  if (!several) return;
+  const html = runs.map((r) => `<option value="${r.id}">${esc(when(r.started_at))}, ${esc(resultOf(r))}</option>`).join("");
+  if (select.drawn !== html) {
+    select.innerHTML = html;
+    select.drawn = html;
+  }
+  select.value = String(data.run);
 }
 
 async function pollLog() {
   if (!openTaskId || openTab !== "log") return;
   const params = new URLSearchParams();
-  if (logState.run) params.set("run", logState.run);
-  if (logState.offset) params.set("offset", logState.offset);
+  const asked = logState;
+  const from = asked.offset;
+  if (asked.run) params.set("run", asked.run);
+  if (from) params.set("offset", from);
   try {
     const data = await api("GET", `/api/tasks/${encodeURIComponent(openTaskId)}/log?${params}`);
-    if (data.run !== logState.run) logState = { run: data.run, offset: 0, text: "" };
+    // Another attempt was chosen, or another answer was faster.
+    if (logState !== asked || asked.offset !== from) return;
+    logState.run = data.run;
     logState.text += data.text;
     logState.offset = data.offset;
     logState.running = data.running;
@@ -1364,11 +1351,265 @@ async function pollLog() {
     const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
     el.textContent = logState.text || "No log yet.";
     if (atBottom) el.scrollTop = el.scrollHeight;
-    $("#log-hint").textContent = data.run ? `Attempt log ${data.run}${data.running ? ", live" : ""}.` : "The task has not run yet.";
+    showLogHint(data);
   } catch (err) { /* try again on the next tick */ }
 }
 
 setInterval(() => { if (logState.running) pollLog(); }, 2000);
+
+// --- the task's Usage tab (design section 3) ---------------------------------
+
+const openAttempts = new Set(); // the attempts whose details are open
+let openWhy = null; // the value whose explanation is open
+const whyTexts = {}; // key -> the explanation of a value
+
+const ESTIMATE = "An estimate: it includes what you used while the task worked.";
+const USAGE_NOT_HOURS = "Usage, not hours: 1 is 100% of a window. Tasks stop at the common ceiling, so this can spread over more windows.";
+const NOT_RECORDED = "Not known: the attempt is from before this was recorded, or nightshift's figures could not be read.";
+const NOT_REPORTED = "Not known yet: nightshift has not reported it.";
+const NO_TIME = "Not known: its waits were not recorded, or the computer slept during it.";
+const SOME_MISSING = "What at least one attempt used is not known, so it was more.";
+
+// A value with an explanation: a tooltip, and a click or a tap writes it below.
+function why(key, label, text) {
+  whyTexts[key] = text;
+  return `<button type="button" class="why" data-why="${key}" data-key="why-${key}" title="${esc(text)}" aria-expanded="${openWhy === key}">${label}</button>`;
+}
+
+// The explanation that is open, when it belongs to a value of this part.
+function whyLine(part) {
+  return openWhy && openWhy.startsWith(part) && whyTexts[openWhy]
+    ? `<p class="hint why-text">${esc(whyTexts[openWhy])}</p>` : "";
+}
+
+// What a task used of its agent's week, over all its attempts, or null when
+// that is not known.
+function usedThisWeek(task) {
+  const live = (state.runner.tasks || []).find((r) => r.task_id === task.id);
+  if (live && live.week_spent != null) return live.week_spent;
+  const cache = detail.usage.agent === "codex" ? state.codex_usage : state.usage;
+  const runs = cache && cache.usage && cache.usage.runs;
+  if (!runs) return null;
+  return Object.values(runs).filter((r) => r && r.key === task.id)
+    .reduce((total, r) => total + (Number(r.week_spent) || 0), 0);
+}
+
+const canStillRun = (task) => !["done", "archived"].includes(task.status);
+
+function limitRow(key, name, used, limit, text, explanation) {
+  const part = used == null ? 0 : Math.min(100, (100 * used) / limit);
+  return `<div class="limit-row"><span>${esc(name)}</span>
+    <div class="meter-track"><div class="meter-fill${part >= 100 ? " over" : ""}" style="width: ${part}%"></div></div>
+    ${why(key, esc(text), explanation)}</div>`;
+}
+
+function taskLimitsHtml(task) {
+  if (task.status === "archived") return "";
+  const { agent, windows, agents, has_window: hasWindow } = detail.usage;
+  const most = Number(task.max_windows || state.settings.max_windows);
+  const change = '<button class="btn small" type="button" data-limits="open" data-key="limits">Change</button>';
+  if (!canStillRun(task)) {
+    return `<h3>Limits</h3><div class="limit-end"><span>Limits if it runs again: ${pct1(task.budget ?? state.settings.budget)} of a week, ${plural(most, "window")}, ${task.use_leftover ? "uses" : "does not use"} what you leave unused</span>${change}</div>`;
+  }
+  const used = usedThisWeek(task);
+  const either = (task.agent || state.settings.default_agent) === "either";
+  const named = agent !== "claude" || either || agents.some((a) => a.agent !== agent);
+  const counts = hasWindow
+    ? "A window counts when it is over for the task and the task got at least half of it; smaller parts are added up. Run again starts a new count."
+    : "This plan has no 5-hour window: every 5 hours of work count as one. Run again starts a new count.";
+  return `<h3>Limits</h3>
+    ${limitRow("limit-week", `This week${named ? `, ${AGENT_NAMES[agent]}` : ""}`, used, task.budget ?? state.settings.budget, ofBudget(task, used), used == null ? "Not known: the usage could not be read." : ESTIMATE)}
+    ${limitRow("limit-windows", "Counted 5-hour windows", windows, most, `${windows} of ${most}`, counts)}
+    ${whyLine("limit-")}
+    ${task.status === "attention" && windows >= most ? "<p>The windows are used up. Run again starts a new count.</p>" : ""}
+    <div class="limit-end"><span>Uses what you leave unused: ${task.use_leftover ? "yes" : "no"}</span>${change}</div>`;
+}
+
+function limitsFormHtml(task) {
+  return `<h3>Limits</h3><form id="limits-form" data-id="${esc(task.id)}" novalidate>
+    <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any" value="${esc(task.budget ?? "")}" placeholder="Default (${esc(pct1(state.settings.budget))})"></label>
+    <label>Max 5-hour windows <input name="max_windows" type="number" min="1" step="1" value="${esc(task.max_windows || "")}" placeholder="Default (${esc(state.settings.max_windows)})"></label>
+    <label class="inline"><input name="use_leftover" type="checkbox" ${task.use_leftover ? "checked" : ""}> Use what I leave unused</label>
+    <div class="limits-actions"><button class="btn small primary" type="submit">Save</button>
+      <button class="btn small ghost" type="button" data-limits="close">Cancel</button></div>
+    <small class="hint">An empty field is the default: ${esc(pct1(state.settings.budget))} of a week, ${esc(plural(Number(state.settings.max_windows), "window"))}.</small>
+  </form>`;
+}
+
+function closeLimits() {
+  $("#limits-form").remove();
+  renderPanel();
+  const change = $('[data-limits="open"]');
+  if (change) change.focus();
+}
+
+async function saveLimits(form) {
+  if (!form.reportValidity()) return;
+  // Only what was changed here: the rest may have changed elsewhere meanwhile.
+  const changes = {};
+  for (const input of [form.budget, form.max_windows]) {
+    if (input.value !== input.defaultValue) changes[input.name] = input.value;
+  }
+  const leftover = form.use_leftover;
+  if (leftover.checked !== leftover.defaultChecked) changes.use_leftover = leftover.checked;
+  if (Object.keys(changes).length
+      && !(await act(api("PATCH", `/api/tasks/${encodeURIComponent(form.dataset.id)}`, changes), "Limits saved."))) return;
+  if (!form.isConnected) return;
+  form.remove(); // so that drawing the panel again does not keep it
+  await loadDetail();
+  const change = $('[data-limits="open"]');
+  if (change) change.focus();
+}
+
+// A percent of a window or a week: whole points, below 1 with a decimal.
+const points = (v) => (v < 1 ? Math.round(v * 10) / 10 : Math.round(v));
+
+// "~34%" of a 5-hour window, or above that "~3.1 windows".
+const windowCell = (v) => (points(v) > 100 ? `~${(v / 100).toFixed(1)} windows` : `~${points(v)}%`);
+
+// The figures of one agent: a line of values, or "" when none is known.
+function usedParts(a, weekInLimits) {
+  const parts = [];
+  const add = (name, total, text, explanation) => {
+    const label = total.value == null ? "-" : `${total.missing ? "at least " : ""}${text(total.value)[0]}`;
+    const about = total.value == null ? NOT_RECORDED : `${explanation}${total.missing ? ` ${SOME_MISSING}` : ""}`;
+    parts.push({ known: total.value != null, html: `<span>${why(`used-${a.agent}-${name}`, label, about)} ${total.value == null ? text(0)[1] : text(total.value)[1]}</span>` });
+  };
+  if (a.has_window) {
+    add("window", a.window, (v) => (points(v) > 100 ? [`~${(v / 100).toFixed(1)}`, "full 5-hour windows"] : [`~${points(v)}%`, "of a 5-hour window"]), USAGE_NOT_HOURS);
+  }
+  if (!weekInLimits) add("week", a.week, (v) => [`~${pct1(v)}`, "of a week"], ESTIMATE);
+  return parts.some((p) => p.known) ? parts.map((p) => p.html).join("") : "";
+}
+
+function usedHtml(task) {
+  const { runs, usage } = detail;
+  if (!runs.length) return task.status === "archived" ? '<h3>Used</h3><p class="hint">It never ran.</p>' : "";
+  const running = runs.find((r) => r.ended_at == null);
+  const done = usage.worked;
+  let worked = "";
+  if (running) worked = `${done.missing ? "at least " : ""}<span data-worked="${esc(task.id)}" data-since="${running.started_at}" data-plus="${done.value || 0}">${duration((done.value || 0) + workedOf(task.id, running.started_at))}</span>`;
+  else if (done.value != null) worked = `${done.missing ? "at least " : ""}${duration(done.value)}`;
+  const several = usage.agents.length > 1;
+  const lines = usage.agents.map((a) => {
+    // The same figure as in Limits, when Limits shows one. Next to another
+    // agent it stays when it is all there is to say of this one.
+    const same = a.this_week && a.agent === usage.agent && canStillRun(task) && usedThisWeek(task) != null
+      && (a.has_window || !several);
+    const parts = usedParts(a, same);
+    return parts && `<div class="used-line">${several ? `<span>${AGENT_NAMES[a.agent]}:</span>` : ""}${parts}</div>`;
+  });
+  if (!worked && !lines.some(Boolean)) return `<h3>Used</h3><p class="hint">What it used was not recorded: it ran before that was kept.</p>`;
+  const time = `<span>Worked ${done.missing ? why("used-worked", worked || "-", NO_TIME) : worked}</span>`;
+  const figures = several ? `<div class="used-line">${time}</div>${lines.join("")}`
+    : `<div class="used-line">${time}${lines[0].replace(/^<div class="used-line">|<[/]div>$/g, "")}</div>`;
+  return `<h3>Used</h3>${figures}${whyLine("used-")}`;
+}
+
+const resultOf = (r) => (r.ended_at == null ? "running" : r.result || "-");
+
+// The exit code, session and (when asked for) agent of an attempt.
+function attemptDetails(r, withAgent) {
+  const parts = [];
+  if (r.ended_at != null) parts.push(`exit code ${r.exit_code ?? why(`a${r.id}-exit`, "-", "None: the service stopped while the attempt ran.")}`);
+  const note = r.session_note ? (r.session === "continued" ? `Continued the session ${r.session_note}.` : `Started a new session: ${r.session_note}.`) : "";
+  parts.push(`session ${!r.session ? why(`a${r.id}-session`, "-", "Not recorded for an attempt from this long ago.") : note ? why(`a${r.id}-session`, esc(r.session), note) : esc(r.session)}`);
+  if (withAgent) parts.push(`agent ${esc(AGENT_NAMES[r.agent || "claude"] || r.agent)}`);
+  return parts.join(", ");
+}
+
+function logButton(r) {
+  return `<button class="btn small" type="button" data-log="${r.id}" data-key="log-${r.id}">Log</button>`;
+}
+
+function attemptsHtml(task) {
+  const { runs, usage } = detail;
+  if (!runs.length) return "";
+  if (runs.length === 1) {
+    const r = runs[0];
+    return `<h3>Attempt</h3><div class="limit-end"><span>Started ${esc(when(r.started_at))}, ${esc(resultOf(r))}, ${attemptDetails(r, (r.agent || "claude") !== "claude")}</span>${logButton(r)}</div>${whyLine(`a${r.id}-`)}`;
+  }
+  const windowed = new Set(usage.agents.filter((a) => a.has_window).map((a) => a.agent));
+  const rows = runs.map((r) => {
+    const live = r.ended_at == null;
+    const cell = (name, value, text, reason) => (value == null ? why(`a${r.id}-${name}`, "-", reason) : text(value));
+    const missing = live ? NOT_REPORTED : NOT_RECORDED;
+    const worked = live
+      ? `<span data-worked="${esc(task.id)}" data-since="${r.started_at}" data-plus="0">${duration(workedOf(task.id, r.started_at))}</span>`
+      : cell("worked", r.worked, duration, NO_TIME);
+    const inWindow = windowed.has(r.agent || "claude") ? cell("window", r.window_spent, windowCell, missing)
+      : cell("window", null, null, "This plan has no 5-hour window.");
+    const open = openAttempts.has(r.id);
+    return `<tr data-attempt="${r.id}"><td><button type="button" class="open-attempt" aria-expanded="${open}" data-key="attempt-${r.id}">${esc(when(r.started_at))}</button></td>
+      <td data-label="worked">${worked}</td>${windowed.size ? `<td data-label="5-hour window">${inWindow}</td>` : ""}
+      <td data-label="week">${cell("week", r.spent, (v) => `~${pct1(v)}`, missing)}</td>
+      <td>${esc(resultOf(r))}</td><td>${logButton(r)}</td></tr>
+      ${open || whyLine(`a${r.id}-`) ? `<tr class="attempt-more"><td colspan="6">${open ? `<p>${attemptDetails(r, true).replace(/^./, (c) => c.toUpperCase())}</p>` : ""}${whyLine(`a${r.id}-`)}</td></tr>` : ""}`;
+  }).join("");
+  return `<h3>Attempts</h3><table class="attempts"><thead><tr><th>Started</th><th>Worked</th>${windowed.size ? "<th>5-hour window</th>" : ""}<th>Week</th><th>Result</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// Only the parts that changed are drawn again, never the limits while they are
+// being edited, so what is typed, opened or focused stays.
+function renderTaskUsage(body) {
+  const task = detail.task;
+  const limits = ["limits", taskLimitsHtml(task)];
+  const used = ["used", usedHtml(task)];
+  const parts = [...(canStillRun(task) ? [limits, used] : [used, limits]), ["attempts", attemptsHtml(task)]].filter(([, html]) => html);
+  const active = document.activeElement;
+  const key = body.contains(active) && active.dataset.key;
+  const form = $("#limits-form", body);
+  const editing = form && form.dataset.id === task.id && limits[1] ? form.parentElement : null;
+  const order = parts.map(([name]) => name).join(" ");
+  let box = $("#task-usage", body);
+  if (!box || box.dataset.id !== task.id || box.dataset.order !== order) {
+    body.innerHTML = `<div id="task-usage" data-id="${esc(task.id)}" data-order="${order}">${parts.map(([name]) => `<section data-part="${name}"></section>`).join("")}</div>`;
+    box = $("#task-usage", body);
+    if (editing) $('[data-part="limits"]', box).replaceWith(editing);
+  }
+  for (const [name, html] of parts) {
+    const section = $(`[data-part="${name}"]`, box);
+    if (section === editing || section.drawn === html) continue;
+    section.innerHTML = html;
+    section.drawn = html;
+  }
+  if (document.activeElement === active) return;
+  if (editing && editing.contains(active)) active.focus();
+  else if (key) {
+    const again = $(`[data-key="${key}"]`, body);
+    if (again) again.focus();
+  }
+}
+
+// A click in the tab; true when it was for something of its own.
+function usageClick(target) {
+  const limits = target.closest("[data-limits]");
+  if (limits && limits.dataset.limits === "close") {
+    closeLimits();
+    return true;
+  }
+  if (limits) {
+    const section = $('[data-part="limits"]');
+    section.innerHTML = limitsFormHtml(detail.task);
+    section.drawn = null;
+    $("#limits-form").budget.focus();
+    return true;
+  }
+  const explained = target.closest("[data-why]");
+  if (explained) {
+    openWhy = openWhy === explained.dataset.why ? null : explained.dataset.why;
+    renderPanel();
+    return true;
+  }
+  const attempt = target.closest("[data-attempt]");
+  if (attempt && !target.closest("[data-log]")) {
+    const id = Number(attempt.dataset.attempt);
+    if (!openAttempts.delete(id)) openAttempts.add(id);
+    renderPanel();
+    return true;
+  }
+  return false;
+}
 
 async function renderChanges(body) {
   const { task, files } = detail;
@@ -1402,25 +1643,15 @@ function setupPanel() {
   $("#panel-tabs").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-tab]");
     if (!b) return;
-    openTab = b.dataset.tab;
-    $("#panel-body").innerHTML = "";
-    renderPanel();
+    showTab(b.dataset.tab);
   });
   $("#panel-body").addEventListener("click", async (e) => {
     const action = e.target.closest("[data-action]");
     const copy = e.target.closest("[data-copy]");
     const log = e.target.closest("[data-log]");
-    const budgets = e.target.closest("[data-budgets]");
-    if (budgets) {
-      if (budgets.dataset.budgets === "open") {
-        $("#budgets").outerHTML = budgetsFormHtml(detail.task);
-        $("#budgets-form").budget.focus();
-      } else {
-        $("#budgets-form").remove();
-        renderPanel();
-      }
-      return;
-    }
+    const link = e.target.closest("[data-open-tab]");
+    if (link) return showTab(link.dataset.openTab);
+    if (openTab === "usage" && usageClick(e.target)) return;
     const answers = e.target.closest("[data-answers]");
     if (answers) return saveAnswers(answers.dataset.answers === "queue");
     const resolve = e.target.closest("[data-resolve]");
@@ -1442,16 +1673,12 @@ function setupPanel() {
     }
     if (log) {
       logState = { run: Number(log.dataset.log), offset: 0, text: "" };
-      openTab = "log";
-      $("#panel-body").innerHTML = "";
-      renderPanel();
+      showTab("log");
     }
     if (!action) return;
     const name = action.dataset.action;
     if (name === "write") {
-      openTab = "edit";
-      $("#panel-body").innerHTML = "";
-      renderPanel();
+      showTab("edit");
       selectHint($("#edit-form").prompt);
       return;
     }
@@ -1473,10 +1700,9 @@ function setupPanel() {
     else loadDetail();
   });
   $("#panel-body").addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && e.target.closest("#budgets-form")) {
-      e.stopPropagation(); // only the budget closes, not the panel
-      $("#budgets-form").remove();
-      renderPanel();
+    if (e.key === "Escape" && e.target.closest("#limits-form")) {
+      e.stopPropagation(); // only the form closes, not the panel
+      closeLimits();
       return;
     }
     if (e.key === "Enter" && e.target.matches("[data-q]")) {
@@ -1485,9 +1711,9 @@ function setupPanel() {
     }
   });
   $("#panel-body").addEventListener("submit", async (e) => {
-    if (e.target.id === "budgets-form") {
+    if (e.target.id === "limits-form") {
       e.preventDefault();
-      saveBudgets(e.target);
+      saveLimits(e.target);
       return;
     }
     if (e.target.id !== "edit-form") return;
@@ -1495,12 +1721,9 @@ function setupPanel() {
     const form = new FormData(e.target);
     const changes = {};
     for (const [k, v] of form.entries()) {
-      if (k === "use_leftover") continue;
       const before = detail.task[k];
       if (String(before ?? "") !== String(v)) changes[k] = v;
     }
-    const leftover = e.target.use_leftover.checked;
-    if (Boolean(detail.task.use_leftover) !== leftover) changes.use_leftover = leftover;
     if (!Object.keys(changes).length) return toast("Nothing changed.");
     const problem = "prompt" in changes ? templateProblem(changes.prompt) : "";
     if (problem) {
@@ -2272,7 +2495,7 @@ async function refresh() {
     data.receivedAt = Date.now();
     state = data;
     render();
-    if (openTaskId && openTab !== "edit" && openTab !== "log") loadDetail();
+    if (openTaskId && openTab !== "edit") loadDetail();
   } catch (err) {
     $("#status-line").textContent = `The board cannot reach the service: ${err.message}`;
   }
