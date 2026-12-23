@@ -106,9 +106,9 @@ def read_claude(timeout=TIMEOUT) -> list[dict]:
 
 def read_codex() -> list[dict]:
     """The models that Codex lists, from the file where it keeps them; none without it."""
-    folder = os.environ.get("CODEX_HOME") or "~/.codex"
+    folder = Path(os.environ.get("CODEX_HOME") or "~/.codex").expanduser()
     try:
-        data = json.loads((Path(folder).expanduser() / "models_cache.json").read_text("utf-8"))
+        data = json.loads((folder / "models_cache.json").read_text("utf-8"))
     except (OSError, ValueError, RecursionError):
         return []
     found = data.get("models") if isinstance(data, dict) else None

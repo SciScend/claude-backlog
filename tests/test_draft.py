@@ -81,8 +81,11 @@ def test_draft_uses_the_draft_settings(repo, claude_call):
     draft.draft("x", str(repo), "", conf["draft_model"], conf["draft_effort"])
     args = claude_call()["args"]
     assert "--model" not in args and "--effort" not in args
+    # Any model of the list, also an older one by its full name.
+    for name in ("fable", "claude-opus-5-5"):
+        assert settings.update(conn, {"draft_model": name})["draft_model"] == name
     with pytest.raises(ValueError):
-        settings.update(conn, {"draft_model": "gpt"})
+        settings.update(conn, {"draft_model": 5})
     with pytest.raises(ValueError):
         settings.update(conn, {"draft_effort": "huge"})
     conn.close()
