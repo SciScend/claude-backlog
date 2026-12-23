@@ -309,10 +309,10 @@ time and keeps every group's label above its cards.
   header says "waiting until <time>, <left> left" after the task's name.
   The time worked stands still while nightshift waits ("worked 1h12m" on
   the card) and goes on when the wait ends: it is the attempt's time
-  without its waits, from the same events. The Attempts table in the
-  detail panel and the report give each attempt's time the same way;
-  backlog records what an attempt waited when it ends (attempts from
-  before that was recorded keep their whole time).
+  without its waits, from the same events. The task's Usage tab
+  and the report give each attempt's time the same way; backlog records
+  it when the attempt ends (for attempts from before that was recorded
+  it is not known, and the tab says "-").
   Each running card has **Pause** (section 4, "Pausing one task").
   A queued card that waits for a limit says which one it is and when it
   tries again: "Weekly budget spent; tries again Mon 09:00", or "Weekly
@@ -357,44 +357,105 @@ edge. All of them stay within the window, the description or prompt field
 takes the extra height, and the size lasts until the page is reloaded.
 The phone layout has no resizing.
 
-Clicking a card opens a side panel:
+Clicking a card opens a side panel with five tabs: **Overview**, **Prompt
+and settings**, **Log**, **Changes** and **Usage** (next part). Each fact has
+one place in it; a tab that needs a fact of another one links to it.
 
-- after a draft, Claude's questions with their assumptions and an answer
-  field each; after a failed draft, the error with "Retry the draft" and
-  "Write it myself";
-- the prompt and all settings, editable while the task is not running
-  (its weekly budget, "use what I leave unused" and "Max 5-hour windows"
-  also while it runs);
-- in the overview, one line: what the task has used of the week against
-  its weekly budget, and **Change**, which opens the budget for editing in
-  place (also while the task runs):
+- **Overview**:
+  - after a draft, Claude's questions with their assumptions and an answer
+    field each; after a failed draft, the error with "Retry the draft" and
+    "Write it myself";
+  - `SUMMARY.md` rendered, when there is one, and the progress notes
+    (`STATE.md`);
+  - the branch: name, base commit, number of commits, and the merge check
+    (which branches it conflicts with, and in which files), with "Update with
+    Claude" or "Combine with Claude";
+  - for a task that has not started, the files it shares with other
+    unmerged tasks, with "Start after it";
+  - buttons: Run now (in the queue; first in the row, in the same colour as
+    Run now in the header; section 4, "Run now on a task"), Run next, Hold,
+    Pause (running), Resume (paused), Start fresh
+    (section 6, "Continuing the session"), Retry,
+    Merge into <base branch>, Archive,
+    Delete, Open worktree folder, Copy merge command (section 6, "After a
+    task");
+  - no usage figures. When a task waits, rests or stopped because of a
+    limit, it shows the same text as the card ("Weekly budget spent; tries
+    again 14:20") and a link **Usage**, which opens that tab.
+- **Prompt and settings**: title, prompt, folder, "start after", priority,
+  model, effort, session and agent, editable while the task is not running.
+  While it runs the tab is locked as a whole, and a note says that the limits
+  are in the task's Usage tab.
+- **Log**: the full log of an attempt, live while it runs. With more than one
+  attempt a small select in the line above it chooses one.
+- **Changes**: the changed files with a diff view.
 
-  ```
-  This week   ~4% of 25%      [Change]
-  ```
+### The task's Usage tab
 
-  The tilde says that the used value is an estimate (section 4, "Ceilings
+Everything about what a task may use, will probably use and used, and only
+here (Settings has a tab with the same name; the texts say "the task's Usage
+tab" where the two could be confused). It answers three questions at a look:
+how much has this task used, how near is it to its limits, was that more or
+less than expected. The order is Limits, Used or Forecast, Attempts while the
+task can still run; for a done or archived task Used comes first.
+
+**Limits**, one row each, with a thin bar like those of the header:
+
+```
+This week                 [####------------]   ~4% of 25%
+Counted 5-hour windows    [###-------------]   1 of 6
+Uses what you leave unused: yes                    [Change]
+```
+
+- The tilde says that the used value is an estimate (section 4, "Ceilings
   and budgets"); a tooltip explains it. It stands wherever the board or
-  the report shows what a task or an attempt used, never before the budget,
-  and not on the header's bars, which show Anthropic's own figures. A value
-  that is not known is "-";
+  the report shows what a task or an attempt used, never before a limit,
+  and not on the header's bars, which show Anthropic's own figures.
+- The windows are a count, not usage (section 4, "How long a task may
+  work"). While the task runs, the windows that nightshift reports for this
+  attempt are added. When they are used up the row says that Run again starts
+  a new count.
+- **Change** opens the three values in place, also while the task runs. An
+  empty field is the default, which is named.
+- The week row names its agent when it is not clear ("This week, Codex").
+- Done: one line without bars, "Limits if it runs again: ...", with Change.
+  Archived: no limits.
 
-- `SUMMARY.md` rendered, when there is one;
-- the branch: name, base commit, list of commits, changed files with a
-  diff view, and the merge check (which branches it conflicts with, and in
-  which files), with "Update with Claude" or "Combine with Claude";
-- for a task that has not started, the files it shares with other
-  unmerged tasks, with "Start after it";
-- the runs: start, end, result, nightshift exit code, whether it continued
-  the previous session or started fresh, link to the log;
-- the full log of the running attempt, live;
-- buttons: Run now (in the queue; first in the row, in the same colour as
-  Run now in the header; section 4, "Run now on a task"), Run next, Hold,
-  Pause (running), Resume (paused), Start fresh
-  (section 6, "Continuing the session"), Retry,
-  Merge into <base branch>, Archive,
-  Delete, Open worktree folder, Copy merge command (section 6, "After a
-  task").
+**Used**, once an attempt has started, for all attempts together:
+
+```
+Worked 2h 10m    ~34% of a 5-hour window    ~3% of a week
+Expected ~10-25%: more than expected
+```
+
+- Above 100% it is "~3.1 full 5-hour windows". The week is left out when
+  Limits shows the same figure: all attempts began after the last weekly
+  reset, and Limits has its bars.
+- A total in which an attempt is not known says "at least ~34%".
+- "Expected" is the forecast stored at the first start. Until the task is
+  done for the first time it only says "so far", and never "less": the task
+  may still use more. A task without a stored forecast has no such line.
+- With attempts of both Claude and Codex there is one line per agent; only
+  the time is added up, and nothing is compared with the forecast, since a
+  percent of the two is not the same amount.
+- A plan without a 5-hour window has no 5-hour figures; usage and forecast
+  are in percent of a week.
+
+**Forecast**, in the place of Used before the first start: "Will probably use
+~3-15% of a 5-hour window (from 24 finished tasks, 6 of this project)."
+Section 5, "The forecast", says how it is made.
+
+**Attempts**, newest first: started, worked, 5-hour window, week, result and
+Log; a click on one opens its exit code, session and agent. A single attempt
+is one line without the figures that Used shows already.
+
+A value that is not known is "-", with the reason as a tooltip, and is never
+replaced by another one: without recorded waits the working time is "-", not
+the time between start and end. A tooltip here is a button too: a click or a
+tap writes its text below the line. What I opened or typed, and the focus,
+survive a redraw of the panel. In a narrow panel an attempt is two lines, and
+at phone width "Prompt and settings" is called "Prompt", so that all five tabs
+fit.
 
 ### New task form
 
@@ -1153,6 +1214,9 @@ continued, or why it started fresh), section 6, "Continuing the session";
 `agent`; `waited` (seconds nightshift waited out limits); and, for the
 history (below), `weight`, `window_spent`, `worked`, `model` and `effort`.
 
+**forecasts**: what a task was expected to use when it first started ("The
+forecast", below).
+
 An attempt from when a task could have a 5-hour budget may have the result
 `window-budget` (exit `8`); it is still shown, and the next attempt still
 continues its session.
@@ -1173,10 +1237,9 @@ no turns: a task works until it is done or its windows are used up (section
 ### The history of the usage
 
 Backlog keeps for good what each attempt used and how each 5-hour window
-ended. It is only recorded: nothing starts because of it, and the board uses
-it only for the line of the next part. It is there because two things are planned that need a history
-which nothing else keeps: extra tasks near the end of a 5-hour window whose
-usage would be lost, and perhaps forecasts on the cards. nightshift's ledger
+ended. It is only recorded: nothing starts because of it. The board shows it in the task's
+Usage tab, and works out from it the forecast and the line about extra tasks (the
+next two parts). Nothing else keeps it: nightshift's ledger
 forgets a run 7 days after it ended, and nobody recorded how a window ended.
 All values are numbers, ids and codes.
 
@@ -1238,6 +1301,57 @@ window.
 This runs in a thread of the service (`history.Recorder`), apart from the
 runner. An error in it is logged and never reaches a task. With the queue off
 and no window open it starts no process and makes no request.
+
+### The forecast
+
+Before a task starts for the first time, its Usage tab says what it will
+probably use, from what finished tasks used. The table `forecasts` keeps the
+forecast of that moment, one row per task, never changed afterwards: `task_id`,
+`at`, `agent`, `model`, `effort`, `mean`, the range as weight (`weight_low`,
+`weight_high`), in percent of a 5-hour window (`window_low`, `window_high`) and
+of a week (`week_low`, `week_high`; empty when it cannot be converted), and
+from how many tasks it was made (`tasks`, `own`). A task that started without
+a forecast has none, and none is worked out afterwards.
+
+```
+in the natural logarithm of a task's weight:
+mean(group) = (n x average(group) + 5 x mean(parent group)) / (n + 5)
+groups      = all tasks of the agent (plain average, no parent)
+              -> same model and effort -> same project too
+error       = ln(actual weight) - mean at that time
+range       = exp(mean + 20% point of the errors) to exp(mean + 80% point)
+```
+
+- **What it learns from**: tasks with a `done` attempt, archived ones too, in
+  which every attempt up to the first `done` has a known weight and the same
+  agent. Their sum counts. Unfinished tasks are left out, because what they
+  would have used is not known. Long tasks are more often unfinished, so the
+  forecast is too low for them; the tooltip says so.
+- **The errors** are those of the stored forecasts of the finished tasks;
+  while there are fewer than 10 of those, each task against the mean that the
+  other tasks give for it. About 3 of 5 tasks should end inside the range.
+- **Model and effort** are those of the first attempt; for a task that has not
+  run, its settings with the defaults filled in. The model is compared by its
+  family (opus, sonnet, haiku, fable): a task names an alias, an attempt
+  records the full name that the session reported. When neither the task nor
+  the settings name one, it is that of the agent's latest attempt of a task
+  that named none. The project is the project folder.
+- **Percent** = weight / ratio, where ratio = sum of weight / sum of percent
+  over the agent's last 20 attempts that have both and more than 0%. The weekly
+  percent the same way; it is shown where the plan has no 5-hour window.
+- There is **no forecast** with under 10 tasks of the agent to learn from, or
+  without a ratio.
+- Less, within or more compares the percent that is shown, up to the first
+  `done`: attempts after Run again were not forecast.
+- An "either" task that has not run is forecast for the agent it would use
+  first, and the sentence names it.
+- It corrects itself, because each finished task moves the means. There is no
+  correction factor on top of that: it would count each error twice.
+
+**Why this is not usage or budget logic** (section 13: that is nightshift's
+job): nothing is decided from it. No task is started, ordered, stopped or
+warned about because of a forecast. It is a summary of backlog's own history,
+which nightshift does not have, since its ledger forgets a run after 7 days.
 
 ### Extra tasks near the end of a window
 
@@ -1476,8 +1590,8 @@ Otherwise (the first attempt, after done, after other attention, ...) the attemp
 starts fresh, and `session-id` is deleted first, so an attempt that ends
 before its first session cannot hand an older session on. Each attempt
 records in `runs.session` and `runs.session_note` whether it continued a
-session (and which) or started fresh (and why); the Attempts table in
-the task's panel shows it. When nightshift could not resume the session
+session (and which) or started fresh (and why); the attempts in
+the task's Usage tab show it. When nightshift could not resume the session
 and started afresh (a `resume-failed` event), the attempt is recorded as fresh,
 "the session could not be continued".
 
@@ -2009,6 +2123,16 @@ Decided in review (2026-10-18):
     first: the rule is evaluated and logged for about 4 weeks (section 5,
     "Extra tasks near the end of a window", with the numbers to decide by).
     There is no setting to switch it on.
+23. **A Usage tab for a task, with a forecast for information** (2026-12-23).
+    What a task may use and what it used was spread over Overview (the budget,
+    the attempts), Prompt and settings (the windows) and the log, so "is this a
+    lot?" had no answer in one place. Now each of these facts stands only in
+    the task's Usage tab (section 3), and what other tabs need of them is a
+    link. The cards stay as they are: fuller cards are harder to scan. Item 20
+    rejected forecasts for deciding what to start; this one decides nothing
+    (section 5, "The forecast"). It is a range and not one number, because
+    tasks differ by a factor of several, and it is kept from the first start,
+    since a forecast made afterwards would always look good.
 
 ## 15. Other agents (Codex)
 

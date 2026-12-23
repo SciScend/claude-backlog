@@ -17,7 +17,7 @@ from claude_backlog import paths
 
 __all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 
 
 def _one_limit(conn) -> None:
@@ -268,6 +268,26 @@ MIGRATIONS = {
     17: _one_limit,
     18: _history,
     19: _extra_tasks,
+    # What a task was expected to use when it first started (design section 5,
+    # "The forecast"). Tasks from before have none.
+    20: """
+    CREATE TABLE forecasts (
+        task_id TEXT PRIMARY KEY REFERENCES tasks (id) ON DELETE CASCADE,
+        at REAL NOT NULL,
+        agent TEXT NOT NULL,
+        model TEXT,
+        effort TEXT,
+        mean REAL NOT NULL,
+        weight_low REAL NOT NULL,
+        weight_high REAL NOT NULL,
+        window_low REAL,
+        window_high REAL,
+        week_low REAL,
+        week_high REAL,
+        tasks INTEGER NOT NULL,
+        own INTEGER NOT NULL
+    );
+    """,
 }
 
 

@@ -4,6 +4,20 @@
 
 First version.
 
+- A task's panel has a new tab, **Usage** (design section 3, "The task's Usage
+  tab"): its limits, what it used in all, and its attempts. The weekly budget, "Use
+  what I leave unused", "Max 5-hour windows" and the table of attempts are now only
+  there, not in Overview or Prompt and settings; the limits can still change while
+  the task runs. A task that waits or stopped at a limit says so in Overview as on
+  its card, with a link to the tab.
+  - A forecast from the finished tasks says what a task will probably use before it
+    starts, and later whether it used less or more (design section 5, "The
+    forecast"). It needs 10 finished tasks with recorded usage, and nothing is
+    decided from it.
+  - The working time of an attempt whose waits were not recorded is "-" now, not
+    the time between its start and end.
+  - The Log tab can show the log of any attempt.
+  - Database schema 20.
 - Settings, Usage says what extra tasks near the end of a 5-hour window would
   have saved in the last 28 days (design section 5, "Extra tasks near the end
   of a window"). A rule is evaluated at each new usage reading while a task

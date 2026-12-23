@@ -768,13 +768,14 @@ def test_the_running_time_leaves_the_waits_out(client, plain_dir, backlog_home):
         assert value == pytest.approx(900 - 300)
     # A finished attempt gives the time it worked, without what it waited.
     client.service.runner.tasks = []
-    conn.execute("UPDATE runs SET ended_at = ?, waited = 300", (start + 1000,))
+    conn.execute("UPDATE runs SET ended_at = ?, waited = 300, worked = 700",
+                 (start + 1000,))
     tasks.set_status(conn, t["id"], "done")
     assert client.get(f"/api/tasks/{t['id']}").json()["runs"][0]["worked"] == 700
     assert client.get(f"/api/tasks/{t['id']}/log").json()["worked"] == 700
-    # Attempts recorded before the waits were: all their time.
-    conn.execute("UPDATE runs SET waited = NULL")
-    assert client.get(f"/api/tasks/{t['id']}").json()["runs"][0]["worked"] == 1000
+    # Attempts recorded before the waits were: not known, and not all their time.
+    conn.execute("UPDATE runs SET waited = NULL, worked = NULL")
+    assert client.get(f"/api/tasks/{t['id']}").json()["runs"][0]["worked"] is None
 
 
 def test_pause_and_resume(client, plain_dir):

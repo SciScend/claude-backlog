@@ -740,7 +740,7 @@ body.dragging .col-queue.is-empty .empty { display: none; }
 .panel-tabs button.active, .tabs button.active { color: var(--ink); border-bottom-color: var(--accent); }
 .panel-tabs button:focus-visible, .tabs button:focus-visible { outline-offset: -2px; }
 .panel-body { flex: 1; overflow: auto; padding: var(--s5) var(--s5) 40px; }
-.panel-body section + section, .panel-body section + form.budgets, .panel-body form.budgets + section { margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line); }
+.panel-body section + section { margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line); }
 .panel-body section > p { margin: 0 0 var(--s2); }
 .panel-body section > p:last-child { margin-bottom: 0; }
 .panel-body h3 { margin-bottom: var(--s3); font-size: var(--t-sm); color: var(--muted); }
@@ -1285,22 +1285,75 @@ dialog.ask { width: min(540px, calc(100% - 32px)); overflow: auto; }
   *, ::before, ::after { animation: none !important; transition: none !important; }
 }
 
-/* --- a task's weekly budget in its overview ------------------------------- */
+/* --- the task's Usage tab -------------------------------------------------- */
 
-.budgets { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s2) var(--s4); }
-section.budgets { align-items: center; }
-.budgets dl {
+.limit-row {
   display: grid;
-  grid-template-columns: auto auto;
-  gap: 2px var(--s4);
-  margin: 0;
+  grid-template-columns: 12.5em minmax(60px, 1fr) minmax(6.5em, auto);
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  margin-bottom: var(--s2);
   font-variant-numeric: tabular-nums;
 }
-.budgets dt { color: var(--muted); }
-.budgets dd { margin: 0; text-align: right; font-weight: 600; }
-.budgets label { flex: 1 1 150px; max-width: 220px; }
-.budgets .budgets-actions { display: flex; gap: var(--s2); }
-.budgets .hint { flex-basis: 100%; }
+.limit-row .why { justify-self: end; font-weight: 600; }
+.limit-end { display: flex; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); }
+.limit-end .btn { flex: none; }
+#limits-form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s3) var(--s4); }
+#limits-form label:not(.inline) { flex: 1 1 150px; max-width: 220px; }
+#limits-form .inline { min-height: var(--control); }
+.limits-actions { display: flex; gap: var(--s2); }
+#limits-form .hint { flex-basis: 100%; }
+.used-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s5); font-variant-numeric: tabular-nums; }
+.used-line + .used-line { margin-top: var(--s1); }
+.panel-body .used-line + p { margin-top: var(--s2); }
+
+/* A value with an explanation, and a link inside a text. */
+.why, .link, .open-attempt { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.why { position: relative; text-decoration: underline dotted var(--line-strong); text-underline-offset: 3px; }
+/* Room for a finger, also for a "-". */
+.why::after { content: ""; position: absolute; inset: -6px -8px; }
+.why:hover { text-decoration-color: currentColor; }
+.link { color: var(--accent); text-decoration: underline; }
+.panel-body section > p.why-text { margin: var(--s1) 0 var(--s2); }
+
+.attempts tr[data-attempt] { cursor: pointer; }
+.open-attempt { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
+.open-attempt::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-left: 2px;
+  border: solid currentColor;
+  border-width: 0 1.8px 1.8px 0;
+  transform: rotate(-45deg);
+}
+.open-attempt[aria-expanded="true"]::before { transform: rotate(45deg); }
+.attempts td:last-child { padding-right: 0; text-align: right; }
+.panel-body .attempts tr.attempt-more td { padding-left: 18px; text-align: left; }
+.attempts p { margin: 0; }
+#log-run { display: inline-block; width: auto; max-width: 100%; }
+
+/* The panel, not the window, decides: it can be made narrow. */
+.panel { container-type: inline-size; }
+@container (max-width: 560px) {
+  .panel-tabs { padding: 0 var(--s2); gap: 0; }
+  .panel-tabs button { flex: 1 0 auto; padding: 10px 6px; }
+  .panel-tabs .long { display: none; }
+  .limit-row { grid-template-columns: 1fr auto; }
+  .limit-row .meter-track { grid-row: 2; grid-column: 1 / -1; }
+  /* An attempt in two lines. */
+  .attempts, .attempts tbody { display: block; }
+  .attempts thead { display: none; }
+  .attempts tr { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s4); padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
+  .attempts tr[data-attempt]::after { content: ""; order: 1; flex-basis: 100%; }
+  .attempts tr[data-attempt]:has(+ .attempt-more) { border-bottom: 0; }
+  .attempts tr:last-child { border-bottom: 0; }
+  .panel-body .attempts td { padding: 0; border: 0; }
+  .attempts td:first-child { flex: 1; }
+  .attempts td[data-label] { order: 2; }
+  .attempts tr.unknown td[data-label] { display: none; }
+  .attempts td[data-label]::before { content: attr(data-label) " "; color: var(--muted); font-size: var(--t-xs); }
+}
 
 .settings-head { padding-bottom: 0; gap: var(--s2); }
 .settings-tabs { margin: 0 -10px; padding: 0; border-bottom: 0; }
