@@ -6,7 +6,7 @@ import json
 import os
 import sqlite3
 
-from claude_backlog import db
+from claude_backlog import db, models
 
 __all__ = ["DEFAULTS", "PROMPT_TEMPLATE", "get", "get_all", "update"]
 
@@ -125,6 +125,8 @@ def _validate(key, value):
         if not isinstance(value, str):
             raise ValueError(f"{key} must be text")
         value = value.strip()
+        if key == "model":
+            value = models.clean(value) or ""
     if key in CHOICES and value not in CHOICES[key]:
         raise ValueError(f"{key} must be one of {sorted(CHOICES[key])}")
     return value

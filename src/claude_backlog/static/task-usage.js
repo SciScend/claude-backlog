@@ -56,7 +56,7 @@ function taskLimitsHtml(task) {
   if (task.status === "archived") return "";
   const { agent, windows, agents, has_window: hasWindow } = detail.usage;
   const most = Number(task.max_windows || state.settings.max_windows);
-  const change = '<button class="btn small" type="button" data-limits="open" data-key="limits">Change</button>';
+  const change = limitsLink("Change in Settings");
   if (!canStillRun(task)) {
     return `<h3>Limits</h3><div class="limit-end"><span>Limits if it runs again: ${pct1(task.budget ?? state.settings.budget)} of a week, ${plural(most, "window")}, ${task.use_leftover ? "uses" : "does not use"} what you leave unused</span>${change}</div>`;
   }
@@ -72,42 +72,6 @@ function taskLimitsHtml(task) {
     ${whyLine("limit-")}
     ${task.status === "attention" && windows >= most ? "<p>The windows are used up. Run again starts a new count.</p>" : ""}
     <div class="limit-end"><span>Uses what you leave unused: ${task.use_leftover ? "yes" : "no"}</span>${change}</div>`;
-}
-
-function limitsFormHtml(task) {
-  return `<h3>Limits</h3><form id="limits-form" data-id="${esc(task.id)}" novalidate>
-    <div class="fields"><label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any" value="${esc(task.budget ?? "")}" placeholder="Default (${esc(pct1(state.settings.budget))})"></label>
-    <label>Max 5-hour windows <input name="max_windows" type="number" min="1" step="1" value="${esc(task.max_windows || "")}" placeholder="Default (${esc(state.settings.max_windows)})"></label></div>
-    <label class="inline"><input name="use_leftover" type="checkbox" ${task.use_leftover ? "checked" : ""}> Use what I leave unused</label>
-    <div class="actions start"><button class="btn small primary" type="submit">Save</button>
-      <button class="btn small ghost" type="button" data-limits="close">Cancel</button></div>
-    <small class="hint">An empty field is the default: ${esc(pct1(state.settings.budget))} of a week, ${esc(plural(Number(state.settings.max_windows), "window"))}.</small>
-  </form>`;
-}
-
-function closeLimits() {
-  $("#limits-form").remove();
-  renderPanel();
-  const change = $('[data-limits="open"]');
-  if (change) change.focus();
-}
-
-async function saveLimits(form) {
-  if (!form.reportValidity()) return;
-  // Only what was changed here: the rest may have changed elsewhere meanwhile.
-  const changes = {};
-  for (const input of [form.budget, form.max_windows]) {
-    if (input.value !== input.defaultValue) changes[input.name] = input.value;
-  }
-  const leftover = form.use_leftover;
-  if (leftover.checked !== leftover.defaultChecked) changes.use_leftover = leftover.checked;
-  if (Object.keys(changes).length
-      && !(await act(api("PATCH", taskPath(form.dataset.id), changes), "Limits saved."))) return;
-  if (!form.isConnected) return;
-  form.remove(); // so that drawing the panel again does not keep it
-  await loadDetail();
-  const change = $('[data-limits="open"]');
-  if (change) change.focus();
 }
 
 // A percent of a window or a week: whole points, below 1 with a decimal.
@@ -231,8 +195,7 @@ function attemptsHtml(task) {
   return `<h3>Attempts</h3><table class="attempts"><thead><tr><th>Started</th><th>Worked</th>${windowed.size ? "<th>5-hour window</th>" : ""}<th>Week</th><th>Result</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
-// Only the parts that changed are drawn again, never the limits while they are
-// being edited, so what is typed, opened or focused stays.
+// Only the parts that changed are drawn again, so what is opened or focused stays.
 function renderTaskUsage(body) {
   const task = detail.task;
   const limits = ["limits", taskLimitsHtml(task)];
@@ -240,26 +203,22 @@ function renderTaskUsage(body) {
   const parts = [...(canStillRun(task) ? [limits, used] : [used, limits]), ["attempts", attemptsHtml(task)]].filter(([, html]) => html);
   const active = document.activeElement;
   const key = body.contains(active) && active.dataset.key;
-  const form = $("#limits-form", body);
-  const editing = form && form.dataset.id === task.id && limits[1] ? form.parentElement : null;
   const order = parts.map(([name]) => name).join(" ");
   let box = $("#task-usage", body);
   if (!box || box.dataset.id !== task.id || box.dataset.order !== order) {
     body.drawn = null;
     body.innerHTML = `<div id="task-usage" data-id="${esc(task.id)}" data-order="${order}">${parts.map(([name]) => `<section class="part" data-part="${name}"></section>`).join("")}</div>`;
     box = $("#task-usage", body);
-    if (editing) $('[data-part="limits"]', box).replaceWith(editing);
   }
   for (const [name, html] of parts) {
     const section = $(`[data-part="${name}"]`, box);
-    if (section === editing || section.drawn === html) continue;
+    if (section.drawn === html) continue;
     section.innerHTML = html;
     section.drawn = html;
   }
   showTimes(box);
   if (document.activeElement === active) return;
-  if (editing && editing.contains(active)) active.focus();
-  else if (key) {
+  if (key) {
     const again = $(`[data-key="${key}"]`, body);
     if (again) again.focus();
   }
@@ -271,18 +230,6 @@ function usageClick(target) {
   if (log) {
     chooseRun(Number(log.dataset.log));
     showTab("log");
-    return true;
-  }
-  const limits = target.closest("[data-limits]");
-  if (limits && limits.dataset.limits === "close") {
-    closeLimits();
-    return true;
-  }
-  if (limits) {
-    const section = $('[data-part="limits"]');
-    section.innerHTML = limitsFormHtml(detail.task);
-    section.drawn = null;
-    $("#limits-form").budget.focus();
     return true;
   }
   const explained = target.closest("[data-why]");

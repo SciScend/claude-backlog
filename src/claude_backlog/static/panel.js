@@ -1,5 +1,5 @@
 // The panel of a task at the right: its head, the banner, the actions and the tabs
-// Overview, Decisions, Prompt and Changes. The tab Usage is in task-usage.js, the
+// Overview, Decisions, Prompt, Settings and Changes. The tab Usage is in task-usage.js, the
 // tab Log in log.js (design section 3, "The task's panel").
 "use strict";
 
@@ -12,7 +12,7 @@ let detail = null; // the answer of /api/tasks/{id} for the open task
 // Opens a task over the view. Back closes the panel; another task takes its place.
 async function openTask(id, tab = "overview") {
   if (id === openTaskId) {
-    if (tab !== openTab) showTab(tab);
+    if (tab !== openTab && await mayLeaveTask()) showTab(tab);
     return;
   }
   if (openTaskId && !(await mayLeaveTask())) return;
@@ -117,7 +117,7 @@ function renderPanel() {
   const body = $("#panel-body");
   if (openTab === "overview") renderOverview(body);
   if (openTab === "decisions") setChildren(body, sections(decisionsParts(detail)));
-  if (openTab === "edit") renderEdit(body);
+  if (EDIT_TABS[openTab]) renderEdit(body);
   if (openTab === "log") renderLog(body);
   if (openTab === "changes") renderChanges(body);
   if (openTab === "usage") renderTaskUsage(body);
@@ -160,17 +160,25 @@ function statusSelectHtml(task) {
     <option value="">${STATUS_NAMES[task.status]}</option>${moves.map(([name, label]) => `<option value="${name}">${label}</option>`).join("")}</select>`;
 }
 
-// Who does the task: "Opus, high", "Codex", "Either, now Codex".
+// Who does the task: "sonnet-5-6, medium effort". What the task does not say itself
+// is marked: "opus-5-6 (last run), high effort (default)". Another agent than Claude
+// stands before it: "Codex, ...", "Either, now Codex, ...".
 function agentLine(task) {
   const agent = agentOf(task);
   const parts = [];
   if (agent !== "claude") parts.push(`${AGENT_NAMES[agent]}${agent === "either" && task.current_agent ? `, now ${AGENT_NAMES[task.current_agent]}` : ""}`);
-  const model = task.model || task.last_model || (agent === "claude" && state.settings.model) || "";
-  if (model) parts.push(model.replace(/^claude-/, ""));
-  const effort = task.effort || state.settings.effort;
-  if (effort) parts.push(`${effort} effort`);
-  return parts.join(", ") || AGENT_NAMES[agent];
+  const now = agentNow(task.agent, task.current_agent);
+  const ran = task.last_agent === now ? task : {};
+  const run = task.status === "running" ? "this run" : "last run";
+  const model = task.model || ran.last_model;
+  const defaults = defaultsOf(state.settings, claudeDefaults(task.project_dir), now, model);
+  const value = (own, last, usual, text, unknown) => (own ? text(own) : last ? `${text(last)} (${run})` : usual ? `${text(usual)} (default)` : unknown);
+  parts.push(value(task.model, ran.last_model, defaults.model, (m) => modelName(m).replace(/^claude-/, ""), "default model"),
+    value(task.effort, ran.last_effort, defaults.effort, (e) => `${e} effort`, "default effort"));
+  return parts.join(", ");
 }
+
+const UNKNOWN_DEFAULT = "It is not set in the task or in Settings, and it is not known what the agent itself will use.";
 
 function factsLineHtml(task) {
   const copy = (name, value, shown, what) => `<button type="button" class="fact" data-key="copy-${what}" data-copy="${esc(value)}" data-what="${what}" title="Copy: ${esc(value)}">${icon(name)}<span class="mono truncate">${esc(shown)}</span></button>`;
@@ -178,7 +186,7 @@ function factsLineHtml(task) {
   return [
     task.branch ? copy("branch", task.branch, task.branch, "Branch copied") : "",
     task.worktree ? copy("folder", task.worktree, "worktree", "Folder copied") : "",
-    `<span class="fact mono">${esc(agentLine(task))}</span>`,
+    `<span class="fact mono"${/default (model|effort)/.test(agentLine(task)) ? ` title="${UNKNOWN_DEFAULT}"` : ""}>${esc(agentLine(task))}</span>`,
     worked ? `<span class="fact mono" title="Time worked, without the waits">${worked}</span>` : "",
     `<span class="fact mono">${costText(task)}</span>`,
   ].join("");
@@ -250,7 +258,7 @@ const ACTION_ICONS = { "run-now": "play", merge: "merge", retry: "retry", "retry
 function renderFoot() {
   const foot = $("#panel-foot");
   const { task } = detail;
-  const editing = openTab === "edit" && editDirty();
+  const editing = editDirty();
   foot.hidden = false;
   $("#panel-save").hidden = !editing;
   $("#panel-actions").hidden = editing;
@@ -288,7 +296,8 @@ async function doAction(id, name) {
   if (name === "decide") return openTask(id, "decisions");
   if (name === "conflict") {
     await openTask(id, "overview");
-    $("#panel .part-merge").scrollIntoView({ behavior: "smooth", block: "start" });
+    const part = $("#panel .part-merge");
+    if (part) part.scrollIntoView({ behavior: "smooth", block: "start" });
     return null;
   }
   if (name === "write") {
@@ -410,7 +419,7 @@ function nowHtml(detail) {
   if (task.draft_error && task.draft_retry_at) lines.push(["plum", "alert", `${esc(sentence(task.draft_error))} ${esc(draftRetryText(task))} Or retry the draft now, or write the prompt yourself.`]);
   if (task.waiting) lines.push(["", "lock", `Waits for "${esc(numbered(task.after_task, task.after_title))}"${task.attempts ? "" : ": its branch starts from that task's branch, unless that one is merged already"}.`]);
   if (limit && !inBanner) lines.push(["", "clock", `${esc(limit.text)}${limit.usage ? `${/[.]$/.test(limit.text) ? "" : "."} ${usageLink()}` : ""}`]);
-  if (limit && inBanner && limit.usage) lines.push(["", "clock", `Its limits can be raised in ${usageLink("the tab Usage")}.`]);
+  if (limit && inBanner && limit.usage) lines.push(["", "clock", `Its limits can be raised in ${limitsLink("the tab Settings")}.`]);
   if (note && !inBanner) lines.push(["", task.paused ? "pause" : "note", esc(capital(note))]);
   return lines.map(([tone, name, text]) => `<p class="line${tone ? ` tone-${tone}` : ""}">${name ? icon(name) : '<i class="dot pulse"></i>'}<span>${text}</span></p>`).join("");
 }
@@ -486,6 +495,11 @@ function stepsHtml(detail) {
 
 function usageLink(text = "Usage") {
   return `<button type="button" class="link" data-key="usage-link" data-open-tab="usage">${text}</button>`;
+}
+
+// Leads to where the limits of the task can be changed.
+function limitsLink(text) {
+  return `<button type="button" class="link" data-key="limits-link" data-open-tab="settings" data-limits>${text}</button>`;
 }
 
 // The notes of a task that a limit of its own or of the week stopped.
@@ -654,46 +668,84 @@ async function settleDecision(id, button) {
   return result;
 }
 
-// --- Prompt -----------------------------------------------------------------------------------------------------
+// --- Prompt and Settings ----------------------------------------------------------------------------------------
+
+// Both tabs are one form, #edit-form, each with its own fields; Save and Discard are
+// in the foot of the panel.
+const EDIT_TABS = { edit: promptFieldsHtml, settings: settingsFieldsHtml };
 
 function renderEdit(body) {
-  const html = editHtml(detail);
+  const html = `<form id="edit-form" data-id="${esc(detail.task.id)}" data-tab="${openTab}" class="edit" novalidate>
+    ${EDIT_TABS[openTab](detail.task)}
+    <p class="form-error" id="edit-error" role="alert" hidden></p></form>`;
   const form = $("#edit-form", body);
-  if (form && form.dataset.id === detail.task.id && (form.drawn === html || editDirty())) return;
-  body.innerHTML = html;
-  body.drawn = null;
-  $("#edit-form").drawn = html;
-  modelPicker($("#edit-form").model, defaultModelLabel());
+  if (!form || form.dataset.id !== detail.task.id || form.dataset.tab !== openTab || (form.drawn !== html && !editDirty())) {
+    body.innerHTML = html;
+    body.drawn = null;
+    $("#edit-form").drawn = html;
+    if (openTab === "settings") modelPicker($("#edit-form").model);
+  }
+  nameTaskDefaults();
 }
 
-function editHtml(detail) {
-  const t = detail.task;
+// What "Default" is in the tab Settings, for the agent and model that are chosen there.
+function nameTaskDefaults() {
+  const form = $("#edit-form");
+  if (!form || !form.model) return;
+  const { task } = detail;
+  nameDefaults(form, state.settings, claudeDefaults(task.project_dir), agentNow(form.agent.value, form.agent.value === (task.agent || "") ? task.current_agent : null));
+}
+
+const draftingLine = (text) => `<p class="line tone-plum"><i class="dot pulse"></i><span>${text}</span></p>`;
+
+function promptFieldsHtml(t) {
   const locked = t.status === "running";
   const drafting = t.status === "drafting";
-  const fixed = t.attempts > 0;
+  const off = locked || drafting ? "disabled" : "";
   // A failed draft: start from the template with the description in it.
   const prompt = t.prompt || (t.description ? templateWith(t.description) : "");
+  return `${locked ? `<p class="line">${icon("lock")}<span>The task is running; pause it to change this. Its limits can change at any time, in ${limitsLink("the tab Settings")}. To tell it something now, use the note in the tab Log.</span></p>` : ""}
+    ${drafting ? draftingLine("Claude is writing the prompt. It can be changed once the draft is done.") : ""}
+    <label>Title <input name="title" value="${esc(t.title)}" ${off}></label>
+    <label class="grow">Prompt <textarea name="prompt" rows="18" ${off}>${esc(prompt)}</textarea></label>`;
+}
+
+function settingsFieldsHtml(t) {
+  const locked = t.status === "running";
+  const off = locked ? "disabled" : "";
+  const fixed = locked || t.attempts > 0 ? "disabled" : "";
+  const s = state.settings;
   const opt = (value, label, current) => `<option value="${value}"${String(current ?? "") === value ? " selected" : ""}>${label}</option>`;
-  return `<form id="edit-form" data-id="${esc(t.id)}" class="edit" novalidate>
-    ${locked ? `<p class="line">${icon("lock")}<span>The task is running; pause it to change this. Its limits are in its tab ${usageLink()} and can change at any time. To tell it something now, use the note in the tab Log.</span></p>` : ""}
-    ${drafting ? '<p class="line tone-plum"><i class="dot pulse"></i><span>Claude is writing the prompt. It can be changed once the draft is done.</span></p>' : ""}
-    <label>Title <input name="title" value="${esc(t.title)}" ${locked || drafting ? "disabled" : ""}></label>
-    <label class="grow">Prompt <textarea name="prompt" rows="18" ${locked || drafting ? "disabled" : ""}>${esc(prompt)}</textarea></label>
-    <label>Project folder <input name="project_dir" class="mono" value="${esc(t.project_dir)}" ${locked || fixed ? "disabled" : ""}>
-      ${fixed ? '<small class="hint">Fixed once the task has run, because its branch depends on it.</small>' : ""}</label>
-    <label>Start after <select name="after_task" ${locked || fixed ? "disabled" : ""}>
+  return `<fieldset class="edit-group"><legend>Task</legend>
+    ${locked ? `<p class="line">${icon("lock")}<span>The task is running with these; pause it to change them. The limits below can change now.</span></p>` : ""}
+    <label>Project folder <input name="project_dir" class="mono" value="${esc(t.project_dir)}" ${fixed}>
+      ${t.attempts > 0 ? '<small class="hint">Fixed once the task has run, because its branch depends on it. So is "Start after".</small>' : ""}</label>
+    <label>Start after <select name="after_task" ${fixed}>
       ${opt("", t.in_git ? `No, start from ${esc(t.base_branch || "the current branch")}` : "No", t.after_task)}
       ${afterChoices(t.repo_root || t.project_dir, t.id, t.after_task).map((o) => opt(esc(o.id), esc(o.label), t.after_task)).join("")}
     </select></label>
     <div class="fields">
-      <label>Priority <select name="priority" ${locked ? "disabled" : ""}>${opt("1", "High", t.priority)}${opt("2", "Normal", t.priority)}${opt("3", "Low", t.priority)}</select></label>
-      <label>Model <input name="model" value="${esc(t.model || "")}" placeholder="Default" ${locked ? "disabled" : ""}></label>
-      <label>Effort <select name="effort" ${locked ? "disabled" : ""}>${opt("", "Default", t.effort)}${["low", "medium", "high", "xhigh", "max"].map((e) => opt(e, e, t.effort)).join("")}</select></label>
-      <label>Agent <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left. Another agent starts a new session." ${locked ? "disabled" : ""}>${opt("", `Default (${esc(AGENT_NAMES[state.settings.default_agent] || "Claude")})`, t.agent)}${Object.entries(AGENT_NAMES).map(([v, l]) => opt(v, l, t.agent)).join("")}</select></label>
-      <label>Continue the previous session <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is what Settings say" ${locked ? "disabled" : ""}>${opt("", `Default (${state.settings.resume_session ? "yes" : "no"})`, t.resume_session)}${opt("1", "Yes", t.resume_session)}${opt("0", "No", t.resume_session)}</select></label>
+      <label>Priority <select name="priority" ${off}>${opt("1", "High", t.priority)}${opt("2", "Normal", t.priority)}${opt("3", "Low", t.priority)}</select></label>
+      <label>Model <input name="model" value="${esc(t.model || "")}" ${off}></label>
+      <label>Effort <select name="effort" ${off}>${opt("", "Default", t.effort)}${["low", "medium", "high", "xhigh", "max"].map((e) => opt(e, e, t.effort)).join("")}</select></label>
+      <label>Agent <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left. Another agent starts a new session." ${off}>${opt("", `Default (${esc(AGENT_NAMES[s.default_agent] || "Claude")})`, t.agent)}${Object.entries(AGENT_NAMES).map(([v, l]) => opt(v, l, t.agent)).join("")}</select></label>
+      <label>Continue the previous session <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is what Settings say" ${off}>${opt("", `Default (${s.resume_session ? "yes" : "no"})`, t.resume_session)}${opt("1", "Yes", t.resume_session)}${opt("0", "No", t.resume_session)}</select></label>
+    </div></fieldset>
+    <fieldset class="edit-group" id="edit-limits"><legend>Limits</legend>
+    <div class="fields">
+      <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any" value="${esc(t.budget ?? "")}" placeholder="Default (${esc(pct1(s.budget))})"></label>
+      <label>Max 5-hour windows <input name="max_windows" type="number" min="1" step="1" value="${esc(t.max_windows || "")}" placeholder="Default (${esc(s.max_windows)})"></label>
     </div>
-    <p class="form-error" id="edit-error" role="alert" hidden></p>
-  </form>`;
+    <label class="inline"><input name="use_leftover" type="checkbox" ${t.use_leftover ? "checked" : ""}> Use what I leave unused</label>
+    <p class="hint">They can change while the task runs too. An empty field is the default. What the task used of them is in its tab ${usageLink()}.</p></fieldset>`;
+}
+
+// After a link to the limits: they are below the other settings.
+function showLimits() {
+  const group = $("#edit-limits");
+  if (!group) return;
+  group.scrollIntoView({ block: "nearest" });
+  $("#edit-form").budget.focus({ preventScroll: true });
 }
 
 // The tasks of the same repository (or folder) a task can start after.
@@ -705,16 +757,24 @@ function afterChoices(root, exceptId, current) {
   return choices;
 }
 
-// What was changed in the form and is not saved: {field: value}.
+// What a field had when the form was drawn.
+function drawnValue(field) {
+  if (field.type === "checkbox") return field.defaultChecked;
+  if (field.tagName === "SELECT") return ([...field.options].find((o) => o.defaultSelected) || field.options[0]).value;
+  return field.defaultValue.replace(/\r\n/g, "\n");
+}
+
+// What was changed in the form and is not saved: {field: value}. Only what was
+// changed here: the rest may have changed elsewhere meanwhile.
 function editChanges() {
   const form = $("#edit-form");
   const changes = {};
   if (!form || !detail || form.dataset.id !== detail.task.id) return changes;
-  const before = detail.task;
-  for (const [name, value] of new FormData(form).entries()) {
-    const old = name === "prompt" && !before.prompt && before.description ? templateWith(before.description) : before[name];
-    const now = String(value).replace(/\r\n/g, "\n");
-    if (String(old ?? "").replace(/\r\n/g, "\n") !== now) changes[name] = now;
+  for (const field of form.elements) {
+    if (!field.name || field.disabled) continue;
+    const now = field.type === "checkbox" ? field.checked : field.value.replace(/\r\n/g, "\n");
+    // Something that is no number reads as empty; saving it says so.
+    if (now !== drawnValue(field) || field.validity.badInput) changes[field.name] = now;
   }
   return changes;
 }
@@ -722,8 +782,9 @@ function editChanges() {
 const editDirty = () => Object.keys(editChanges()).length > 0;
 
 async function mayLeaveTask() {
-  if (openTab !== "edit" || !editDirty()) return true;
-  return confirmIt({ title: "Discard the changes?", text: "The prompt or a setting of this task was changed and is not saved.", ok: "Discard", danger: true });
+  if (!editDirty()) return true;
+  const what = openTab === "edit" ? "The title or the prompt" : "A setting";
+  return confirmIt({ title: "Discard the changes?", text: `${what} of this task was changed and is not saved.`, ok: "Discard", danger: true });
 }
 
 async function saveEdit() {
@@ -733,6 +794,7 @@ async function saveEdit() {
     toast("Nothing changed.");
     return;
   }
+  if (!form.reportValidity()) return; // it goes to the field and says why
   const show = (message) => {
     const box = $("#edit-error");
     box.textContent = message;
@@ -923,7 +985,12 @@ function setupPanelClicks() {
     const copy = on("copy");
     if (copy) return void copyText(copy.dataset.copy, copy.dataset.what);
     const link = on("open-tab");
-    if (link) return void (await mayLeaveTask() && showTab(link.dataset.openTab));
+    if (link) {
+      if (link.dataset.openTab !== openTab && !(await mayLeaveTask())) return;
+      showTab(link.dataset.openTab);
+      if ("limits" in link.dataset) showLimits();
+      return;
+    }
     if (openTab === "usage" && usageClick(e.target)) return;
     if (openTab === "log" && logClick(e.target)) return;
     if (questionsClick(e, detail.task)) return;
@@ -960,19 +1027,21 @@ function setupPanelClicks() {
       doAction(openTaskId, action.dataset.action);
     }
   });
-  panel.addEventListener("input", (e) => { if (e.target.closest("#edit-form")) renderFoot(); });
+  for (const event of ["input", "change"]) {
+    panel.addEventListener(event, (e) => {
+      if (!detail || !e.target.closest("#edit-form")) return;
+      nameTaskDefaults();
+      renderFoot();
+    });
+  }
   panel.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && e.target.closest("#limits-form")) {
-      e.stopPropagation(); // only the form closes, not the panel
-      closeLimits();
-    } else if (e.key === "Enter" && e.target.matches("[data-q]")) {
+    if (e.key === "Enter" && e.target.matches("[data-q]")) {
       e.preventDefault();
       saveAnswers(detail.task, e.target.closest(".questions"), false);
     }
   });
   panel.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (e.target.id === "limits-form") saveLimits(e.target);
     if (e.target.id === "edit-form") saveEdit();
     if (e.target.id === "note-form") sendNote(e.target);
   });

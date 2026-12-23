@@ -369,26 +369,47 @@ hold**, **Add to the queue**, **Pause**, **Resume**, **Run again**, **Run again 
 |---|---|
 | **Overview** | Статус, приоритет, проект, зависимост ("Starts after ..."), `SUMMARY.md` на Claude, стъпките на задачата с отметки, commits на branch-а, предупреждения за конфликти, команда за merge. Тук са и файловете, които последният опит е променил и чел. |
 | **Decisions** | Въпросите, които готовата задача оставя за теб, с броя на отворените, и изборите, които е направила сама (виж "Преглед" в част 7). Без такива табът липсва. |
-| **Prompt** | Prompt-ът, заглавието, проектът, приоритетът, моделът, effort, сесията и агентът. Можеш да ги променяш, докато задачата не работи. Някои полета (проект, base branch, "Start after") се заключват, щом задачата е започнала, защото от тях зависи нейният branch. |
+| **Prompt** | Заглавието и текстът на prompt-а. Можеш да ги променяш, докато задачата не работи. |
+| **Settings** | Всички настройки на задачата. **Task**: проект, "Start after", приоритет, модел, effort, агент и сесия; заключени са, докато задачата работи, а проектът и "Start after" - щом е започнала веднъж, защото от тях зависи нейният branch. **Limits**: седмичен бюджет, "Max 5-hour windows" и "Use what I leave unused"; сменят се и докато задачата работи. |
 | **Log** | Какво е правила задачата, на живо: **Activity** е по ред за всяко действие (час, действие, файл или команда), а **Full log** е целият лог. Ако опитите са няколко, горе се избира кой да се вижда. На работеща задача можеш да пишеш бележка (**Note to the task**): тя я чете, когато свърши текущата стъпка, и нищо не спира. |
 | **Changes** | Diff-ът на branch-а спрямо началната му точка. |
 | **Usage** | Лимитите на задачата, колко е изхарчила, прогнозата и опитите (виж по-долу). |
+
+Незаписаните промени в **Prompt** и **Settings** не се губят сами: записваш ги със
+**Save changes**, а преди смяна на таба или затваряне дъската пита.
+
+Горе в панела винаги пише и моделът, и effort: "sonnet-5-6, medium effort". Когато
+стойността не е избрана в самата задача, това личи:
+
+- `opus (default)` - с това би тръгнала сега;
+- `opus-5-6 (last run)` - това е ползвал последният опит;
+- `default effort` - не може да се каже предварително кое ще е.
+
+Полетата Model и Effort също казват какво значи "Default", например "Default
+(opus)": първо от настройките на дъската, а ако там е празно - от настройките на
+Claude Code (на проекта, после твоите в `~/.claude/settings.json` или в папката от
+`CLAUDE_CONFIG_DIR`). Дъската само ги чете и нищо не записва в задачата: тя тръгва с
+това, което важи при пускането ѝ. Когато пише само "Default", стойността не може да
+се определи сигурно. Най-често това е effort: за Opus, Sonnet и Haiku от 5.5 нагоре и
+Fable от 5.2 нагоре Claude Code не гледа `effortLevel` в личния ти `settings.json`, а
+псевдоним като `opus` не казва коя версия ще е. За сигурна стойност избери Effort в
+**Settings** на дъската или в задачата.
 
 Всичко за ползването на една задача е в нейния таб **Usage**:
 
 ```
 This week                 [####------------]   ~4% of 25%
 Counted 5-hour windows    [###-------------]   1 of 6
-Uses what you leave unused: yes                    [Change]
+Uses what you leave unused: yes                    Change in Settings
 
 Worked 2h 10m    ~34% of a 5-hour window
 Expected ~10-25%: already more so far
 ```
 
 - **Limits**: колко е изхарчила от седмицата спрямо бюджета си и колко
-  5-часови прозореца са ѝ се зачели. **Change** сменя седмичния бюджет, броя
-  прозорци и "Use what I leave unused", и докато задачата работи. Празно поле
-  значи стойността по подразбиране.
+  5-часови прозореца са ѝ се зачели. Тук са само числата; връзката **Change in
+  Settings** води към лимитите в таб **Settings**. Празно поле там значи
+  стойността по подразбиране.
 - **Used**: колко е работила (без чаканията) и колко е изхарчила, всички опити
   заедно.
 - **Forecast**: преди първото пускане - колко вероятно ще изхарчи, според
@@ -471,9 +492,9 @@ claude-backlog ги добавя сам (виж по-долу).
 2. **What should Claude do?** - няколко изречения със свои думи.
 3. Приоритет (**High**, **Normal**, **Low**), дали да е в **Queue** или
    **On hold**, и по избор **Start from** (base branch или "after" друга
-   задача), **Weekly budget**, **Agent** (Claude, Codex или Either) и **Use what I
-   leave unused**. Под "Model, effort and limits" са моделът, effort, "Max 5-hour
-   windows" и "Continue the previous session".
+   задача), **Model**, **Effort**, **Weekly budget**, **Agent** (Claude, Codex или
+   Either) и **Use what I leave unused**. Под "5-hour windows and session" са "Max
+   5-hour windows" и "Continue the previous session".
 4. Натискаш **Add to the queue** (или **Put on hold**, ако си избрал On hold).
 
 Ако проектът има некомитнати промени, формата го казва и предлага **Commit
@@ -523,7 +544,7 @@ stdin. Опции на `add`:
 | `-p`, `--priority` | `high`, `normal` или `low` |
 | `--hold` | слага я on hold, не в queue |
 | `--after ID` | започва след като задачата с това id е готова (от същия repository) |
-| `-m`, `--model` | модел |
+| `-m`, `--model` | модел: `opus`, `sonnet`, `haiku`, `fable` (без значение от главни букви) или пълно име |
 | `-e`, `--effort` | `low`, `medium`, `high`, `xhigh` или `max` |
 | `-w`, `--max-windows` | колко 5-часови прозореца общо може да ползва задачата (по подразбиране настройката, 6) |
 | `-b`, `--budget PCT` | седмичен бюджет на задачата в % (по подразбиране настройката, 25) |
@@ -761,8 +782,8 @@ to a run that started by itself":
 Settings (`resume_session`).
 
 Всяка задача може да има и собствен избор "Continue the previous session"
-(Default, Yes или No) - в формата за нова задача (под "Model, effort and
-limits"), в таба Prompt на панела, в task файл
+(Default, Yes или No) - в формата за нова задача (под "5-hour windows
+and session"), в таба Settings на панела, в task файл
 (`resume-session: no`) или с `add --resume-session no`. Default означава
 "както е в Settings". Кога има смисъл:
 
@@ -782,7 +803,7 @@ fresh**.
 ### Задачи, които върши Codex
 
 Задача може да се свърши и от Codex CLI на OpenAI вместо от Claude. Избираш агента
-във формата за нова задача или в таба **Prompt** на панела, с `--agent codex` на
+във формата за нова задача или в таба **Settings** на панела, с `--agent codex` на
 `claude-backlog add` или с `agent: codex` в task файл. Задача, за която не е
 избран агент, върши този от настройката "Agent" (`default_agent`, по подразбиране
 Claude).
@@ -1170,8 +1191,8 @@ branch е независим и можеш да слееш или откажеш
 | `away_enabled` (Start the queue when I am away) | включено | Дали опашката тръгва сама при отсъствие. |
 | `away_minutes` (Away means the screensaver has been on for) | 15 | Минути с включен screensaver, преди да се счита, че те няма. |
 | `on_return` (When I come back to a run that started by itself) | `stop` | `stop` - спира веднага; `finish` - довършва текущите задачи. |
-| `model` (Model) | празно | Модел за задачите; празно е стойността по подразбиране на Claude. |
-| `effort` (Effort) | празно | `low`, `medium`, `high`, `xhigh`, `max`; празно е по подразбиране на Claude. |
+| `model` (Model) | празно | Модел за задачите; празно е каквото казват настройките на Claude Code (формата го показва, например "Default (opus)"). |
+| `effort` (Effort) | празно | `low`, `medium`, `high`, `xhigh`, `max`; празно е каквото реши Claude Code. |
 | `max_windows` (Max 5-hour windows) | 6 | Колко 5-часови прозореца общо може да ползва една задача, преди да иска внимание. |
 | `parallel` (Parallel tasks) | 1 | Колко задачи работят едновременно. С Run now на задача - до 2 повече. |
 | `resume_session` (Continue the previous session) | включено | Следващият опит на недовършена задача продължава Claude сесията на предишния (виж "Продължаване на сесията между опитите" в раздел 6). Задача може да го промени за себе си. |

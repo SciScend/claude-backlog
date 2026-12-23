@@ -334,6 +334,13 @@ const liveOf = (id) => ((state && state.runner.tasks) || []).find((r) => r.task_
 const isActive = (t) => ["queued", "running", "hold", "drafting"].includes(t.status);
 const agentOf = (t) => t.agent || state.settings.default_agent || "claude";
 
+// The agent that does the next attempt of a task of `agent` ("" is the setting):
+// for "either" the one it uses now.
+function agentNow(agent, current) {
+  const usual = state.settings.default_agent;
+  return [agent || usual, current, usual].find((a) => a === "claude" || a === "codex") || "claude";
+}
+
 const projectOf = (dir) => state.projects.find((p) => p.dir === dir)
   || { dir, name: baseName(dir), color: null, open: 0, tasks: 0 };
 

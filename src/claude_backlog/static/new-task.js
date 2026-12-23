@@ -8,14 +8,35 @@
 const MODEL_ALIASES = ["opus", "sonnet", "haiku", "fable"];
 const MODEL_NOTES = { fable: " (some plans need usage credits for it)" };
 
-function defaultModelLabel() {
-  const model = state.settings.model;
-  return model ? `Default (${model})` : "Default";
+// An alias in lower case, as the service stores it; tasks from before may differ.
+const modelName = (name) => (MODEL_ALIASES.includes(name.toLowerCase()) ? name.toLowerCase() : name);
+
+const claudeDefaults = (dir) => state.claude[dir] || state.claude[""];
+
+// The model and effort that hold where none is chosen: those of `settings`, and
+// where these are empty Claude Code's own, `claude`; "" when it is not known.
+// `chosen` is the model that is chosen, since the effort depends on it.
+function defaultsOf(settings, claude, agent, chosen) {
+  const own = agent === "claude" ? claude : { model: null, efforts: {} };
+  const model = settings.model || own.model || "";
+  return { model, effort: settings.effort || own.efforts[modelName(chosen || model)] || "" };
+}
+
+const defaultLabel = (value) => (value ? `Default (${value})` : "Default");
+
+// Says in the fields for model and effort of a form what "Default" is there.
+function nameDefaults(form, settings, claude, agent) {
+  const defaults = defaultsOf(settings, claude, agent, form.model.value.trim());
+  for (const [select, value] of [[form.model.previousElementSibling, defaults.model], [form.effort, defaults.effort]]) {
+    const option = select.options[0];
+    if (option.textContent !== defaultLabel(value)) option.textContent = defaultLabel(value);
+  }
 }
 
 // Puts a list of models in front of a model input; "Other" shows the input
-// for a full model name. Call again after changing the input's value.
-function modelPicker(input, defaultLabel) {
+// for a full model name. Call again after changing the input's value, and
+// nameDefaults after it.
+function modelPicker(input) {
   let select = input.previousElementSibling;
   if (!select || !select.classList.contains("model-select")) {
     select = document.createElement("select");
@@ -29,10 +50,10 @@ function modelPicker(input, defaultLabel) {
       input.focus();
     });
   }
-  const value = input.value.trim();
+  const value = modelName(input.value.trim());
   const known = !value || MODEL_ALIASES.includes(value);
   select.innerHTML = [
-    `<option value="">${esc(defaultLabel)}</option>`,
+    `<option value="">Default</option>`,
     ...MODEL_ALIASES.map((a) => `<option value="${a}">${a[0].toUpperCase()}${a.slice(1)}, latest${MODEL_NOTES[a] || ""}</option>`),
     '<option value="other">Other: type a full model name</option>',
   ].join("");
@@ -94,7 +115,7 @@ function addResizeHandle(box, edge, factor) {
 // The form has two steps: 1, what to do (project, description and the
 // task's settings), then Add, and Claude writes the prompt in the
 // background; 2, only with "Write it myself": the prompt and the title.
-const newTask = { project: null };
+const newTask = { project: null, claude: null }; // claude: its defaults in the project
 
 function showStep(step) {
   for (const el of $$("#new-form [data-step]")) el.hidden = el.dataset.step !== String(step);
@@ -109,8 +130,15 @@ async function openNewTask(status) {
   const form = $("#new-form");
   form.reset();
   newTask.project = null;
+  newTask.claude = null;
   form.status.value = status || "queued";
-  modelPicker(form.model, defaultModelLabel());
+  modelPicker(form.model);
+  nameNewDefaults();
+  const s = state.settings;
+  form.budget.placeholder = defaultLabel(pct1(s.budget));
+  form.max_windows.placeholder = defaultLabel(s.max_windows);
+  form.agent.options[0].textContent = defaultLabel(AGENT_NAMES[s.default_agent]);
+  form.resume_session.options[0].textContent = defaultLabel(s.resume_session ? "yes" : "no");
   updateSubmitLabel();
   $("#project-info").textContent = "";
   $("#base-branch-wrap").hidden = true;
@@ -127,6 +155,12 @@ async function openNewTask(status) {
     form.project_dir.focus();
   }
   loadProjects();
+}
+
+// What "Default" is in the form, for the chosen project, agent and model.
+function nameNewDefaults() {
+  const form = $("#new-form");
+  nameDefaults(form, state.settings, newTask.claude || state.claude[""], agentNow(form.agent.value));
 }
 
 function updateSubmitLabel() {
@@ -315,6 +349,10 @@ async function checkProject() {
   const path = form.project_dir.value.trim();
   const info = $("#project-info");
   const wrap = $("#base-branch-wrap");
+  if (path !== newTask.project) {
+    newTask.claude = null;
+    nameNewDefaults();
+  }
   newTask.project = path;
   info.className = "hint";
   resetCommit(path, false);
@@ -324,6 +362,8 @@ async function checkProject() {
   try {
     const data = await api("GET", `/api/project-info?path=${encodeURIComponent(path)}`);
     if (form.project_dir.value.trim() !== path) return data.exists;
+    newTask.claude = data.claude || null;
+    nameNewDefaults();
     if (!data.exists) {
       info.textContent = "This folder does not exist.";
       info.className = "hint warn-text";
@@ -581,6 +621,11 @@ function setupNewTask() {
   $("#back").addEventListener("click", () => { showStep(1); form.description.focus(); });
   $("#new-submit").addEventListener("click", addTask);
   for (const radio of form.querySelectorAll('input[name="status"]')) radio.addEventListener("change", updateSubmitLabel);
+  for (const event of ["input", "change"]) {
+    form.addEventListener(event, (e) => {
+      if ([form.model, form.model.previousElementSibling, form.agent].includes(e.target)) nameNewDefaults();
+    });
+  }
   form.addEventListener("keydown", (e) => {
     // Enter in a one-line field must not close the form.
     if (e.key === "Enter" && e.target.matches("input:not([type=radio])")) e.preventDefault();

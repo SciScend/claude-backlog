@@ -149,6 +149,9 @@ details[open] > summary { margin-bottom: 10px; }
 .part-choices .summary { font-size: var(--t2); }
 
 .edit { display: flex; flex-direction: column; gap: 16px; }
+.edit-group { display: flex; flex-direction: column; gap: 14px; }
+.edit-group + .edit-group { margin-top: 6px; padding-top: 18px; border-top: 1px solid var(--line); }
+.edit-group > legend { float: left; width: 100%; font-size: var(--t3); font-weight: 600; }
 .edit textarea { min-height: 260px; font-family: var(--mono); font-size: var(--t1); line-height: 1.6; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; align-items: end; }
 .form-error { padding: 8px 12px; border: 1px solid var(--rose-line); border-radius: var(--r2); background: var(--rose-soft); color: var(--rose); font-size: var(--t2); overflow-wrap: anywhere; white-space: pre-line; }
@@ -219,7 +222,6 @@ details[open] > summary { margin-bottom: 10px; }
 .limit-row .why { justify-self: end; font-family: var(--mono); font-size: var(--t1); font-weight: 500; }
 .limit-end { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; font-size: var(--t2); }
 .limit-end .btn { flex: none; }
-#limits-form { display: flex; flex-direction: column; gap: 14px; }
 .used-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 24px; font-size: var(--t2); }
 .used-line + .used-line { margin-top: 4px; }
 .used-line + p { margin-top: 8px; font-size: var(--t2); }
@@ -260,6 +262,12 @@ details[open] > summary { margin-bottom: 10px; }
   .activity .act { grid-template-columns: 56px 42px minmax(0, 1fr) auto; gap: 0 8px; }
   .activity li { grid-template-columns: 56px 1fr; padding-inline: 10px; }
   .log-bar .quiet { margin-left: 0; }
+}
+
+/* All seven tabs in one line of a phone: the text gets smaller with the panel. */
+@container (max-width: 460px) {
+  .panel-tabs:has([data-tab="decisions"]:not([hidden])) { padding: 0; }
+  .panel-tabs:has([data-tab="decisions"]:not([hidden])) button { gap: 3px; padding-inline: 3px; font-size: clamp(11px, 3.05cqw, 13px); }
 }
 
 @media (max-width: 860px) {

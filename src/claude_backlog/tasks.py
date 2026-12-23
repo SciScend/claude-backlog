@@ -11,7 +11,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from claude_backlog import db, gitops, paths, settings
+from claude_backlog import db, gitops, models, paths, settings
 
 __all__ = [
     "AGENTS",
@@ -371,7 +371,7 @@ def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
             (task_id, title, prompt, str(project),
              info.root if info else None, info.subdir if info else None,
              base_branch if info else None, after_task, status, prio,
-             end_position(conn, status, prio), model or None, effort or None,
+             end_position(conn, status, prio), models.clean(model), effort or None,
              _clean_max_windows(max_windows), _clean_budget(budget), _flag(use_leftover),
              _choice(resume_session), description, draft_target,
              merge_ref if info else None, now, now, _clean_agent(agent)),
@@ -408,6 +408,8 @@ def update(conn, task_id, changes: dict) -> dict:
             value = _flag(value)
         elif key == "resume_session":
             value = _choice(value)
+        elif key == "model":
+            value = models.clean(value)
         elif key == "agent":
             value = _clean_agent(value)
             if value != task["agent"]:

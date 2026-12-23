@@ -38,6 +38,7 @@ from claude_backlog import (
     extra,
     gitops,
     merging,
+    models,
     notes,
     paths,
     projects,
@@ -313,6 +314,7 @@ def _live(svc: Service) -> dict[int, dict]:
 # What a task without attempts cost.
 NOTHING_SPENT = {"cost": None, "cost_missing": 0, "cost_exact": True, "worked": None,
                  "worked_missing": 0, "last_model": None, "last_agent": None,
+                 "last_effort": None,
                  "last_outcome": None}
 
 
@@ -457,6 +459,18 @@ def _runner_status(svc: Service) -> dict:
     return status
 
 
+def _claude_defaults(conf, cards) -> dict[str, dict]:
+    """What Claude Code uses where the board's settings are empty (design section 3,
+    "Model and effort"): in general as "", and for each project where it differs."""
+    names = {conf["model"], *(c["model"] for c in cards)}
+    found = {"": models.defaults(names=names)}
+    for folder, root in {(c["project_dir"], c["repo_root"]) for c in cards}:
+        own = models.defaults(folder, root, names)
+        if own != found[""]:
+            found[folder] = own
+    return found
+
+
 def _state(svc: Service) -> dict:
     conn = svc.conn()
     conf = settings.get_all(conn)
@@ -475,10 +489,11 @@ def _state(svc: Service) -> dict:
         if svc.watcher and svc.watcher.detector is None and svc.watcher.read_at:
             warnings.append("Away detection does not work on this desktop; use Run now.")
     live = _live(svc)
+    cards = _cards(conn, stats.of_tasks(conn, live))
     return {
         "version": __version__,
         "revision": db.revision(conn),
-        "tasks": _cards(conn, stats.of_tasks(conn, live)),
+        "tasks": cards,
         "projects": projects.describe(conn),
         "spend": stats.spend(conn, live),
         "runner": _runner_status(svc),
@@ -486,6 +501,7 @@ def _state(svc: Service) -> dict:
         "codex_usage": svc.codex_usage_state(),
         "presence": svc.watcher.status() if svc.watcher else None,
         "settings": conf,
+        "claude": _claude_defaults(conf, cards),
         "default_prompt_template": settings.PROMPT_TEMPLATE,
         "warnings": warnings,
         "now": time.time(),
@@ -1006,6 +1022,7 @@ def list_folders(request, _):
 
 
 def project_info(request, _):
+    conf = settings.get_all(_svc(request).conn())
     folder = request.query_params.get("path", "")
     path = Path(os.path.expanduser(folder))
     if not folder or not path.is_dir():
@@ -1023,6 +1040,8 @@ def project_info(request, _):
         "branch": info.branch if info else None,
         "branches": branches,
         "dirty": gitops.is_dirty(path) if info else False,
+        "claude": models.defaults(path.resolve(), info.root if info else None,
+                                  [conf["model"]]),
     }
 
 

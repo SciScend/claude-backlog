@@ -35,8 +35,8 @@ def _attempts(conn, live, now) -> list[dict]:
     have the figures of ``live`` (run id -> weight, worked) and count now."""
     rows = conn.execute(
         "SELECT runs.id, runs.task_id, runs.started_at, runs.ended_at, runs.exit_code, "
-        "runs.result, runs.agent, runs.model, runs.weight AS cost, runs.worked, "
-        "tasks.title, tasks.status, tasks.project_dir FROM runs "
+        "runs.result, runs.agent, runs.model, runs.effort, runs.weight AS cost, "
+        "runs.worked, tasks.title, tasks.status, tasks.project_dir FROM runs "
         "JOIN tasks ON tasks.id = runs.task_id ORDER BY runs.started_at, runs.id")
     found = []
     for row in rows:
@@ -184,6 +184,7 @@ def of_tasks(conn, live=None) -> dict[str, dict]:
             "worked": total["worked"] if total["worked_missing"] < len(runs) else None,
             "worked_missing": total["worked_missing"],
             "last_model": runs[-1]["model"], "last_agent": runs[-1]["agent"],
+            "last_effort": runs[-1]["effort"],
             "last_outcome": runs[-1]["outcome"]}
     return found
 

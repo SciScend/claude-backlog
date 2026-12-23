@@ -196,9 +196,9 @@
         <fieldset class="card-box">
           <legend>New tasks</legend>
           <div class="fields">
-            <label>Model <input name="model" placeholder="Claude's default"></label>
+            <label>Model <input name="model"></label>
             <label>Effort
-              <select name="effort"><option value="">Claude's default</option><option>low</option>
+              <select name="effort"><option value="">Default</option><option>low</option>
                 <option>medium</option><option>high</option><option>xhigh</option>
                 <option>max</option></select></label>
             <label>Agent
@@ -206,7 +206,8 @@
                 <option value="claude">Claude</option><option value="codex">Codex</option>
                 <option value="either">Either</option></select></label>
           </div>
-          <p class="hint">For tasks that do not say it themselves. A task for "Either" moves to the
+          <p class="hint">For tasks that do not say it themselves. "Default" is what Claude
+            Code's own settings say. A task for "Either" moves to the
             other agent when its agent's week is used up.</p>
         </fieldset>
         <fieldset class="card-box">
@@ -270,6 +271,7 @@
     <button type="button" role="tab" data-tab="overview">Overview</button>
     <button type="button" role="tab" data-tab="decisions" hidden>Decisions <span class="n" id="decisions-count"></span></button>
     <button type="button" role="tab" data-tab="edit">Prompt</button>
+    <button type="button" role="tab" data-tab="settings">Settings</button>
     <button type="button" role="tab" data-tab="log">Log</button>
     <button type="button" role="tab" data-tab="changes">Changes</button>
     <button type="button" role="tab" data-tab="usage">Usage</button>
@@ -348,6 +350,11 @@
         </div>
       </div>
       <div class="fields">
+        <label>Model <input name="model"></label>
+        <label>Effort
+          <select name="effort"><option value="">Default</option><option>low</option>
+            <option>medium</option><option>high</option><option>xhigh</option>
+            <option>max</option></select></label>
         <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any"
           placeholder="Default" title="How much of the week the task may spend, over all its attempts"></label>
         <label>Agent
@@ -357,13 +364,8 @@
       </div>
       <label class="inline"><input name="use_leftover" type="checkbox" checked> Use what I leave unused</label>
       <details>
-        <summary>Model, effort and limits</summary>
+        <summary>5-hour windows and session</summary>
         <div class="fields">
-          <label>Model <input name="model" placeholder="Default"></label>
-          <label>Effort
-            <select name="effort"><option value="">Default</option><option>low</option>
-              <option>medium</option><option>high</option><option>xhigh</option>
-              <option>max</option></select></label>
           <label>Max 5-hour windows <input name="max_windows" type="number" min="1" placeholder="Default" title="How many 5-hour windows the task may use in all. If it is not finished after the last one, it goes to Needs attention and the next task starts."></label>
           <label>Continue the previous session
             <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is what Settings say"><option value="">Default</option>
