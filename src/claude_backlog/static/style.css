@@ -1375,12 +1375,28 @@ dialog.ask { width: min(540px, calc(100% - 32px)); overflow: auto; }
 .attempts p { margin: 0; }
 #log-run { display: inline-block; width: auto; max-width: 100%; }
 
+/* --- the task's Decisions tab ---------------------------------------------- */
+
+.decisions { display: grid; gap: var(--s4); margin: 0; padding: 0; list-style: none; }
+.decision { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s2) var(--s3); }
+.decision + .decision { padding-top: var(--s4); border-top: 1px solid var(--line); }
+.decision .summary { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.decision .summary > :last-child, .choices .summary > :last-child { margin-bottom: 0; }
+.decision .btn { flex: none; }
+.decision-number { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.decision.settled .summary, .choices .summary { color: var(--muted); }
+.choices .summary { font-size: var(--t-sm); overflow-wrap: anywhere; }
+.panel-tabs .count { min-width: 0; background: var(--accent-soft); color: var(--accent); }
+
 /* The panel, not the window, decides: it can be made narrow. */
 .panel { container-type: inline-size; }
 @container (max-width: 560px) {
   .panel-tabs { padding: 0 var(--s2); gap: 0; }
   .panel-tabs button { flex: 1 0 auto; padding: 10px 6px; }
   .panel-tabs .long { display: none; }
+  /* The button below the question, which gets the whole width. */
+  .decision .btn { margin-left: auto; }
+  .decision .summary { flex-basis: calc(100% - 3em); }
   .limit-row { grid-template-columns: 1fr auto; }
   .limit-row .meter-track { grid-row: 2; grid-column: 1 / -1; }
   /* An attempt in two lines. */
@@ -1395,6 +1411,12 @@ dialog.ask { width: min(540px, calc(100% - 32px)); overflow: auto; }
   .attempts td[data-label] { order: 2; }
   .attempts tr.unknown td[data-label] { display: none; }
   .attempts td[data-label]::before { content: attr(data-label) " "; color: var(--muted); font-size: var(--t-xs); }
+}
+/* Six tabs on a phone. */
+@container (max-width: 430px) {
+  .panel-tabs:has([data-tab="decisions"]:not([hidden])) { padding: 0 var(--s1); }
+  .panel-tabs:has([data-tab="decisions"]:not([hidden])) button { padding: 10px 3px; font-size: var(--t-sm); }
+  .panel-tabs .count { padding: 0 5px; }
 }
 
 .settings-head { padding-bottom: 0; gap: var(--s2); }
