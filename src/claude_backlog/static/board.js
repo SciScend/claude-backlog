@@ -24,7 +24,7 @@ function marksOf(task) {
   }
   if (task.status === "drafting") add("plum", "", "Claude is writing the prompt");
   if (task.blocking) add("amber", "question", `${plural(task.blocking, "question")} to answer before it can run`, { tab: "overview" });
-  if (task.draft_error) add(task.draft_retry_at ? "plum" : "rose", "alert", `${task.draft_error}${task.draft_retry_at ? ` ${draftRetryText(task)}` : ""}`);
+  if (task.draft_error) add(task.draft_retry_at ? "plum" : "rose", "alert", task.draft_retry_at ? `${sentence(task.draft_error)} ${draftRetryText(task)}` : task.draft_error);
   if (task.status === "attention") {
     add(task.needs === "windows" ? "amber" : "rose", task.needs === "windows" ? "clock" : "cross", capital(task.note || "it did not finish"));
   }

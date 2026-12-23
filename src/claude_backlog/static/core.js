@@ -43,6 +43,8 @@ function plural(n, word) {
 }
 
 const capital = (text) => text.replace(/^./, (c) => c.toUpperCase());
+// With one full stop at the end, so that another sentence can follow.
+const sentence = (text) => text.replace(/[.\s]*$/, ".");
 
 // The number of a task: the last part of its id, the one that the command line
 // and the names of the branches show too.

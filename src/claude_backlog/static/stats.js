@@ -85,7 +85,7 @@ function drawStats() {
     return;
   }
   if (!data.totals.attempts && !data.windows.length) {
-    const some = stats.days || project;
+    const some = state.tasks.length && (stats.days || project);
     setChildren(box, [["none", `<div class="empty">${icon("chart")}<h2>${some ? "Nothing ran in this time" : "Nothing to count yet"}</h2><p>${some ? "Choose a longer period or another project." : "What the tasks cost, how long they worked and how the limits were used will be here after the first one has run."}</p></div>`]]);
     return;
   }

@@ -126,6 +126,7 @@ th button:hover .sort-mark { opacity: 1; }
 .tile-wait { display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-top: 1px solid var(--line); background: var(--raised); color: var(--text-2); font-size: var(--t2); }
 .tile-wait strong { margin-left: auto; color: var(--text); font-weight: 500; white-space: nowrap; }
 .tile-steps { padding: 0 14px 10px; }
+.tile-wait + .tile-steps { padding-top: 10px; }
 .tile-steps p { margin-top: 2px; color: var(--text-2); font-size: var(--t1); }
 .tile-log { flex: 1; min-height: 0; border-top: 1px solid var(--line); background: var(--canvas); overflow-y: auto; overscroll-behavior: contain; }
 .tile-log:focus-visible { outline-offset: -2px; }
@@ -278,7 +279,8 @@ i.is-unknown { background: repeating-linear-gradient(135deg, var(--line-strong) 
   .tile-title h2 { white-space: normal; overflow-wrap: anywhere; }
   .tile-facts { flex-wrap: wrap; gap: 4px 14px; }
   .tile-facts .truncate { flex-basis: 100%; }
-  .tile-wait { flex-wrap: wrap; }
+  .tile-wait { flex-wrap: wrap; gap: 2px 8px; }
+  .tile-wait strong { flex-basis: 100%; margin-left: 24px; }
 
   .stats-view { padding: 12px 12px calc(84px + env(safe-area-inset-bottom)); }
   .stats-bar .group-buttons { width: 100%; }

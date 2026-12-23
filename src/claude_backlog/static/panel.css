@@ -39,8 +39,8 @@ span.status-select { display: inline-flex; align-items: center; padding-right: 1
 .status-select.is-done { background-color: var(--sage-soft); border-color: var(--sage-line); color: var(--sage); }
 .status-select.is-drafting { background-color: var(--plum-soft); border-color: var(--plum-line); color: var(--plum); }
 
-.banner { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px 10px; padding: 10px 20px; border-width: 1px 0; border-style: solid; font-size: var(--t2); }
-.banner .icon { margin-top: 2px; }
+.banner { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 10px 20px; border-width: 1px 0; border-style: solid; font-size: var(--t2); }
+.banner > .icon { flex: none; }
 .banner > p { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 .banner .actions { margin-left: auto; }
 .panel-banner:not([hidden]) + .panel-tabs { padding-top: 2px; }

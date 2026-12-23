@@ -482,6 +482,9 @@ function renderHeader() {
   const several = (runner.tasks || []).length > 1;
   const keep = busy && runner.trigger === "away";
   $("#run-split").hidden = busy && !keep;
+  // With less room it is in the menu of Stop.
+  $("#run-controls").classList.toggle("keeping", keep);
+  $("#keep-running").hidden = !keep;
   $("#run-now-label").textContent = keep ? "Keep running" : "Run now";
   $("#run-now").title = keep ? "Do not stop when you come back" : "Start the queue: until it is empty or a limit is reached";
   $("#run-menu-btn").hidden = busy;
@@ -672,6 +675,7 @@ function setupRunControls() {
   $("#run-until-go").addEventListener("click", runUntil);
   $("#run-until").addEventListener("keydown", (e) => { if (e.key === "Enter") runUntil(); });
   $("#stop").addEventListener("click", stopAfter);
+  $("#keep-running").addEventListener("click", () => { closeMenu(); startQueue(); });
   $("#stop-now").addEventListener("click", () => { closeMenu(); stopNow(); });
 }
 

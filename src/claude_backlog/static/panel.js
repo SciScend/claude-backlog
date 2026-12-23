@@ -194,26 +194,42 @@ function bannerHtml({ task, decisions }) {
     return box(task.needs === "failed" ? "rose" : "amber", task.needs === "failed" ? "cross" : "clock", esc(capital(task.note || "the task did not finish")),
       button("retry", "Run again", true), button("retry-note", "Run again with a note"));
   }
-  if (task.needs === "decision" && decisions && openTab !== "decisions") return box("amber", "question", `${plural(task.decisions, "decision")} for you.`, button("decide", "Decide", true));
-  return "";
+  const boxes = [];
+  if (task.needs === "decision" && decisions && openTab !== "decisions") boxes.push(box("amber", "question", `${plural(task.decisions, "decision")} for you.`, button("decide", "Decide", true)));
+  if (task.status === "done" && !task.merged && task.conflicts.length && !(task.followers || []).length) {
+    const [first, ...others] = task.conflicts;
+    boxes.push(box("amber", "merge", `Merging conflicts with ${esc(first.task_id ? numbered(first.task_id, first.with) : first.with)}${others.length ? ` and ${others.length} more` : ""}.`, button("conflict", "Show")));
+  }
+  return boxes.join("");
 }
 
 // --- the actions ------------------------------------------------------------------------------
 
-// The buttons at the bottom of the panel, and those under "More": [action, label].
+// Whether the banner has the buttons for the next step, such as Run again.
+const bannerHasNext = (task) => ["failed", "windows", "draft"].includes(task.needs);
+
+// The next steps of a task by its state: [action, label].
+function nextSteps(task) {
+  switch (task.status) {
+    case "queued": return [["run-now", "Run now"], ["run-next", "Run next"], ["hold", "Put on hold"]];
+    case "hold":
+      if (task.draft_error) return [["redraft", "Retry the draft"], ["write", "Write it myself"]];
+      if (task.paused) return [["resume", "Resume"], ["queue", "Add to the queue"]];
+      return task.blocking ? [] : [["queue", "Add to the queue"], ["run-next", "Run next"]];
+    case "running": return [["pause", "Pause"], ...(openTab === "log" ? [] : [["note", "Write a note"]])];
+    case "done": case "attention": return [["retry", "Run again"], ["retry-note", "Run again with a note"]];
+    case "archived": return [["retry", "Run again"]];
+    default: return [];
+  }
+}
+
+// The buttons at the bottom of the panel, and those under "More".
 function actionsOf({ task, merge, session_kept: sessionKept }) {
   const main = [];
   const rare = [];
   if (merge && merge.ok) main.push(["merge", `Merge into ${merge.base}`]);
-  if (task.status === "queued") main.push(["run-now", "Run now"], ["run-next", "Run next"], ["hold", "Put on hold"]);
-  else if (task.status === "hold" && task.draft_error) main.push(["redraft", "Retry the draft"], ["write", "Write it myself"]);
-  else if (task.status === "hold" && task.paused) main.push(["resume", "Resume"], ["queue", "Add to the queue"]);
-  else if (task.status === "hold" && !task.blocking) main.push(["queue", "Add to the queue"], ["run-next", "Run next"]);
-  else if (task.status === "running") main.push(["pause", "Pause"], ...(openTab === "log" ? [] : [["note", "Write a note"]]));
-  else if (["done", "attention"].includes(task.status)) {
-    main.push(["retry", "Run again"]);
-    (merge && merge.ok ? rare : main).push(["retry-note", "Run again with a note"]);
-  } else if (task.status === "archived") main.push(["retry", "Run again"]);
+  if (!bannerHasNext(task)) main.push(...nextSteps(task));
+  if (merge && merge.ok && main.length > 2) rare.push(main.pop());
   if (sessionKept && task.status !== "running") rare.push(["fresh", "Start fresh next time"]);
   if (!["running", "archived", "drafting"].includes(task.status)) rare.push(["archive", "Archive"]);
   if (task.branch && !["running", "queued"].includes(task.status)) rare.push(["delete-branch", "Delete the branch"]);
@@ -237,7 +253,7 @@ function renderFoot() {
     let more = "";
     if (name === "run-now") more = problem ? ` disabled title="Cannot start now: ${esc(problem)}"` : ' title="Starts at once, also next to the tasks that run; starts the queue if it is not running"';
     if (name === "pause") more = `${live && live.pausing ? " disabled" : ""} title="Stop this task now and put it on hold; its branch keeps its progress. The other tasks go on."`;
-    return `<button type="button" class="btn${i ? "" : name === "run-now" || name === "resume" ? " good" : name === "pause" ? "" : " primary"}" data-key="${name}" data-action="${name}"${more}>${icon(ACTION_ICONS[name])}${esc(name === "pause" && live && live.pausing ? "Pausing..." : label)}</button>`;
+    return `<button type="button" class="btn${i || bannerHasNext(task) ? "" : name === "run-now" || name === "resume" ? " good" : name === "pause" ? "" : " primary"}" data-key="${name}" data-action="${name}"${more}>${icon(ACTION_ICONS[name])}${esc(name === "pause" && live && live.pausing ? "Pausing..." : label)}</button>`;
   };
   setHtml($("#panel-actions"), main.map(button).join(""));
   $("#panel-more").hidden = editing || !rare.length;
@@ -258,6 +274,11 @@ async function doAction(id, name) {
     return null;
   }
   if (name === "decide") return openTask(id, "decisions");
+  if (name === "conflict") {
+    await openTask(id, "overview");
+    $("#panel .part-merge").scrollIntoView({ behavior: "smooth", block: "start" });
+    return null;
+  }
   if (name === "write") {
     await openTask(id, "edit");
     if ($("#edit-form")) selectHint($("#edit-form").prompt);
@@ -374,10 +395,10 @@ function nowHtml(detail) {
   const note = limit ? limit.note : task.note;
   const lines = [];
   if (task.status === "drafting") lines.push(["plum", "", "Claude is writing the prompt from your description. This usually takes 10 to 20 seconds."]);
-  if (task.draft_error && task.draft_retry_at) lines.push(["plum", "alert", `${esc(task.draft_error)} ${esc(draftRetryText(task))} Or retry the draft now, or write the prompt yourself.`]);
+  if (task.draft_error && task.draft_retry_at) lines.push(["plum", "alert", `${esc(sentence(task.draft_error))} ${esc(draftRetryText(task))} Or retry the draft now, or write the prompt yourself.`]);
   if (task.waiting) lines.push(["", "lock", `Waits for "${esc(numbered(task.after_task, task.after_title))}"${task.attempts ? "" : ": its branch starts from that task's branch, unless that one is merged already"}.`]);
   if (limit && !inBanner) lines.push(["", "clock", `${esc(limit.text)}${limit.usage ? `${/[.]$/.test(limit.text) ? "" : "."} ${usageLink()}` : ""}`]);
-  if (limit && inBanner && limit.usage) lines.push(["", "clock", `Its limits are in ${usageLink("the tab Usage")}.`]);
+  if (limit && inBanner && limit.usage) lines.push(["", "clock", `More windows or a larger budget can be given in ${usageLink("the tab Usage")}.`]);
   if (note && !inBanner) lines.push(["", task.paused ? "pause" : "note", esc(capital(note))]);
   return lines.map(([tone, name, text]) => `<p class="line${tone ? ` tone-${tone}` : ""}">${name ? icon(name) : '<i class="dot pulse"></i>'}<span>${text}</span></p>`).join("");
 }
