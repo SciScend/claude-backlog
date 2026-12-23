@@ -933,8 +933,8 @@ or 90 days or all of it, and for all projects or the chosen one.
   (the median), each with the figure of the same time before, when there is one.
 - **5-hour windows this week**, of everything I use and not only of the tasks:
   how many so far and how full, how many full ones that is, how many fit in a
-  week, a bar for each, and the weeks before (section 5, "The windows of the
-  week"). It is the same for every period and project.
+  week, a bar for each with its hours and the day it began on, and the weeks
+  before (section 5, "The windows of the week"). It is the same for every period and project.
 - **By day** (by week above 90 days): a bar for each, of the cost, the time or
   the finished tasks. The value is in the tooltip and in a table that can be
   opened.
