@@ -127,7 +127,7 @@ A click on a card opens the task's **panel** at the right. Drag its left edge to
 change its width, which is kept for the next time; a double click on the edge sets
 it back. The **New task** form can be resized too, by any edge or corner.
 
-![Statistics: the cost by day, by project and by model](docs/images/statistics.png)
+![Statistics: the totals, the 5-hour windows of this week and the cost by day](docs/images/statistics.png)
 
 While a task runs you can write it a **note**, in the tab Log of its panel. It
 reads the note when it finishes the step it is at; nothing stops for it. A
