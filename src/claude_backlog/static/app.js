@@ -1573,7 +1573,8 @@ function attemptsHtml(task) {
     const inWindow = windowed.has(r.agent || "claude") ? cell("window", r.window_spent, windowCell, missing)
       : cell("window", null, null, "This plan has no 5-hour window.");
     const open = openAttempts.has(r.id);
-    return `<tr data-attempt="${r.id}"><td><button type="button" class="open-attempt" aria-expanded="${open}" data-key="attempt-${r.id}">${esc(when(r.started_at))}</button></td>
+    const unknown = !live && r.worked == null && r.window_spent == null && r.spent == null;
+    return `<tr data-attempt="${r.id}"${unknown ? ' class="unknown"' : ""}><td><button type="button" class="open-attempt" aria-expanded="${open}" data-key="attempt-${r.id}">${esc(when(r.started_at))}</button></td>
       <td data-label="worked">${worked}</td>${windowed.size ? `<td data-label="5-hour window">${inWindow}</td>` : ""}
       <td data-label="week">${cell("week", r.spent, (v) => `~${pct1(v)}`, missing)}</td>
       <td>${esc(resultOf(r))}</td><td>${logButton(r)}</td></tr>

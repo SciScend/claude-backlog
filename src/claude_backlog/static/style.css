@@ -1305,11 +1305,13 @@ dialog.ask { width: min(540px, calc(100% - 32px)); overflow: auto; }
 #limits-form .hint { flex-basis: 100%; }
 .used-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s5); font-variant-numeric: tabular-nums; }
 .used-line + .used-line { margin-top: var(--s1); }
-.used-line + p { margin-top: var(--s2); }
+.panel-body .used-line + p { margin-top: var(--s2); }
 
 /* A value with an explanation, and a link inside a text. */
 .why, .link, .open-attempt { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.why { text-decoration: underline dotted var(--line-strong); text-underline-offset: 3px; }
+.why { position: relative; text-decoration: underline dotted var(--line-strong); text-underline-offset: 3px; }
+/* Room for a finger, also for a "-". */
+.why::after { content: ""; position: absolute; inset: -6px -8px; }
 .why:hover { text-decoration-color: currentColor; }
 .link { color: var(--accent); text-decoration: underline; }
 .panel-body section > p.why-text { margin: var(--s1) 0 var(--s2); }
@@ -1349,6 +1351,7 @@ dialog.ask { width: min(540px, calc(100% - 32px)); overflow: auto; }
   .panel-body .attempts td { padding: 0; border: 0; }
   .attempts td:first-child { flex: 1; }
   .attempts td[data-label] { order: 2; }
+  .attempts tr.unknown td[data-label] { display: none; }
   .attempts td[data-label]::before { content: attr(data-label) " "; color: var(--muted); font-size: var(--t-xs); }
 }
 

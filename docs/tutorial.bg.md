@@ -241,15 +241,18 @@ This week  62%  [############----:----]  resets in 2d 19h
   се пуска само (виж [ръководството](guide.bg.md#9-настройки-settings)).
 - Ред за Codex има само ако Codex е влязъл или има задача за него.
 
-**В задачата, таб Overview:**
+**В задачата, таб Usage** (не бъркай със Settings, Usage):
 
 ```
-This week   ~4% of 25%      [Change]
+This week                 [####------------]   ~4% of 25%
+Counted 5-hour windows    [###-------------]   1 of 6
+Uses what you leave unused: yes                    [Change]
 ```
 
-Това е колко е изхарчила задачата от седмицата спрямо бюджета си;
-изхарченото е приблизително, затова е с "~". **Change** сменя бюджета, и
-докато задачата работи.
+Това е колко е изхарчила задачата от седмицата спрямо бюджета си и колко
+5-часови прозореца са ѝ се зачели; изхарченото е приблизително, затова е с
+"~". **Change** сменя и трите, и докато задачата работи. По-долу в таба пише
+колко е изхарчила общо, колко се е очаквало и какви опити е имала.
 
 **На картата** на чакаща задача пише кой лимит чака и кога ще опита пак.
 
@@ -299,11 +302,11 @@ This week   ~4% of 25%      [Change]
 | "Waiting until ..., 5-hour ceiling reached" | прозорецът стигна общия 5-часов таван | изчакай нулирането или вдигни тавана с дръжката на "5 hours" |
 | "Waiting until ..., the rest of the week is kept for you now" | останалото от седмицата се пази за теб | изчакай (запазеното намалява) или свали Keep for me |
 | "The week is used up; goes on after the reset with Run now" | остават под 2 свободни пункта от седмицата, опашката спря | изчакай нулирането и натисни Run now |
-| "Weekly budget spent; tries again ..." | задачата изхарчи седмичния си бюджет | вдигни го с Change или включи "Use what I leave unused" |
+| "Weekly budget spent; tries again ..." | задачата изхарчи седмичния си бюджет | вдигни го с Change в таба Usage на задачата или включи "Use what I leave unused" |
 | "Waiting until ..., until the usage can be read again" | процентът не може да се прочете | изчакай; nightshift пита пак сам |
 | "Waiting until ..., for the 5-hour reset" | прозорецът е изчерпан докрай | изчакай нулирането |
 | задачата е в Queue, но не тръгва | няма свободно място: Parallel tasks е стигнат | вдигни Parallel tasks или сложи другата на Pause |
-| "Not finished after N five-hour windows. Run again to continue." | задачата използва всичките си 5-часови прозорци | **Run again** продължава с ново броене; за голяма задача увеличи "Max 5-hour windows" |
+| "Not finished after N five-hour windows. Run again to continue." | задачата използва всичките си 5-часови прозорци | **Run again** продължава с ново броене; за голяма задача увеличи "Max 5-hour windows" в таба Usage |
 | задачата чака друга | има "Start after" | изчакай другата задача или махни зависимостта |
 
 ## 12. Шпаргалка

@@ -241,9 +241,13 @@ line on "This week" shows where the tasks stop now. It moves by itself as your
 share shrinks; point at it to see how much is kept for you. Both settings are
 in Settings, Usage, too. Point at the week to see how it is split between you
 and the tasks.
-A task's overview shows what it used against its weekly budget ("This week
-~4% of 25%"), with **Change** next to it. All of these can be changed while a task
-runs, without a restart. A card that waits says which limit it waits for
+A task's own **Usage** tab shows what it used against its weekly budget ("This
+week ~4% of 25%") and how many 5-hour windows it has used up, with **Change** next
+to them. All of these can be changed while a task runs, without a restart. The tab
+also says what the task used in all and in each attempt, and, once 10 tasks have
+finished, what a task will probably use before it starts and whether it used more
+or less than that. The forecast is for information only; it starts and stops
+nothing. A card that waits says which limit it waits for
 and when it goes on.
 
 A full 5-hour window costs about 7-8% of the week, whatever the model, so the
@@ -279,7 +283,8 @@ instead of starting over. An attempt starts a new session instead when it
 is the task's first, when the previous one ended done or needing attention
 (except when it used up its 5-hour windows: **Run again** then continues the
 session), when you changed the task's prompt since, or after **Start fresh** in the
-task's panel. The Attempts table in the panel shows which it was. Turn it
+task's panel. A click on the attempt in the task's Usage tab shows
+which it was. Turn it
 off for all tasks with "Continue the previous session" in Settings, Queue
 (setting `resume_session`, on by default). A task can override it with its
 own "Continue the previous session" (Default, Yes or No) in the new task

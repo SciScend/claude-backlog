@@ -142,7 +142,7 @@ def test_percent_of_a_window_and_of_a_week(conn, projects):
 def test_a_plan_without_a_window_is_forecast_in_percent_of_a_week(conn, projects):
     finished(conn, projects["shop"], *[2.0] * 10, agent="codex", window=None, week=2.0,
              model="gpt-x")
-    made = make(conn, projects["shop"], "codex", agent="codex", model="gpt-x")
+    made = make(conn, projects["shop"], "codex", model="gpt-x")
     assert made["window_low"] is None
     assert forecast.shown_range(made, False) == {"unit": "week", "low": 4.0, "high": 4.0}
     assert forecast.shown_range(made, True) is None
@@ -171,14 +171,13 @@ def test_the_forecast_is_stored_at_the_first_start_and_stays(conn, projects, pla
                                                              make_runner):  # noqa: F811
     finished(conn, projects["shop"], *[2.0] * 10)
     t = tasks.create(conn, "x", projects["shop"], model="opus", effort="high")["id"]
-    plan({"exit": 7, "ledger": {"weight": 9.0, "window_total": 90.0, "spent": 9.0}})
+    plan({"exit": 3, "ledger": {"weight": 9.0, "window_total": 90.0, "spent": 9.0}})
     run_queue(make_runner())
     first = forecast.stored(conn, t)
     assert (first["tasks"], first["own"], first["agent"]) == (10, 10, "claude")
     assert first["window_low"] == pytest.approx(20)
     assert first["mean"] == pytest.approx(math.log(2))
     finished(conn, projects["shop"], *[50.0] * 10, at=9000)
-    tasks.update(conn, t, {"budget": 50})  # it may go on
     plan({"exit": 0, "summary": True})
     run_queue(make_runner())
     assert tasks.get(conn, t)["status"] == "done"
@@ -188,14 +187,14 @@ def test_the_forecast_is_stored_at_the_first_start_and_stays(conn, projects, pla
 def test_a_task_that_started_without_a_forecast_gets_none(conn, projects, plan,
                                                           make_runner):  # noqa: F811
     t = tasks.create(conn, "x", projects["shop"], model="opus", effort="high")["id"]
-    plan({"exit": 7})
+    plan({"exit": 3})
     run_queue(make_runner())
     assert forecast.stored(conn, t) is None
     finished(conn, projects["shop"], *[2.0] * 10)
-    tasks.update(conn, t, {"budget": 50})
     plan({"exit": 0, "summary": True})
     run_queue(make_runner())
-    assert conn.execute("SELECT COUNT(*) FROM runs WHERE task_id = ?", (t,)).fetchone()[0] == 2
+    count = conn.execute("SELECT COUNT(*) FROM runs WHERE task_id = ?", (t,)).fetchone()[0]
+    assert count == 2
     assert forecast.stored(conn, t) is None
 
 
