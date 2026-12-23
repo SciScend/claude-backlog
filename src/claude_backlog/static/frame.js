@@ -412,7 +412,7 @@ function renderCodexUsage() {
     const u = cu.usage;
     const part = (name, pct, resets) => (pct == null ? ""
       : `<span${resets ? ` title="Resets in ${left(resets - nowSeconds())}, ${esc(when(resets))}"` : ""}>${name} <strong>${pct0(pct)}</strong></span>`);
-    setHtml(line, `Codex: ${[part("5 hours", u.five_hour_pct, u.five_hour_resets),
+    setHtml(line, `Codex: ${[part("5h", u.five_hour_pct, u.five_hour_resets),
       part("week", u.weekly_pct, u.weekly_resets)].filter(Boolean).join(", ")}`);
   } else {
     setHtml(line, esc(cu.error ? `Codex usage unknown: ${cu.error}` : "Reading Codex usage..."));
@@ -702,8 +702,9 @@ function setupFrame() {
     const item = e.target.closest("[data-project]");
     if (item) chooseProject(item.dataset.project);
   });
-  const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
-  $("#palette-open").textContent = mac ? "Cmd K" : "Ctrl K";
+  // A phone has no such keys; the button says what it does there.
+  const keys = /Mac|iP(hone|ad)/.test(navigator.platform) ? "Cmd K" : "Ctrl K";
+  $("#palette-open").innerHTML = `<span class="keys">${keys}</span><span class="word">${icon("search")}Find</span>`;
   document.addEventListener("click", (e) => {
     if (closeMenu && !e.target.closest(".menu")) closeMenu();
     const side = e.target.closest("[data-side]");

@@ -235,7 +235,7 @@ input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea {
 }
 input:hover:not(:disabled), select:hover:not(:disabled), textarea:hover:not(:disabled) { border-color: var(--muted); }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); outline-offset: -1px; border-color: transparent; }
-input:disabled, select:disabled, textarea:disabled { color: var(--muted); background: var(--raised); border-color: var(--line); }
+input:disabled, select:disabled, textarea:disabled { opacity: 1; color: var(--muted); background: var(--raised); border-color: var(--line); }
 ::placeholder { color: var(--muted); opacity: 1; }
 textarea { line-height: 1.55; resize: vertical; }
 select {
@@ -246,7 +246,12 @@ select {
 }
 option, optgroup { background: var(--surface); color: var(--text); }
 input[type="checkbox"], input[type="radio"] { accent-color: var(--fill); width: 15px; height: 15px; margin: 0; flex: none; }
-input[type="range"] { width: 100%; accent-color: var(--fill); }
+input[type="range"] { appearance: none; width: 100%; height: 20px; margin: 0; background: none; cursor: pointer; }
+input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 999px; background: linear-gradient(90deg, var(--fill) var(--at, 0%), var(--track) var(--at, 0%)); }
+input[type="range"]::-moz-range-track { height: 6px; border-radius: 999px; background: var(--track); }
+input[type="range"]::-moz-range-progress { height: 6px; border-radius: 999px; background: var(--fill); }
+input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -5px; border: 2px solid var(--card); border-radius: 50%; background: var(--fill); box-shadow: 0 0 0 1px var(--fill); }
+input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid var(--card); border-radius: 50%; background: var(--fill); box-shadow: 0 0 0 1px var(--fill); }
 input[type="number"] { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 label { display: flex; flex-direction: column; gap: 5px; color: var(--text-2); font-size: var(--t1); font-weight: 500; }
@@ -421,6 +426,13 @@ kbd {
 .side-buttons .btn { background: var(--card); border-color: var(--line); color: var(--text-2); }
 .side-buttons .btn:hover { color: var(--text); }
 .side-buttons [data-theme-toggle] { flex: 1; }
+#palette-open .keys { font-family: var(--mono); }
+#palette-open .word { display: none; align-items: center; gap: 6px; }
+@media (hover: none), (pointer: coarse) {
+  #palette-open { flex: 1; }
+  #palette-open .keys { display: none; }
+  #palette-open .word { display: inline-flex; }
+}
 
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 
@@ -534,7 +546,7 @@ dialog::backdrop { background: var(--backdrop); }
 }
 @media (max-width: 1080px) {
   :root { --menu-width: 216px; }
-  .chips { display: none; }
+  .chips, .search kbd { display: none; }
   .head h1 { margin-right: auto; }
 }
 
@@ -574,6 +586,9 @@ dialog::backdrop { background: var(--backdrop); }
   input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea { font-size: 16px; min-height: 40px; }
   .search input { min-height: 38px; }
   .limit-form input { width: 76px; min-height: 34px; }
+  .limit-open { min-height: 30px; }
+  .link { position: relative; }
+  .link::after { content: ""; position: absolute; inset: -9px -8px; }
 
   .usage-line { display: flex; }
   .strip { min-height: 0; padding: 8px 10px; overflow-x: auto; scrollbar-width: none; }
@@ -585,7 +600,7 @@ dialog::backdrop { background: var(--backdrop); }
 
 /* The two bars, always visible on the phone; a tap opens the menu. */
 .usage-line {
-  display: none; align-items: center; gap: 12px; flex: none; width: 100%; padding: 6px 12px;
+  display: none; align-items: center; gap: 12px; flex: none; width: 100%; padding: 8px 12px;
   border: 0; border-bottom: 1px solid var(--line); background: var(--surface); color: var(--text-2); font-size: var(--t0); text-align: left;
 }
 .usage-line > span { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; white-space: nowrap; }
@@ -606,4 +621,6 @@ dialog::backdrop { background: var(--backdrop); }
     display: inline-flex; position: fixed; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 30;
     min-height: 48px; padding: 0 18px; border-radius: 999px; box-shadow: var(--shadow-high); font-size: var(--t3);
   }
+  /* Save and the answers have this corner there. */
+  #app:has(:is(.settings-view, .inbox-view):not([hidden])) ~ .fab { display: none; }
 }

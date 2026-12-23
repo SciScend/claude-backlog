@@ -8,6 +8,13 @@ const SWITCH_SETTINGS = ["away_enabled", "resume_session"];
 
 let filledWith = null; // the settings that the form was filled with
 
+// The slider goes to 8; the field beside it takes more.
+function slideParallel(value) {
+  const range = $("#parallel-range");
+  range.value = Math.min(8, Number(value) || 1);
+  range.style.setProperty("--at", `${((range.value - range.min) / (range.max - range.min)) * 100}%`);
+}
+
 function fillSettings() {
   const form = $("#settings-form");
   const s = state.settings;
@@ -15,7 +22,7 @@ function fillSettings() {
   for (const name of SWITCH_SETTINGS) form[name].checked = s[name];
   form.project_roots.value = s.project_roots.join("\n");
   modelPicker(form.model, "Claude's default");
-  $("#parallel-range").value = Math.min(8, s.parallel);
+  slideParallel(s.parallel);
   $("#settings-error").hidden = true;
   filledWith = s;
 }
@@ -52,7 +59,7 @@ function renderSettings() {
       else form[name].value = name === "project_roots" ? value.join("\n") : value ?? "";
     }
     if ("model" in mine) modelPicker(form.model, "Claude's default");
-    if ("parallel" in mine) $("#parallel-range").value = Math.min(8, mine.parallel || 1);
+    if ("parallel" in mine) slideParallel(mine.parallel);
   }
   const p = state.presence;
   $("#presence-info").textContent = !p ? "" : p.detector
@@ -140,7 +147,7 @@ function setupSettings() {
   const form = $("#settings-form");
   form.addEventListener("input", (e) => {
     if (e.target.id === "parallel-range") form.parallel.value = e.target.value;
-    if (e.target.id === "parallel") $("#parallel-range").value = Math.min(8, Number(e.target.value) || 1);
+    if (["parallel", "parallel-range"].includes(e.target.id)) slideParallel(e.target.value);
     showSettingsChanges();
   });
   form.addEventListener("change", showSettingsChanges);

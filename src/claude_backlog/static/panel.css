@@ -89,6 +89,7 @@ pre.text, pre.log {
 details > summary { width: fit-content; color: var(--text-2); font-size: var(--t2); font-weight: 500; cursor: pointer; }
 details > summary:hover { color: var(--text); }
 details[open] > summary { margin-bottom: 10px; }
+@media (max-width: 860px) { details > summary { padding-block: 8px; } }
 
 .steps-list { display: flex; flex-direction: column; gap: 6px; }
 .steps-list li { display: flex; align-items: flex-start; gap: 10px; padding: 7px 11px; border: 1px solid var(--line); border-radius: var(--r2); background: var(--card); font-size: var(--t2); overflow-wrap: anywhere; }
@@ -205,6 +206,7 @@ details[open] > summary { margin-bottom: 10px; }
 .diff td { padding: 0 10px; vertical-align: top; white-space: pre; tab-size: 4; }
 .diff col.n { width: 40px; }
 .diff td:nth-child(-n+2):not([colspan]) { padding: 0 6px; color: var(--muted); text-align: right; user-select: none; }
+.diff :is(.add, .del) { --muted: var(--text-2); }
 .diff .add { background: var(--sage-soft); color: var(--sage); }
 .diff .del { background: var(--rose-soft); color: var(--rose); }
 .diff .hunk { background: var(--raised); color: var(--text-2); }
