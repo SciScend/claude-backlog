@@ -204,7 +204,7 @@ class Service:
         self._recorder = Recorder(
             self.conn, self.runner, self._recorder_args,
             lambda agent: getattr(read[agent], "value", None),
-            came_back_at=lambda: getattr(self.watcher, "came_back_at", None))
+            came_back_at=lambda: getattr(self.watcher, "came_back_at", None), watch=True)
         self.runner.on_change = self._recorder.wake
         self._recorder.start()
 

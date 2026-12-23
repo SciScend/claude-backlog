@@ -63,9 +63,9 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 | Light/Dark button | Taken | The first choice is the one of the system. |
 | Button for Cmd/Ctrl+K | Taken | It names the key of the computer it runs on; on a phone it says Find. |
 | Header: title of the view | Taken | The name of the open view, in the same place. |
-| Header: counts of running, waiting, queued | Taken | A click goes to Live runs, the Inbox or the queue. "Waiting" is the count of the Inbox. |
+| Header: counts of running, waiting, queued | Taken | A click goes to Live runs, the Inbox or the queue. The count of the Inbox is called "needs you". |
 | Header: search by id, title, branch | Taken | Also by project, model and note. On the phone it opens from an icon. "/" goes to it. |
-| Header: Auto-Run on/off | Adapted | Two things here: **Away start** (start the queue when I am away), an on/off button in the same look, and **Run now**, which becomes **Stop** while the queue runs. |
+| Header: Auto-Run on/off | Adapted | Two things here: **Start when away** (start the queue when I am away), an on/off button in the same look, and **Run now**, which becomes **Stop** while the queue runs. |
 | Header: New Task | Taken | Also with the key N. |
 | Messages at the bottom right, with an icon | Taken | An error stays longer and has another colour. |
 | Data that moves by itself every few seconds | Adapted | The changes are real: the service reports them (Server-Sent Events). |
@@ -94,7 +94,7 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 | Card: agent and model | Adapted | Model and effort; the agent when it is not Claude. |
 | Card: time and cost | Taken | The time without waits. The cost is only the sum; a tooltip says what it is. |
 | - | New | The head of the card has the colour of its project and its name ("Colours of the projects" in the design). |
-| Filter All, Active Only, Needs You, Blocked | Taken | "Needs you" is what the Inbox counts; "Blocked" what waits for another task or an answer. |
+| Filter All, Active Only, Needs You, Blocked | Taken | "Needs you" is what the Inbox counts; "Blocked" what waits for another task or an answer. New: "Not merged". |
 | Hint "Drag cards across columns" | Adapted | The place shows the status line: what the queue does and why it stopped. |
 
 ### List
@@ -194,7 +194,7 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 | In the prototype | Here | How and why |
 |---|---|---|
 | Search over actions and tasks | Taken | With the arrow keys and Enter. |
-| New task; pause or resume Auto-Run | Taken | New task; Run now, or Stop after this task; Away start on or off. |
+| New task; pause or resume Auto-Run | Taken | New task; Run now, or Stop after this task; Start when away on or off. |
 | Approve top gate | Adapted | Opens the first item of the Inbox. |
 | Jump to a view, with its number | Taken | The numbers 1 to 6 work, and so do N, "/" and "?". |
 | Tasks with their status, five at most | Taken | Eight, with the project; archived ones too. |
@@ -226,7 +226,7 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 | Run until a time | The arrow beside Run now |
 | Stop after this task, Stop now | In the place of Run now while the queue runs |
 | Keep running when I am back | The same place, when the run started because I was away; in a narrow window and on the phone in the menu of Stop |
-| Start when I am away, with its minutes or "not available on this desktop" | "Away start" in the header, on the phone in the menu; the details in its tooltip and in Settings |
+| Start when I am away, with its minutes or "not available on this desktop" | "Start when away" in the header, on the phone in the menu; the details in its tooltip and in Settings |
 | Status line: idle or working, on what, why it stopped, until when | The strip under the header of Board and List; in the menu on the phone |
 | Warnings (battery, suspend, versions) | A bar above every view; can be folded to one line |
 | Connection lost, error of the board | The same bar |

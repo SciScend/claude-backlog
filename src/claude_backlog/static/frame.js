@@ -467,7 +467,7 @@ function renderHeader() {
   const chip = (go, tone, mark, n, word, title) => (n ? `<a class="chip${tone}" href="#/${go}" data-chip="${word}" title="${esc(title)}">${mark}<span>${n}<span class="word"> ${word}</span></span></a>` : "");
   setHtml($("#chips"),
     chip("live", " tone-brand", '<i class="dot pulse"></i>', running, "running", `${plural(running, "task")} running: open Live runs`)
-    + chip("inbox", " tone-amber", icon("alert"), waiting, "waiting", `${plural(waiting, "task")} waiting for you: open the Inbox`)
+    + chip("inbox", " tone-amber", icon("alert"), waiting, "needs you", `${plural(waiting, "task")} waiting for you: open the Inbox`)
     + chip("board", "", icon("layers"), queued, "queued", `${plural(queued, "task")} in the queue: go to it on the board`));
   steadyPulses($("#chips"));
 
@@ -515,7 +515,7 @@ function showLost(message) {
   setHtml(box, `<div class="notice">${icon("alert")}<p>${esc(message)}</p></div>`);
 }
 
-const FILTERS_OF = { board: ["all", "active", "needs", "blocked"], list: ["all", "active", "needs", "blocked", "done", "archived"] };
+const FILTERS_OF = { board: ["all", "active", "needs", "blocked", "unmerged"], list: ["all", "active", "needs", "blocked", "unmerged", "done", "archived"] };
 
 function renderStrip() {
   const names = FILTERS_OF[view];
@@ -525,7 +525,7 @@ function renderStrip() {
     const [label, test] = FILTERS[name];
     // The archived tasks are read only when they are asked for.
     const n = name === "archived" ? "" : state.tasks.filter((t) => inProject(t) && test(t)).length;
-    const shown = ["needs", "blocked"].includes(name) && n ? ` <span class="n">${n}</span>` : "";
+    const shown = ["needs", "blocked", "unmerged"].includes(name) && n ? ` <span class="n">${n}</span>` : "";
     return `<button class="filter" type="button" data-key="filter-${name}" data-filter="${name}" aria-pressed="${filter === name}">${label}${shown}</button>`;
   }).join(""));
   setHtml($("#status-line"), statusLine());
@@ -537,7 +537,7 @@ function statusLine() {
   if (runner.state !== "idle") {
     const working = (runner.tasks || []).map((r) => taskById(r.task_id)).filter(Boolean);
     const by = runner.trigger === "away" ? "because you are away" : "with Run now";
-    const names = working.map((t) => `<span class="live">${esc(numberOf(t.id) || t.title)}</span>${liveOf(t.id).waiting ? " (waiting)" : ""}`);
+    const names = working.map((t) => `<span class="live">${esc(numberOf(t.id) || t.title)}</span>${liveOf(t.id).waiting ? " (at a limit)" : ""}`);
     let line = names.length
       ? `Working on ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]}, started ${by}.`
       : `Starting the queue ${by}.`;

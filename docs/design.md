@@ -263,9 +263,9 @@ Changes backlog needed from nightshift so far, all made in nightshift:
 
 ```
 +------------------+-----------------------------------------------------------------------+
-| # claude-backlog | Board  (2 running) (3 waiting) (6 queued)  [Search] [Away] [Run now v] [+ New task] |
+| # claude-backlog | Board  (2 running) (3 needs you) (6 queued)  [Search] [Away] [Run now v] [+ New task] |
 | [All projects v] |-----------------------------------------------------------------------|
-|                  | [All] [Active] [Needs you 3] [Blocked]      Idle. 6 tasks in the queue. |
+|                  | [All] [Active] [Needs you 3] [Blocked] [Not merged 1]  Idle. 6 tasks in the queue. |
 | > Board          |-----------------------------------------------------------------------|
 |   List           | On hold 2  | Queue 6  High | Running 2   | Needs attention 1 | Done 24 |
 |   Inbox        3 | .--------. | .----------.  | .---------. | .-------------.   | .------.|
@@ -411,11 +411,11 @@ and have none.
 
 ### The header
 
-- The name of the view, and three counts: running, waiting (what the Inbox
-  counts) and queued. A click on one goes there.
+- The name of the view, and three counts: running, needs you (what the
+  Inbox counts) and queued. A click on one goes there.
 - **Search**: number, title, project, branch, model, note. It holds in Board,
   List, the Inbox and Live runs. "/" goes to it, Escape empties it.
-- **Away start**, on or off with one click: start the queue when I am away. Its
+- **Start when away**, on or off with one click: start the queue when I am away. Its
   tooltip says after how many minutes, or that this desktop does not tell when I
   am away. Off is for days when I want to keep the week for myself.
 - **Run now**, with a small menu: until the queue is empty or a limit is reached
@@ -435,8 +435,9 @@ counts, then "after this task" on the button Stop.
 Under the header, in Board and List, a strip: at the left the filters, at the
 right the **status line**: idle, running (started by me or because I was away),
 or stopped and why. The filters are All, Active (drafting, in the queue,
-running), Needs you (what the Inbox counts) and Blocked (waits for another task,
-for the same files or for an answer); List has Done and Archived besides.
+running), Needs you (what the Inbox counts), Blocked (waits for another task,
+for the same files or for an answer) and Not merged (finished, with commits that
+are neither in the base branch nor in the branch of another task); List has Done and Archived besides.
 
 Warnings (the computer may sleep, nightshift does not fit) and "The board cannot
 reach the service" are a bar between the header and the view, in every view.
@@ -496,9 +497,10 @@ From top to bottom, in every column:
      dashed edge;
    - what needs me: questions to answer before it can run, a failed draft (and
      when Claude tries again by itself), why it failed, decisions for me (a click
-     opens that tab);
+     opens that tab; the same tasks as in the Inbox);
    - what it waits for: another task, the same files as a running one, its
      weekly budget ("tries again Mon 09:00"), the end of the week;
+   - finished work that is on its own branch only: "Not merged", in a quiet tone;
    - what may go wrong: a merge conflict, the same files as another task.
 4. **The steps** of a running task: a segment for each step of its list (section
    5, "The list of steps") and "3 of 6". Finished ones are filled, the current
@@ -508,7 +510,9 @@ From top to bottom, in every column:
 5. **The foot**: at the left model and effort when they differ from the
    defaults, the agent when it is not Claude, "attempt 2", "no branch"; at the
    right the time worked and the cost. A finished card has the time it was
-   finished, its commits, and "merged" or "in the branch of 58".
+   finished, its commits, and "merged" or "in the branch of 58". A report from
+   before the Decisions tab adds its number, "4 decisions", without a strip: it
+   does not tell questions from choices.
 
 The **time worked** is without the waits: it stands still while nightshift waits
 and goes on when the wait ends. The **cost** is only a sum ("$1.20"): what all
@@ -610,7 +614,7 @@ How the summary is split:
 
 - The heading "Choices made" says that a report is of the new kind. Without it
   nothing is split: no tab, the whole summary in Overview, and the number on the
-  card is every list item under "Decisions for me", as before.
+  card is every list item under "Decisions for me", in its foot.
 - It works on the parsed Markdown, not on lines, so a "#" in a code block is no
   heading. A section goes up to the next heading of the same or a higher level,
   or to the other section. Level, case, a number before the heading and a text
@@ -927,6 +931,10 @@ or 90 days or all of it, and for all projects or the chosen one.
 
 - **At the top**: cost, time worked, tasks finished and cost of a finished task
   (the median), each with the figure of the same time before, when there is one.
+- **5-hour windows this week**, of everything I use and not only of the tasks:
+  how many so far and how full, how many full ones that is, how many fit in a
+  week, a bar for each, and the weeks before (section 5, "The windows of the
+  week"). It is the same for every period and project.
 - **By day** (by week above 90 days): a bar for each, of the cost, the time or
   the finished tasks. The value is in the tooltip and in a table that can be
   opened.
@@ -947,7 +955,8 @@ or 90 days or all of it, and for all projects or the chosen one.
 of the API. With a subscription nobody pays this sum; it is a measure that can
 be compared. It is exact for a Claude session that ended by itself, and an
 estimate from the tokens otherwise. Attempts without a known cost are left out
-of the sums, and their number is given.
+of the sums, and their number is given. Where no attempt has a known cost or
+time, the figure is "-" or "not recorded", never 0.
 
 An attempt counts on the day it ended, a running one today. A task counts as
 finished on the day it was done. Deleting a task deletes its attempts, so they
@@ -998,7 +1007,7 @@ is the next one).
 ### Cmd/Ctrl+K and the keys
 
 Cmd/Ctrl+K opens a field over the page that finds actions and tasks as I type:
-New task; Run now, or Stop after this task; Away start on or off; the first item
+New task; Run now, or Stop after this task; Start when away on or off; the first item
 of the Inbox; the six views; a project; the theme; and tasks by number, title,
 project or branch, archived ones too. The arrow keys choose, Enter does it.
 
@@ -1648,8 +1657,32 @@ a window that spans a restart adds up. `minutes_idle` is the rest of the
 window.
 
 This runs in a thread of the service (`history.Recorder`), apart from the
-runner. An error in it is logged and never reaches a task. With the queue off
-and no window open it starts no process and makes no request.
+runner. An error in it is logged and never reaches a task. For this
+table it starts no process and makes no request while the queue is off and no
+window is open.
+
+#### The windows of the week
+
+To plan a week I need to know how many 5-hour windows fit in it and how full
+they are. That is about all my usage, so `windows`, which has only those in
+which the queue ran, is not enough. The table `used_windows` (schema 24,
+`week.py`) has a row for each window with any use: `agent`, `resets_at`, the
+highest `five_hour_pct` read, `read_at`, the week it began in (`weekly_resets`),
+the first and the highest percent of that week read during it, and nightshift's
+`window_cost`. It begins with the rows of `windows`.
+
+The recorder fills it with every reading of the board. When the last one is 20
+minutes old, and once more 2 minutes before the reset of a known window, it asks
+with `--usage-request shared`, which makes no request when a run has just read
+the usage. This goes on with the queue off and the board closed: it is the only
+way to see a window that I use without a task. What is used after the last
+reading of a window is missing from its percent, not from that of the week.
+
+For the week that goes on (`GET /api/stats`, `weeks`): the number of windows; the
+average of those that ended; the percent of the week divided by `window_cost`, as
+full windows; and how many fit in a week, `100 / window_cost`, for full windows
+and for windows as full as the average. When the record begins in the middle of a
+week it says so, and the number is "at least".
 
 **What Statistics shows** is worked out from these two tables when it is asked
 for, and stored nowhere (`stats.py`, `GET /api/stats?days=30&project=...`). The

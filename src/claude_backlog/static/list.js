@@ -46,12 +46,12 @@ function nextStep(task) {
   if (task.status === "queued" && !task.waiting && !restText(task)) return ["run-now", "Run now", "play"];
   if (task.status === "running") return ["pause", "Pause", "pause"];
   if (["attention", "archived"].includes(task.status)) return ["retry", "Run again", "retry"];
-  if (task.status === "done" && canMerge(task)) return ["merge", "Merge", "merge"];
+  if (canMerge(task)) return ["merge", "Merge", "merge"];
   return ["open", "Open", "open"];
 }
 
 // Whether a merge is worth offering; the service has the last word.
-const canMerge = (t) => Boolean(t.branch && t.commits && !t.merged && !t.included_in && !t.conflicts.length);
+const canMerge = (t) => isUnmerged(t) && !t.conflicts.length;
 
 function rowHtml(task) {
   const live = task.status === "running" && liveOf(task.id);

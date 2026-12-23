@@ -28,9 +28,9 @@ function marksOf(task) {
   if (task.status === "attention") {
     add(task.needs === "windows" ? "amber" : "rose", task.needs === "windows" ? "clock" : "cross", capital(task.note || "it did not finish"));
   }
-  if (task.status === "done" && task.decisions) {
-    add("amber", "question", `${plural(task.decisions, "decision")} for you${task.decision ? `: ${task.decision}` : ""}`,
-      { tab: task.decisions_tab ? "decisions" : "overview" });
+  // The same tasks as in the Inbox; the number of an older report is in the foot.
+  if (task.needs === "decision") {
+    add("amber", "question", `${plural(task.decisions, "decision")} for you${task.decision ? `: ${task.decision}` : ""}`, { tab: "decisions" });
   }
   if (task.waiting) add("", "lock", `Waits for ${numbered(task.after_task, task.after_title)}`);
   const held = heldBy(task);
@@ -44,6 +44,7 @@ function marksOf(task) {
     if (open) add("plum", "question", `${plural(open, "question")} from Claude`, { tab: "overview" });
   }
   for (const c of task.conflicts || []) add("amber", "merge", `Merge conflict with ${after(c)}`, { title: c.files.join("\n") });
+  if (isUnmerged(task) && !(task.conflicts || []).length) add("", "merge", "Not merged", { title: `${plural(task.commits, "commit")} on ${task.branch}, not in ${task.base_branch || "the base branch"} yet`, tab: "overview" });
   for (const o of task.overlaps || []) {
     if (!held.some((h) => h.task_id === o.task_id)) add("", "layers", `May change the same files as ${after(o)}`, { title: o.files.join("\n") });
   }
@@ -82,6 +83,7 @@ function footText(task) {
     else if (task.included_in) parts.push(`in the branch of ${numberOf(task.included_in.task_id) || task.included_in.with}`);
     else if (task.commits) parts.push(plural(task.commits, "commit"));
     if (!task.in_git) parts.push("no branch");
+    if (task.decisions && !task.decisions_tab) parts.push(plural(task.decisions, "decision"));
     return parts.join(", ");
   }
   const agent = agentOf(task);

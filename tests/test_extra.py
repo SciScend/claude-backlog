@@ -369,7 +369,9 @@ def test_nothing_is_started_when_the_rule_says_yes(conn, make_task, calls,  # no
     assert (row["code"], row["task_id"], row["running"]) == (None, made[1], 1)
     asked = [json.loads(line) for line in
              (tmp_path / "usage-calls.jsonl").read_text().splitlines()]
-    assert all("never" in args and "--window-threshold" in args for args in asked)
+    # The other requests are for the windows of the week, whatever the rule says.
+    assert all("never" in args or "1200" in args for args in asked)
+    assert all("--window-threshold" in args for args in asked)
 
 
 def test_which_task_would_be_the_extra_one(live, conn, make_task, calls,  # noqa: F811

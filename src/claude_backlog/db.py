@@ -17,7 +17,7 @@ from claude_backlog import paths
 
 __all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 23
+SCHEMA_VERSION = 24
 
 
 def _one_limit(conn) -> None:
@@ -311,6 +311,27 @@ MIGRATIONS = {
         color INTEGER NOT NULL,
         active INTEGER NOT NULL
     );
+    """,
+    # Every 5-hour window that was used, by the tasks or by me (design section 5,
+    # "The windows of the week"). It starts with those in which the queue ran.
+    24: """
+    CREATE TABLE used_windows (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        agent TEXT NOT NULL,
+        resets_at REAL NOT NULL,
+        five_hour_pct REAL NOT NULL,
+        read_at REAL NOT NULL,
+        weekly_resets REAL,
+        weekly_first REAL,
+        weekly_pct REAL,
+        window_cost REAL,
+        UNIQUE (agent, resets_at)
+    );
+    INSERT INTO used_windows (agent, resets_at, five_hour_pct, read_at, weekly_resets,
+                              weekly_pct, window_cost)
+        SELECT agent, resets_at, five_hour_pct, read_at, weekly_resets, weekly_pct,
+               window_cost
+        FROM windows WHERE five_hour_pct > 0 AND read_at IS NOT NULL;
     """,
 }
 

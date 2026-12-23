@@ -9,7 +9,7 @@ import datetime
 import statistics
 import time
 
-from claude_backlog import extra, projects
+from claude_backlog import extra, projects, week
 from claude_backlog.runner import RUN_BUDGET
 
 __all__ = ["collect", "of_tasks", "spend"]
@@ -163,6 +163,8 @@ def collect(conn, days=None, project=None, live=None, now=None) -> dict:
         "tasks": top,
         # The limits are common to all projects.
         "windows": _windows(conn, since if days else 0),
+        # These are of everything I do, and of no period: this week and those before.
+        "weeks": week.summary(conn, now),
         "extra": extra.summary(conn, now),
     }
 

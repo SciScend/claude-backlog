@@ -380,11 +380,15 @@ function heldBy(task) {
 
 const isBlocked = (t) => Boolean(t.waiting || heldBy(t).length || (t.status === "hold" && t.blocking));
 
+// Finished work that is still only on its own branch, not even in that of another task.
+const isUnmerged = (t) => t.status === "done" && Boolean(t.branch && t.commits && !t.merged && !t.included_in);
+
 const FILTERS = {
   all: ["All", () => true],
   active: ["Active", (t) => ["drafting", "queued", "running"].includes(t.status)],
   needs: ["Needs you", (t) => Boolean(t.needs)],
   blocked: ["Blocked", isBlocked],
+  unmerged: ["Not merged", isUnmerged],
   done: ["Done", (t) => t.status === "done"],
   archived: ["Archived", (t) => t.status === "archived"],
 };

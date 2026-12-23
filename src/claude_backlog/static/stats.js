@@ -33,9 +33,13 @@ const stats = {
 
 const hours = (seconds) => (seconds >= 36000 ? `${Math.round(seconds / 3600)}h` : roughly(seconds));
 
+// Attempts from before their cost or time was recorded: the sum is not known, not 0.
+const noneKnown = (g, key) => g.attempts > 0 && g[`${key}_missing`] === g.attempts;
+const known = (g, key, text) => (noneKnown(g, key) ? "-" : text(g[key]));
+
 const MEASURES = {
-  cost: { name: "Cost", of: (g) => g.cost, text: money, tick: (v) => `$${v.toLocaleString("en-US")}` },
-  worked: { name: "Time worked", of: (g) => g.worked / 3600, text: (v) => hours(v * 3600), tick: (v) => `${v}h` },
+  cost: { name: "Cost", of: (g) => (noneKnown(g, "cost") ? null : g.cost), text: money, tick: (v) => `$${v.toLocaleString("en-US")}` },
+  worked: { name: "Time worked", of: (g) => (noneKnown(g, "worked") ? null : g.worked / 3600), text: (v) => hours(v * 3600), tick: (v) => `${v}h` },
   finished: { name: "Tasks finished", of: (g) => g.finished, text: (v) => String(v), tick: String },
 };
 
@@ -84,13 +88,14 @@ function drawStats() {
     setChildren(box, [["none", stats.error ? `<div class="empty">${icon("chart")}<h2>The statistics cannot be read</h2><p>${esc(stats.error)}</p></div>` : '<p class="hint loading">Adding up...</p>']]);
     return;
   }
-  if (!data.totals.attempts && !data.windows.length) {
+  if (!data.totals.attempts && !data.windows.length && !data.weeks.length) {
     const some = state.tasks.length && (stats.days || project);
     setChildren(box, [["none", `<div class="empty">${icon("chart")}<h2>${some ? "Nothing ran in this time" : "Nothing to count yet"}</h2><p>${some ? "Choose a longer period or another project." : "What the tasks cost, how long they worked and how the limits were used will be here after the first one has run."}</p></div>`]]);
     return;
   }
   setChildren(box, [
     ["totals", totalsHtml(data)],
+    ...data.weeks.map((w) => [`week-${w.agent}`, weekHtml(w, data.weeks.length > 1)]),
     ["days", daysHtml(data)],
     ["projects", project ? "" : groupsHtml("projects", "By project", data.projects, (g) => projectMark(g.project_dir), data.totals)],
     ["models", groupsHtml("models", data.agents.length > 1 ? "By model and agent" : "By model", data.models, (g) => `<span class="mono">${esc((g.model || "unknown model").replace(/^claude-/, ""))}</span>${data.agents.length > 1 ? ` <span class="hint">${esc(AGENT_NAMES[g.agent] || g.agent)}</span>` : ""}`, data.totals,
@@ -105,13 +110,34 @@ function drawStats() {
 
 function totalsHtml({ totals, before, days }) {
   const tile = (name, value, old, note) => `<div class="figure"><span class="figure-name">${name}</span><strong>${value}</strong><small>${old == null ? note || (days ? `nothing in the ${days} days before` : "since the first attempt") : `${old} in the ${days} days before`}</small></div>`;
-  const was = (key, text) => (before ? text(before[key]) : null);
+  const was = (key, text) => (before ? (noneKnown(before, key) ? "not recorded" : text(before[key])) : null);
   return `<section class="figures-row" aria-label="In all">
-    ${tile("Cost", money(totals.cost), was("cost", money))}
-    ${tile("Time worked", hours(totals.worked), was("worked", hours))}
+    ${tile("Cost", known(totals, "cost", money), was("cost", money))}
+    ${tile("Time worked", known(totals, "worked", hours), was("worked", hours))}
     ${tile("Tasks finished", totals.finished, was("finished", String))}
-    ${tile("Cost of a finished task, median", money(totals.cost_per_task), before && before.cost_per_task != null ? money(before.cost_per_task) : null)}
+    ${tile("Cost of a finished task, median", money(totals.cost_per_task), before && before.cost_per_task != null ? money(before.cost_per_task) : before && noneKnown(before, "cost") ? "not recorded" : null)}
   </section>`;
+}
+
+// The week that goes on, in 5-hour windows: of the tasks and of everything else.
+function weekHtml(week, both) {
+  const about = (n) => (n == null ? "-" : `~${n >= 20 ? Math.round(n) : Number(n.toFixed(1))}`);
+  const tile = (name, value, note) => `<div class="figure"><span class="figure-name">${name}</span><strong>${value}</strong><small>${note}</small></div>`;
+  const average = week.average == null ? null : pct0(week.average);
+  const columns = week.windows.map((w) => ({ value: w.five_hour_pct, label: w.open ? "now" : whenShort(w.resets_at),
+    tip: `${pct0(w.five_hour_pct)} used${w.open ? " so far" : ""}\n${w.open ? "Resets" : "Reset"} ${when(w.resets_at)}${w.weekly_pct == null ? "" : `\nThe week was at ${pct0(w.weekly_pct)}`}` }));
+  const row = (w, name) => `<tr><th scope="row">${name}</th><td>${w.since ? "at least " : ""}${w.count}</td><td>${w.average == null ? "-" : pct0(w.average)}</td><td>${w.weekly_pct == null ? "-" : pct0(w.weekly_pct)}</td></tr>`;
+  const name = `5-hour windows this week${both ? `, ${AGENT_NAMES[week.agent]}` : ""}`;
+  return `<section class="card-box stat"><header class="stat-head"><h2>${name}</h2><span class="hint">Everything you use, not only the tasks. The week resets ${esc(when(week.resets_at))}.</span></header>
+    <div class="figures-row">
+      ${tile("Windows so far", `${week.since ? "at least " : ""}${week.count}`, average ? `${average} used on average` : "the first one goes on")}
+      ${tile("As full windows", about(week.full), week.weekly_pct == null ? "the week is not known" : `${pct0(week.weekly_pct)} of the week is used`)}
+      ${tile("A week fits, if full", about(week.fit_full), week.window_cost ? `one takes ~${Number(week.window_cost.toFixed(1))}% of the week` : "not known yet")}
+      ${tile(`A week fits${average ? `, at ${average}` : ""}`, about(week.fit_average), average ? "used as much as until now" : "known after the first window")}
+    </div>
+    ${columnsHtml({ name: "How much of each window of this week was used", columns, ticks: [0, 25, 50, 75, 100], tick: (v) => `${v}%`, css: "low" })}
+    ${week.since ? `<p class="hint">The windows before ${esc(when(week.since))} were not recorded. The figure in full windows has them, because it comes from the percent of the week.</p>` : ""}
+    ${week.earlier.length ? `<details class="figures-table"><summary>The weeks before</summary><div class="table-place"><table class="numbers"><thead><tr><th scope="col">Reset</th><th scope="col">Windows</th><th scope="col">Used on average</th><th scope="col">Of the week</th></tr></thead><tbody>${week.earlier.map((w) => row(w, esc(when(w.resets_at)))).join("")}</tbody></table></div></details>` : ""}</section>`;
 }
 
 // Round steps of a scale: about four up to the largest value.
@@ -133,7 +159,7 @@ function columnsHtml({ name, columns, ticks, tick, line, css = "" }) {
   // About six names under the columns, the last one always; a phone shows every second.
   const every = Math.max(1, Math.ceil(columns.length / 6));
   const place = (v) => `${(v / top) * 100}%`;
-  return `<div class="chart ${css}"><div class="plot" tabindex="0" role="group" data-key="plot-${esc(name)}" aria-label="${esc(name)}: the arrow keys go through the columns">
+  return `<div class="chart ${css}${columns.length < 12 ? " few" : ""}"><div class="plot" tabindex="0" role="group" data-key="plot-${esc(name)}" aria-label="${esc(name)}: the arrow keys go through the columns">
     ${ticks.map((v) => `<span class="tick" style="bottom:${place(v)}"><b>${esc(tick(v))}</b></span>`).join("")}
     ${line ? `<span class="limit-line" style="bottom:${place(line.value)}"><b>${esc(line.name)}</b></span>` : ""}
     <div class="columns-row">${columns.map((c, i) => `<div class="column" data-tip="${esc(c.tip)}"><i style="height:${c.value == null ? "2px" : place(c.value)}"${c.value == null ? ' class="unknown"' : c.value ? "" : ' class="zero"'}></i>${(columns.length - 1 - i) % every ? "" : `<span class="column-name${((columns.length - 1 - i) / every) % 2 ? " second" : ""}">${esc(c.label)}</span>`}</div>`).join("")}</div>
@@ -149,8 +175,8 @@ function daysHtml({ series, unit }) {
   const label = (d) => `${unit === "week" ? "Week of " : ""}${dayName(d.date, unit !== "week")}`;
   const missing = (d) => (d.cost_missing ? `\n${plural(d.cost_missing, "attempt")} without a known cost` : "");
   const columns = series.map((d, i) => ({ value: values[i], label: dayName(d.date),
-    tip: `${measure.text(values[i])}\n${label(d)}\n${plural(d.attempts, "attempt")}, ${plural(d.finished, "task")} finished${missing(d)}` }));
-  const rows = [...series].reverse().map((d) => `<tr><th scope="row">${label(d)}</th><td>${money(d.cost)}</td><td>${roughly(d.worked)}</td><td>${d.attempts}</td><td>${d.finished}</td></tr>`);
+    tip: `${values[i] == null ? "Not recorded" : measure.text(values[i])}\n${label(d)}\n${plural(d.attempts, "attempt")}, ${plural(d.finished, "task")} finished${missing(d)}` }));
+  const rows = [...series].reverse().map((d) => `<tr><th scope="row">${label(d)}</th><td>${known(d, "cost", money)}</td><td>${known(d, "worked", roughly)}</td><td>${d.attempts}</td><td>${d.finished}</td></tr>`);
   return `<section class="card-box stat"><header class="stat-head"><h2>${measure.name} ${unit === "week" ? "by week" : "by day"}</h2>
       <div class="group-buttons" role="group" aria-label="What the columns show">${Object.entries(MEASURES).map(([key, m]) => `<button type="button" data-key="measure-${key}" data-measure="${key}" aria-pressed="${key === stats.measure}">${m.name}</button>`).join("")}</div></header>
     ${columnsHtml({ name: `${measure.name} ${unit === "week" ? "by week" : "by day"}`, columns, ticks, tick: measure.tick })}
@@ -168,8 +194,7 @@ function groupsHtml(key, title, groups, nameOf, totals, more = []) {
   const shown = all ? groups : groups.slice(0, FIRST_ROWS);
   const row = (g, name, css) => {
     const share = totals.cost ? ` title="${pct0((g.cost / totals.cost) * 100)} of the cost"` : "";
-    const unknown = g.cost_missing === g.attempts;
-    return `<tr${css}${share}><th scope="row">${name}</th><td class="bar-cell">${css ? "" : `<span class="bar"><i class="fill" style="width:${(g.cost / most) * 100}%"></i></span>`}</td><td>${unknown ? "-" : money(g.cost)}</td><td>${hours(g.worked)}</td><td>${g.attempts}</td></tr>`;
+    return `<tr${css}${share}><th scope="row">${name}</th><td class="bar-cell">${css ? "" : `<span class="bar"><i class="fill" style="width:${(g.cost / most) * 100}%"></i></span>`}</td><td>${known(g, "cost", money)}</td><td>${known(g, "worked", hours)}</td><td>${g.attempts}</td></tr>`;
   };
   const rows = [...shown.map((g) => row(g, nameOf(g), "")), ...more.map((g, i) => row(g, esc(g.name), ` class="sum${i ? "" : " first"}"`))];
   return `<section class="card-box stat half"><h2>${title}</h2>

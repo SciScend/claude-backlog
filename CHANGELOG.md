@@ -15,6 +15,8 @@ First version.
   - The cards of a project have the same colour in every column, as long as the
     project has an unfinished task. The colour is kept in the database, so it
     does not change with a reload or with other projects.
+  - Finished work that is not merged yet says "Not merged" on its card, and a filter
+    in Board and List shows only such tasks.
   - A search, filters, a choice of project, Cmd/Ctrl+K and keys ("?" lists them).
     The page's address names the view and the open task.
   - The limits and "Keep for me" are at the bottom of the menu, with what the
@@ -23,6 +25,9 @@ First version.
   - Statistics: cost, time and finished tasks by day, project, model, agent and
     result, the most expensive tasks, how each 5-hour window was used, and the
     trial with extra tasks, which was in Settings.
+  - Statistics also show the week in 5-hour windows, of everything you use and not only
+    of the tasks: how many so far and how full, and how many fit in a week. For this the
+    service reads the usage at least every 20 minutes, also when no task runs.
   - A card can be dragged to Running (Run now) and from Running to On hold (Pause).
   - An archived task can run again.
   - The board is still plain HTML, CSS and JavaScript without a build step, now one
@@ -35,7 +40,7 @@ First version.
   It reads the note when it finishes the step it is at, and does not stop for it.
   - The rules before every prompt changed, so an unfinished task that would go on
     with its session starts a new one once.
-  - Database schema 23, nightshift protocol 7.
+  - Database schema 24, nightshift protocol 7.
 - While a task's panel is open, only the panel shows a scrollbar at the right edge
   of the window (design section 3, "Task card and detail panel"). The board stays
   where it is and still scrolls with the mouse over it; the wheel over the panel no

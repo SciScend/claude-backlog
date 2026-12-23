@@ -14,8 +14,8 @@ import logging
 import threading
 import time
 
-from claude_backlog import extra, settings
-from claude_backlog.usage import ask_usage, read_events, worked_seconds
+from claude_backlog import extra, settings, week
+from claude_backlog.usage import agent_available, ask_usage, read_events, worked_seconds
 
 __all__ = ["Recorder", "record_attempt", "record_cut_short", "slept_between"]
 
@@ -40,6 +40,10 @@ FOLLOW_EVERY = 25
 DISCOVER_EVERY = 60
 # How often it is read near the end of a window, for the rule for extra tasks.
 CONSIDER_EVERY = 55
+# For the windows of the week the usage is read at least this often, and once more
+# this long before the reset of the window, also when no task runs.
+WATCH_EVERY = 1200
+WATCH_LAST = 120
 # The clock ran this much further than the computer: it slept.
 SLEPT_SECONDS = 60
 
@@ -105,12 +109,13 @@ class Recorder:
     says what its tasks do (``activity``) and whether one more could run
     (``could_start``). ``share_args`` gives nightshift's options for an agent's
     usage, ``cached`` what the board has read of it, which costs nothing, and
-    ``came_back_at`` when the user last came back, or None.
+    ``came_back_at`` when the user last came back, or None. ``watch``: read the
+    usage also when the queue is off, for the windows of the week.
     """
 
     def __init__(self, conn, runner, share_args, cached=lambda agent: None,
                  ask=ask_usage, clock=time.time, monotonic=time.monotonic,
-                 came_back_at=lambda: None):
+                 came_back_at=lambda: None, watch=False):
         self.conn = conn
         self.runner = runner
         self.share_args = share_args
@@ -119,6 +124,8 @@ class Recorder:
         self.clock = clock
         self.monotonic = monotonic
         self.came_back_at = came_back_at
+        self.watch = watch
+        self._watched = {}  # agent -> when the usage was last asked for the week
         self._current = {}  # agent -> (id, state) of its interval going on
         self._seen = None  # (clock, monotonic) of the last look
         self._looked = {}  # agent -> when the ledger was last read
@@ -176,6 +183,7 @@ class Recorder:
         self._guarded(self._note_activity, self.clock())
         for agent in AGENTS:
             self._guarded(self._discover, agent, self.clock())
+            self._guarded(self._watch_week, agent, self.clock())
         try:
             rows = self._open_windows()
         except Exception:
@@ -215,6 +223,32 @@ class Recorder:
     def _begin(conn, agent, start, end, state) -> int:
         return conn.execute("INSERT INTO activity (agent, started_at, ended_at, state) "
                             "VALUES (?, ?, ?, ?)", (agent, start, end, state)).lastrowid
+
+    # --- the windows of the week -------------------------------------------------
+
+    def _watch_week(self, agent, now) -> None:
+        """Keep what the board has read, and read the usage when that is old: I
+        use the windows too, without a task and without the board open."""
+        conn = self.conn()
+        cached = self.cached(agent) or {}
+        week.note(conn, agent, cached)
+        if not self.watch:
+            return
+        read = max(_number(cached.get("five_hour_at")) or 0, self._watched.get(agent, 0))
+        due = read + WATCH_EVERY
+        window = week.last_read(conn, agent)
+        if window is not None and now < window["resets_at"]:
+            last = window["resets_at"] - WATCH_LAST
+            due = min(due, last) if read < last else window["resets_at"]
+        if now < due or not agent_available(agent):
+            return
+        # Before the request: one that fails is not repeated at once.
+        self._watched[agent] = now
+        # A reading of a run or of the board that is fresh enough costs no request.
+        ends = window is not None and 0 < window["resets_at"] - now <= WATCH_LAST
+        week.note(conn, agent, self.ask([
+            *self.share_args(agent), "--usage-request", "shared",
+            "--usage-max-age", str(60 if ends else WATCH_EVERY)]))
 
     # --- which window ---------------------------------------------------------
 

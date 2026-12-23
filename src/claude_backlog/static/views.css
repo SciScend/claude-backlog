@@ -178,7 +178,7 @@ th button:hover .sort-mark { opacity: 1; }
 .column.on { background: linear-gradient(var(--hover), var(--hover)) center / 100% 100% no-repeat; }
 .column.on i { filter: brightness(1.12); }
 .column-name { position: absolute; top: calc(100% + 5px); right: 50%; transform: translateX(50%); color: var(--muted); font-size: var(--t0); white-space: nowrap; }
-.column:last-child .column-name { right: 0; transform: none; }
+.chart:not(.few) .column:last-child .column-name { right: 0; transform: none; }
 .numbers .sum th { color: var(--text-2); }
 .numbers .sum.first > * { border-top-color: var(--line-strong); }
 .tip {
