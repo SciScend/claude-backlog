@@ -159,7 +159,10 @@ it is done.
   with that assumption; answering is optional and adds your answer to the
   prompt. Only when a question blocks the task (for example goals that
   contradict each other) does it wait on hold for your answer. You can read
-  and change the prompt in the panel, tab Prompt. Or press "Write it myself" in
+  and change the prompt in the panel, tab Prompt; the task's model, effort,
+  limits and other settings are in the tab Settings. "Default" there names the
+  value from the board's Settings or else from Claude Code's own, when it can be
+  told. Or press "Write it myself" in
   the form and fill in the prompt template.
   If the project has uncommitted changes, the form says so and offers
   **Commit now**: it lists the changed files and commits them all on the
@@ -300,8 +303,8 @@ the tasks stop. Both settings are in Settings too, and a click on "Keep for me"
 under the bars opens a field for it. Point at the week to see how it is split between you
 and the tasks.
 A task's own **Usage** tab shows what it used against its weekly budget ("This
-week ~4% of 25%") and how many 5-hour windows it has used up, with **Change** next
-to them. All of these can be changed while a task runs, without a restart. The tab
+week ~4% of 25%") and how many 5-hour windows it has used up. They are set in its tab
+**Settings**. All of these can be changed while a task runs, without a restart. The tab
 also says what the task used in all and in each attempt, and, once 10 tasks have
 finished, what a task will probably use before it starts and whether it used more
 or less than that. The forecast is for information only; it starts and stops

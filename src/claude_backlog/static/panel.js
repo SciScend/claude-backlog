@@ -178,13 +178,15 @@ function agentLine(task) {
   return parts.join(", ");
 }
 
+const UNKNOWN_DEFAULT = "It is not set in the task or in Settings, and it is not known what the agent itself will use.";
+
 function factsLineHtml(task) {
   const copy = (name, value, shown, what) => `<button type="button" class="fact" data-key="copy-${what}" data-copy="${esc(value)}" data-what="${what}" title="Copy: ${esc(value)}">${icon(name)}<span class="mono truncate">${esc(shown)}</span></button>`;
   const worked = workedText(task);
   return [
     task.branch ? copy("branch", task.branch, task.branch, "Branch copied") : "",
     task.worktree ? copy("folder", task.worktree, "worktree", "Folder copied") : "",
-    `<span class="fact mono">${esc(agentLine(task))}</span>`,
+    `<span class="fact mono"${/default (model|effort)/.test(agentLine(task)) ? ` title="${UNKNOWN_DEFAULT}"` : ""}>${esc(agentLine(task))}</span>`,
     worked ? `<span class="fact mono" title="Time worked, without the waits">${worked}</span>` : "",
     `<span class="fact mono">${costText(task)}</span>`,
   ].join("");

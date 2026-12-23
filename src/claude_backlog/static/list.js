@@ -66,7 +66,7 @@ function rowHtml(task) {
     <td class="c-project">${projectMark(task.project_dir)}</td>
     <td class="c-status">${statusTag(task)}</td>
     <td class="c-priority">${priorityBars(task.priority)}</td>
-    <td class="c-agent mono" title="${esc(agentLine(task))}">${esc(agentLine(task))}</td>
+    <td class="c-agent mono">${esc(agentLine(task))}</td>
     <td class="c-steps">${steps}</td>
     <td class="c-cost mono">${costText(task)}</td>
     <td class="c-changed" title="${esc(when(task.updated_at))}">${whenShort(task.updated_at)}</td>

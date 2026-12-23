@@ -22,7 +22,13 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 - Search, filters (such as "Not merged"), a choice of project, Cmd/Ctrl+K and keys
   ("?" lists them). The address of the page names the view and the open task.
 - Cmd/Ctrl+K lists the projects above the views, which the menu already shows.
-- A task's panel with the tabs Overview, Decisions, Prompt, Log, Changes and Usage.
+- A task's panel with the tabs Overview, Decisions, Prompt, Settings, Log, Changes and
+  Usage. Settings has everything that can be set for the task, its limits too; Prompt
+  only the title and the prompt, Usage only figures.
+- The head of the panel always says model and effort, and marks what is not the task's
+  own: "opus (default)", "opus-5-6 (last run)". "Default" in the forms names its value,
+  from the board's settings or else from Claude Code's own, which are only read
+  (design section 3, "Model and effort").
   Its width can be changed by its left edge, and the size of the New task form by any
   edge or corner.
 - On a phone: one column at a time, large buttons in place of dragging, and access
@@ -33,6 +39,8 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 
 ### Adding tasks
 
+- Model and effort are in sight in the New task form. The aliases (`opus`, `sonnet`,
+  `haiku`, `fable`) are stored in lower case, however they were typed.
 - From a short description: the task is on the board at once while Claude writes the
   prompt in the background, in one call without tools, from an outline of the project
   that is gathered without a model. Claude's questions come with the assumption that

@@ -639,7 +639,7 @@ where it comes from:
   attempt used ("this run" while it runs). An attempt of the agent that does not do
   the task now does not count. The effort of the last attempt the same way.
 - "opus (default)", "high effort (default)": what the task would start with now.
-- "default model", "default effort": it is not known which.
+- "default model", "default effort": it is not known which; a tooltip says so.
 
 **Default** in a field for the model or the effort names its value too: "Default
 (opus)", "Default (high)". This holds for the New task form, the task's Settings
@@ -1120,7 +1120,7 @@ The same page below a width of 860 px:
   because dragging on a phone is fiddly.
 - New task is a button at the bottom, except in the Inbox and Settings, where the
   answers and Save are there. Its form fills the screen. So does the panel; its
-  tabs fit in one line.
+  tabs fit in one line, with Decisions too: their text is smaller then.
 - List shows each task as a small card, the Inbox its list first and the chosen
   item after it, Live runs and Statistics one part under the other.
 - The page never scrolls sideways.

@@ -134,6 +134,11 @@ async function openNewTask(status) {
   form.status.value = status || "queued";
   modelPicker(form.model);
   nameNewDefaults();
+  const s = state.settings;
+  form.budget.placeholder = defaultLabel(pct1(s.budget));
+  form.max_windows.placeholder = defaultLabel(s.max_windows);
+  form.agent.options[0].textContent = defaultLabel(AGENT_NAMES[s.default_agent]);
+  form.resume_session.options[0].textContent = defaultLabel(s.resume_session ? "yes" : "no");
   updateSubmitLabel();
   $("#project-info").textContent = "";
   $("#base-branch-wrap").hidden = true;

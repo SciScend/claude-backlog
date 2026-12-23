@@ -264,6 +264,12 @@ details[open] > summary { margin-bottom: 10px; }
   .log-bar .quiet { margin-left: 0; }
 }
 
+/* All seven tabs in one line of a phone: the text gets smaller with the panel. */
+@container (max-width: 460px) {
+  .panel-tabs:has([data-tab="decisions"]:not([hidden])) { padding: 0; }
+  .panel-tabs:has([data-tab="decisions"]:not([hidden])) button { gap: 3px; padding-inline: 3px; font-size: clamp(11px, 3.05cqw, 13px); }
+}
+
 @media (max-width: 860px) {
   .panel { width: 100vw; border-left: 0; padding-top: env(safe-area-inset-top); }
   .panel-edge { display: none; }
