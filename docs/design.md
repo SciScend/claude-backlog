@@ -375,6 +375,12 @@ edge. All of them stay within the window, the description or prompt field
 takes the extra height, and the size lasts until the page is reloaded.
 The phone layout has no resizing.
 
+While the side panel is open the page's own scrollbar is hidden, so that the
+one at the window's right edge is the panel's. Its width stays free, so nothing
+on the board moves. The board still scrolls, with the mouse over it or with the
+keys; scrolling in the panel never goes on to the page. On the phone the panel
+covers the page, which does not scroll behind it.
+
 Clicking a card opens a side panel with up to six tabs: **Overview**,
 **Decisions** (only when there are any; next part), **Prompt and settings**,
 **Log**, **Changes** and **Usage** (the part after it). Each fact has one place

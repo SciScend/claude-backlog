@@ -4,6 +4,10 @@
 
 First version.
 
+- While a task's panel is open, only the panel shows a scrollbar at the right edge
+  of the window (design section 3, "Task card and detail panel"). The board stays
+  where it is and still scrolls with the mouse over it; the wheel over the panel no
+  longer scrolls the page.
 - What a finished task leaves for you to decide is in a tab of its own,
   **Decisions**, next to Overview (design section 3, "The task's Decisions tab").
   Each question can be marked as settled and opened again; the choices the task

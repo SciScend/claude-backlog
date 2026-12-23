@@ -723,7 +723,17 @@ body.dragging .col-queue.is-empty .empty { display: none; }
 
 /* --- panel ---------------------------------------------------------------- */
 
+/* The page still scrolls while the panel is open, but only the panel shows a
+   scrollbar. The padding keeps the place of the page's one (app.js, fitPage),
+   so nothing on the board moves. */
+html.panel-open { scrollbar-width: none; padding-right: var(--page-scrollbar, 0); }
+html.panel-open::-webkit-scrollbar { display: none; }
+
+/* A scroll container too, so that the wheel over its head does not scroll the
+   page either. */
 .panel {
+  overflow: hidden;
+  overscroll-behavior: contain;
   position: fixed;
   top: 0;
   right: 0;
@@ -751,6 +761,7 @@ body.dragging .col-queue.is-empty .empty { display: none; }
   padding: 0 var(--s4);
   border-bottom: 1px solid var(--line);
   overflow-x: auto;
+  overscroll-behavior: contain;
   scrollbar-width: none;
 }
 .panel-tabs button, .tabs button {
@@ -772,7 +783,7 @@ body.dragging .col-queue.is-empty .empty { display: none; }
 .panel-tabs button:hover, .tabs button:hover { color: var(--ink); }
 .panel-tabs button.active, .tabs button.active { color: var(--ink); border-bottom-color: var(--accent); }
 .panel-tabs button:focus-visible, .tabs button:focus-visible { outline-offset: -2px; }
-.panel-body { flex: 1; overflow: auto; padding: var(--s5) var(--s5) 40px; }
+.panel-body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: var(--s5) var(--s5) 40px; }
 .panel-body section + section { margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line); }
 .panel-body section > p { margin: 0 0 var(--s2); }
 .panel-body section > p:last-child { margin-bottom: 0; }
@@ -1011,6 +1022,8 @@ details .row { margin-top: var(--s3); }
   .ticket .moves .btn { min-height: 40px; padding: 0 6px; }
   .ticket[draggable="true"] { cursor: pointer; }
   body.dragging .list.drop:empty::after { content: "Empty"; }
+  /* The panel covers the page, which stays where it is. */
+  html.panel-open { overflow: hidden; }
   .panel { width: 100%; border-left: 0; }
   .panel-head { padding: calc(var(--s4) + env(safe-area-inset-top)) var(--s4) var(--s2); }
   .panel-tabs { padding: 0 var(--s2); }
