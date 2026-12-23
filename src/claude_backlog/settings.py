@@ -7,7 +7,7 @@ import os
 import sqlite3
 import time
 
-from claude_backlog import db, models
+from claude_backlog import asking, db, models
 
 __all__ = ["DEFAULTS", "PROMPT_TEMPLATE", "end_keep", "get", "get_all", "update"]
 
@@ -28,7 +28,8 @@ PROMPT_TEMPLATE = """\
 <For a long task: steps in order, each one checkable on its own. Delete for a short task.>
 
 ## When unsure
-<Choices Claude may make alone, choices to leave for you, what to do if blocked.>
+<Choices the task may make alone, choices to ask you about (if it may stop and ask), \
+what to do if blocked.>
 """
 
 DEFAULTS = {
@@ -54,6 +55,9 @@ DEFAULTS = {
     # Who does a task whose agent is not set: claude, codex, or either
     # (whichever pool has room).
     "default_agent": "claude",
+    # Who decides in a task that does not say it: "auto", the task itself, or "ask",
+    # it stops with a question (design section 6, "Deciding or asking").
+    "decision_mode": asking.AUTO,
     # Start the queue when the screensaver has been on this long.
     "away_enabled": True,
     "away_minutes": 15,
@@ -89,6 +93,7 @@ DEFAULTS = {
 CHOICES = {
     "on_return": {"stop", "finish"},
     "default_agent": {"claude", "codex", "either"},
+    "decision_mode": set(asking.MODES),
     "effort": {"", "low", "medium", "high", "xhigh", "max"},
     "draft_model": {"", "sonnet", "haiku", "opus"},
     "draft_effort": {"", "low", "medium", "high", "xhigh", "max"},

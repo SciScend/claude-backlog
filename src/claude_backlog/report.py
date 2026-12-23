@@ -26,10 +26,12 @@ def summary_line(reason, attempts) -> str:
     done = sum(1 for a in attempts if a.result == "done")
     attention = sum(1 for a in attempts if a.status == "attention")
     paused = sum(1 for a in attempts if a.result == "paused")
+    asked = sum(1 for a in attempts if a.result == "asked")
     parts = [f"Stopped: {reason}."]
     if attempts:
-        queued = len(attempts) - done - attention - paused
+        queued = len(attempts) - done - attention - paused - asked
         parts.append(f"{done} done, {attention} need attention, "
+                     + (f"{asked} waiting for your answer, " if asked else "")
                      + (f"{paused} paused, " if paused else "")
                      + f"{queued} back in the queue.")
     return " ".join(parts)

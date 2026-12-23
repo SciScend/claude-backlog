@@ -5,7 +5,8 @@ its arguments and working directory in $FAKE_NS_CALLS. A plan that is an
 object keeps a list of steps per task id, for tasks that run at the same time.
 ``--capabilities`` reports protocol $FAKE_NS_PROTOCOL (default: the one the
 board needs); ``none`` plays a nightshift too old to know the option.
-``summary`` of a step writes SUMMARY.md: true, or its text.
+``summary`` of a step writes SUMMARY.md: true, or its text; ``questions`` writes
+QUESTIONS.json: a list, or the text of the file.
 Waits and failed resumes go to the events file, like the real one's, and so do
 the ``actions`` of a step: [tool, target] or [tool, target, "failed"] each. The
 5-hour windows a run counted go to its entry in --runs-json: ``windows`` of the
@@ -149,6 +150,10 @@ def main():
             step["summary"] if isinstance(step["summary"], str) else
             "# Summary\n\nDone.\n\n## Decisions for me\n\n- one\n- two\n\n"
             "## Choices made\n\n- three\n")
+    if "questions" in step:
+        asked = step["questions"]
+        (task_dir / "QUESTIONS.json").write_text(
+            asked if isinstance(asked, str) else json.dumps(asked))
     if step.get("sleep"):
         signal.signal(signal.SIGINT, lambda *_: sys.exit(130))
         for _ in range(int(step.get("sleep_seconds", 3) * 20)):

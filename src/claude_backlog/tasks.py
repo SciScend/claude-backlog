@@ -11,7 +11,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from claude_backlog import db, gitops, models, paths, settings
+from claude_backlog import asking, db, gitops, models, paths, settings
 
 __all__ = [
     "AGENTS",
@@ -58,7 +58,7 @@ RUN_AGENTS = ("claude", "codex")
 # Fields that can be changed while a task is not running.
 EDITABLE = {"title", "prompt", "priority", "model", "effort", "max_windows", "budget",
             "use_leftover", "resume_session", "project_dir",
-            "base_branch", "after_task", "agent"}
+            "base_branch", "after_task", "agent", "decision_mode"}
 # Fields that can be changed while it runs too: nightshift reads them again
 # from the task's limits file (design section 4, "Ceilings and budgets").
 RUNNING_EDITABLE = {"budget", "use_leftover", "max_windows"}
@@ -135,6 +135,16 @@ def _clean_agent(value):
         return None
     if word not in AGENTS:
         raise TaskError(f"the agent must be one of {', '.join(AGENTS)}")
+    return word
+
+
+def _clean_decision_mode(value):
+    """auto or ask; None for the setting."""
+    word = str(value or "").strip().lower()
+    if word in ("", "default"):
+        return None
+    if word not in asking.MODES:
+        raise TaskError(f"decisions must be one of {', '.join(asking.MODES)}")
     return word
 
 
@@ -332,7 +342,7 @@ def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
            status="queued", model=None, effort=None, max_windows=None, budget=None,
            use_leftover=True, base_branch=None, after_task=None,
            description=None, merge_ref=None,
-           resume_session=None, agent=None) -> dict:
+           resume_session=None, agent=None, decision_mode=None) -> dict:
     """A new task. Without a prompt but with a description, the task is
     "drafting" until Claude has written its prompt (see start_draft), and
     ``status`` is where it goes then. ``merge_ref`` is set for a task that
@@ -365,16 +375,17 @@ def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
                    base_branch, after_task, status, priority, position, model, effort,
                    max_windows, budget, use_leftover,
                    resume_session, description, draft_target, merge_ref, created_at,
-                   updated_at, agent)
+                   updated_at, agent, decision_mode)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (task_id, title, prompt, str(project),
              info.root if info else None, info.subdir if info else None,
              base_branch if info else None, after_task, status, prio,
              end_position(conn, status, prio), models.clean(model), effort or None,
              _clean_max_windows(max_windows), _clean_budget(budget), _flag(use_leftover),
              _choice(resume_session), description, draft_target,
-             merge_ref if info else None, now, now, _clean_agent(agent)),
+             merge_ref if info else None, now, now, _clean_agent(agent),
+             _clean_decision_mode(decision_mode)),
         )
     return get(conn, task_id)
 
@@ -414,6 +425,8 @@ def update(conn, task_id, changes: dict) -> dict:
             value = _clean_agent(value)
             if value != task["agent"]:
                 clean["current_agent"] = None
+        elif key == "decision_mode":
+            value = _clean_decision_mode(value)
         elif key in ("title", "prompt"):
             value = (value or "").strip()
             if not value:
@@ -600,26 +613,26 @@ def with_answers(prompt: str, questions: list[dict]) -> str:
                     if lines[i].startswith("## ")), len(lines))
         lines = lines[:start] + lines[end:]
     text = "\n".join(lines).strip()
-    answered = [q for q in questions if (q.get("answer") or "").strip()]
+    answered = asking.answer_lines(questions)
     if not answered:
         return text
     section = [ANSWERS_HEADING, "",
                "These answers replace what the prompt above assumes about the same "
-               "questions.", ""]
-    for q in answered:
-        answer = "\n  ".join(q["answer"].strip().splitlines())
-        section += [f"- {q['question']}", f"  Answer: {answer}"]
+               "questions.", "", *answered]
     return text + "\n\n" + "\n".join(section)
 
 
 def answer(conn, task_id, answers: dict) -> dict:
-    """Record answers to Claude's questions (by number; empty clears one) and
-    put them into the prompt. No new call to Claude."""
+    """Record answers to the task's questions (by number; empty clears one). Those to
+    the questions of the draft go into the prompt, without a new call to Claude. With
+    the last answer to what the task itself stopped to ask, it goes back to the queue,
+    to the top of its priority group (design section 6, "Deciding or asking")."""
     task = get(conn, task_id)
     if task["status"] in ("running", "drafting"):
         raise TaskError("the task is running; stop it first" if task["status"] == "running"
                         else "Claude is still writing the prompt")
     questions = task["questions"]
+    now_open = asking.open_round(questions)
     for key, value in answers.items():
         try:
             index = int(key)
@@ -627,10 +640,18 @@ def answer(conn, task_id, answers: dict) -> dict:
             raise TaskError(f"no question {key!r}") from None
         if not 0 <= index < len(questions):
             raise TaskError(f"no question {key!r}")
+        if questions[index].get("asked") and questions[index]["asked"] != now_open:
+            raise TaskError("this question is answered already")
         questions[index]["answer"] = str(value or "").strip()
-    _write(conn, task_id, {"questions": json.dumps(questions),
-                           "prompt": with_answers(task["prompt"], questions)})
-    return get(conn, task_id)
+    drafted = [q for q in questions if not q.get("asked")]
+    fields = {"questions": json.dumps(questions)}
+    if drafted:
+        fields["prompt"] = with_answers(task["prompt"], drafted)
+    _write(conn, task_id, fields)
+    task = get(conn, task_id)
+    if now_open and task["status"] == "hold" and not open_blocking(task):
+        return move(conn, task_id, "queued", None, 0)
+    return task
 
 
 def mark_seen(conn, task_id) -> None:
@@ -653,7 +674,7 @@ def delete(conn, task_id) -> None:
 
 FILE_FIELDS = ("title", "project", "priority", "status", "model", "effort",
                "max-windows", "budget", "use-leftover", "resume-session",
-               "base-branch", "after", "agent")
+               "base-branch", "after", "agent", "decisions")
 # Of older task files, when max-windows was per attempt: see _total_windows.
 ATTEMPTS_FIELD = "max-attempts"
 # Fields of older task files: read and ignored.
@@ -724,6 +745,8 @@ def parse_task_file(text: str, default_project=None) -> dict:
         kwargs["resume_session"] = _choice(meta["resume-session"])
     if meta.get("agent"):
         kwargs["agent"] = _clean_agent(meta["agent"])
+    if meta.get("decisions"):
+        kwargs["decision_mode"] = _clean_decision_mode(meta["decisions"])
     return kwargs
 
 
@@ -738,7 +761,7 @@ def format_task_file(task: dict) -> str:
         lines.append("status: hold")
     for key, field in (("agent", "agent"), ("model", "model"), ("effort", "effort"),
                        ("max-windows", "max_windows"), ("budget", "budget"),
-                       ("base-branch", "base_branch"),
+                       ("decisions", "decision_mode"), ("base-branch", "base_branch"),
                        ("after", "after_task")):
         if task.get(field) not in (None, ""):
             value = task[field]

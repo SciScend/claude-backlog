@@ -78,6 +78,11 @@ def build_parser() -> argparse.ArgumentParser:
                    help="who does the task: Claude Code, OpenAI's Codex CLI, or "
                         "either, whichever has usage left (default: the setting, "
                         "claude)")
+    p.add_argument("--decisions", dest="decision_mode", choices=["auto", "ask"],
+                   default=None,
+                   help="auto: the task decides everything itself and reports it; ask: "
+                        "it stops and asks you when a decision is important (default: "
+                        "the setting, auto)")
 
     p = sub.add_parser("list", help="show the queue and what needs attention")
     p.add_argument("-a", "--all", action="store_true", help="include done and archived")
@@ -151,7 +156,7 @@ def cmd_add(args, conn) -> int:
     else:
         kwargs = {"prompt": source, "project_dir": default_project or str(Path.cwd())}
     for key in ("title", "priority", "model", "effort", "max_windows", "budget",
-                "use_leftover", "resume_session", "agent"):
+                "use_leftover", "resume_session", "agent", "decision_mode"):
         value = getattr(args, key)
         if value not in (None, ""):
             kwargs[key] = value
@@ -225,6 +230,8 @@ def cmd_list(args, conn) -> int:
         print(f"{name}:")
         for t in items:
             extra = f"  [{t['note']}]" if t["note"] else ""
+            if t["status"] == "hold" and tasks.open_blocking(t):
+                extra = "  [waits for your answer]" + extra
             if t["agent"] and t["agent"] != "claude":
                 extra = f"  ({t['agent']})" + extra
             prio = f"{t['priority_name']:<6} " if t["status"] == "queued" else ""
