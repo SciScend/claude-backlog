@@ -1,0 +1,715 @@
+// The frame around the views: the menu with the limits, the header, the bar for
+// warnings and the strip with the filters (design section 3, "The menu" and "The
+// header").
+"use strict";
+
+// --- small menus -----------------------------------------------------------------
+
+let closeMenu = null; // closes the menu that is open
+
+// A button that opens a menu under it. `fill` draws the menu each time.
+function setupMenu(button, menu, fill) {
+  button.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const open = menu.hidden;
+    if (closeMenu) closeMenu();
+    if (!open || !state) return;
+    if (fill) fill();
+    menu.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    const first = $("[aria-current=true], input, button:not(:disabled)", menu);
+    if (first) first.focus({ preventScroll: true });
+    closeMenu = (focus = false) => {
+      menu.hidden = true;
+      button.setAttribute("aria-expanded", "false");
+      closeMenu = null;
+      if (focus) button.focus();
+    };
+  });
+  menu.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" || e.key === "Tab") {
+      if (e.key === "Escape") e.stopPropagation(); // the task's panel stays open
+      if (closeMenu && (e.key === "Escape" || !$("input", menu))) closeMenu(true);
+      return;
+    }
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!step || e.target.tagName === "INPUT") return;
+    e.preventDefault();
+    const items = $$("button:not(:disabled)", menu);
+    const at = items.indexOf(document.activeElement);
+    items[(at + step + items.length) % items.length].focus();
+  });
+}
+
+// --- the menu ------------------------------------------------------------------------
+
+function renderSwitcher() {
+  const chosen = project && projectOf(project);
+  setHtml($("#project-button"), chosen
+    ? `<span class="${projectClass(project)}"><i class="sq"></i></span><span class="truncate">${esc(chosen.name)}</span>${icon("down-small")}`
+    : `${icon("folder")}<span class="truncate">All projects</span>${icon("down-small")}`);
+  $("#project-button").title = project || "";
+}
+
+function projectMenuHtml() {
+  const item = (dir, label, count, title) => `<button type="button" class="menu-item" data-project="${esc(dir || "")}" aria-current="${dir === project}" title="${esc(title)}">${label}<span class="count">${count}</span></button>`;
+  const row = (p) => item(p.dir, `<span class="${projectClass(p.dir)}"><i class="sq"></i></span><span class="truncate">${esc(p.name)}</span>`,
+    p.color == null ? "" : p.open, p.dir);
+  const active = state.projects.filter((p) => p.color != null);
+  const others = state.projects.filter((p) => p.color == null);
+  const open = active.reduce((sum, p) => sum + p.open, 0);
+  return `${item(null, `${icon("folder")}<span class="truncate">All projects</span>`, open || "", "Unfinished tasks of all projects")}
+    ${active.length ? `<p class="menu-label">Active</p>${active.map(row).join("")}` : ""}
+    ${others.length ? `<p class="menu-label">Nothing open</p>${others.map(row).join("")}` : ""}`;
+}
+
+function chooseProject(dir) {
+  project = dir || null;
+  memory.set("project", project);
+  if (closeMenu) closeMenu(true);
+  narrowed();
+}
+
+// The places for parallel tasks: one that works, one that waits for a limit, free ones.
+function renderSlots() {
+  const running = state.runner.tasks || [];
+  const places = Math.max(state.settings.parallel, running.length);
+  const waiting = running.filter((r) => r.waiting).length;
+  const text = `${plural(running.length, "task")} running${waiting ? `, ${waiting} of them waiting for a limit` : ""}; ${state.settings.parallel} may run at once.`;
+  const segments = Array.from({ length: places }, (_, i) => `<i${i < running.length - waiting ? ' class="on"' : i < running.length ? ' class="wait"' : ""}></i>`);
+  setHtml($("#slots"), `<div class="slots-head" title="${esc(text)}"><span>Parallel tasks</span><strong>${running.length} / ${state.settings.parallel}</strong></div>
+    <div class="slots" role="img" aria-label="${esc(text)}">${segments.join("")}</div>`);
+}
+
+function renderMenu() {
+  $("#version").textContent = `version ${state.version}`;
+  renderSwitcher();
+  if (!$("#project-menu").hidden) setHtml($("#project-menu"), projectMenuHtml());
+  const waiting = state.tasks.filter((t) => t.needs).length;
+  $("#inbox-badge").hidden = !waiting;
+  $("#inbox-badge").textContent = waiting;
+  $("#inbox-badge").title = `${plural(waiting, "task")} waiting for you`;
+  const working = (state.runner.tasks || []).length;
+  $("#live-dot").hidden = !working;
+  $("#live-dot").classList.toggle("pulse", (state.runner.tasks || []).some((r) => !r.waiting));
+  $("#live-dot").title = `${plural(working, "task")} running`;
+  steadyPulses($("#nav"));
+  $("#menu-status").innerHTML = statusLine();
+  renderSlots();
+  renderUsage();
+  renderCodexUsage();
+  setHtml($("#spend"), `<span>Tasks today <strong>${money(state.spend.today)}</strong></span><span>7 days <strong>${money(state.spend.week)}</strong></span>`);
+}
+
+// --- usage: the two bars and "keep for me" ----------------------------------------------
+
+// When "keep for me" leaves less than this many points of the week, the tasks
+// get almost nothing until the user's share shrinks.
+const LITTLE_ROOM = 10;
+
+const littleRoom = (reserve) => 100 - Number(reserve) < LITTLE_ROOM;
+
+// The ceiling the user moved with the mark and has not saved yet, by the name
+// of the setting, and the drag that is going on.
+const proposed = {};
+let drag = null; // {key, x, width, from, before}
+
+// The marks that are handles: their settings, and how a value is read out.
+const MARKS = { window_limit: "in 5 hours" };
+
+// How full a bar is: near its limit, or over it.
+function fillClass(pct, limit) {
+  if (pct == null || limit == null) return "";
+  return pct >= limit ? "over" : pct >= limit * 0.85 ? "high" : "";
+}
+
+// One bar: the window's usage, from where it is alarming, and the reset.
+function renderBar(name, pct, resets, limit, hover) {
+  const row = $(`.meter-row[data-bar="${name}"]`);
+  const known = pct != null;
+  $(".meter-pct", row).textContent = known ? pct0(pct) : "-";
+  const fill = $(".meter-fill", row);
+  fill.style.width = known ? `${Math.min(100, pct)}%` : "0";
+  fill.className = `meter-fill ${fillClass(pct, limit)}`;
+  const reset = $(".meter-reset", row);
+  reset.textContent = known && resets ? `resets in ${left(resets - nowSeconds())}` : "";
+  reset.title = known && resets ? `Resets ${when(resets)}` : "";
+  row.title = hover;
+}
+
+// The handle of the common ceiling `key`, with its value while it is dragged.
+function renderHandle(key, hover) {
+  const mark = $(`[data-mark="${key}"]`);
+  const value = proposed[key] ?? state.settings[key];
+  const text = `Never above ${pct1(value)}`;
+  mark.hidden = false;
+  mark.style.left = `${value}%`;
+  mark.classList.toggle("unsaved", key in proposed);
+  mark.title = key in proposed ? `${text}: not saved yet.` : hover;
+  mark.setAttribute("aria-valuenow", value);
+  mark.setAttribute("aria-valuetext", text);
+  const bubble = $(".meter-value", mark.parentElement);
+  bubble.hidden = !(drag && drag.key === key);
+  // It stays inside the menu at both ends of the bar.
+  bubble.style.left = `${Math.min(74, Math.max(26, value))}%`;
+  bubble.textContent = text;
+}
+
+// Where the tasks stop in the week now, from the shares nightshift reports:
+// all that is not kept for the user, less the margin. Null when not known.
+function weekStop(sh) {
+  return sh ? Math.max(0, sh.ceiling - state.settings.week_margin) : null;
+}
+
+// In words, for the mark and for Settings.
+function weekStopText(sh) {
+  const stop = weekStop(sh);
+  // An estimate while something is kept: it depends on the split.
+  const at = sh.kept > 0 ? `~${pct0(stop)}` : pct1(stop);
+  return sh.kept >= 0.5 ? `The tasks stop at ${at} now, because ~${pct0(sh.kept)} is kept for you.`
+    : `The tasks stop at ${at} now; nothing more is kept for you.`;
+}
+
+// The mark on the week's bar. It only shows where the tasks stop.
+function renderWeekStop(sh) {
+  const mark = $(".meter-stop");
+  const stop = weekStop(sh);
+  mark.hidden = stop == null;
+  if (mark.hidden) return;
+  mark.style.left = `${stop}%`;
+  mark.title = weekStopText(sh);
+  mark.setAttribute("aria-label", mark.title);
+}
+
+// How the week is split, and what time still allows when that is less than
+// the rest of the week.
+function weekHover(u) {
+  const sh = u && u.shares;
+  if (!sh) return "";
+  let text = `You ~${pct0(sh.mine)}, tasks ~${pct0(sh.tasks)}.`;
+  if (sh.max_by_reset != null && sh.max_by_reset < 100 - u.weekly_pct) {
+    text += ` At most ~${pct0(sh.max_by_reset)} more can be used before the reset.`;
+  }
+  return text;
+}
+
+function windowLimitText() {
+  const s = state.settings;
+  return s.window_limit >= 100 ? "Never above 100%: no ceiling."
+    : `Never above ${pct1(s.window_limit)}: the tasks begin to stop at ${pct1(Math.max(0, s.window_limit - s.window_margin))}.`;
+}
+
+function renderUsage() {
+  const { usage, settings: s } = state;
+  const u = usage.usage;
+  const sh = u && u.shares;
+  for (const key of Object.keys(proposed)) {
+    if (proposed[key] === s[key] && !(drag && drag.key === key)) delete proposed[key];
+  }
+  renderBar("window", u ? u.five_hour_pct : null, u && u.five_hour_resets, s.window_limit, "");
+  renderHandle("window_limit", `${windowLimitText()} Drag it to change the ceiling.`);
+  renderBar("week", u ? u.weekly_pct : null, u && u.weekly_resets, weekStop(sh), weekHover(u));
+  renderWeekStop(sh);
+  const problem = $("#meter-problem");
+  problem.hidden = Boolean(u);
+  problem.textContent = usage.error ? `Usage unknown: ${usage.error}` : "Reading usage...";
+
+  $('[data-limit-open="reserve"] strong').textContent = pct1(s.reserve);
+  $("#reserve-left").textContent = !sh || !(s.reserve > 0) ? ""
+    : sh.kept >= 0.5 ? `, ~${pct0(sh.kept)} left` : ", used up";
+  renderMarksForm();
+  renderLimitWarning();
+  renderUsageLine(u, sh);
+}
+
+// The same two bars on the phone, under the header: only to see.
+function renderUsageLine(u, sh) {
+  const part = (name, pct, limit) => `<span>${name}<span class="bar"><span class="fill ${fillClass(pct, limit) || "ok"}" style="width:${Math.min(100, pct || 0)}%"></span>${limit == null ? "" : `<span class="stop" style="left:${Math.min(100, limit)}%"></span>`}</span><strong>${pct == null ? "-" : pct0(pct)}</strong></span>`;
+  setHtml($("#usage-line"), part("5 hours", u && u.five_hour_pct, state.settings.window_limit)
+    + part("Week", u && u.weekly_pct, weekStop(sh)));
+}
+
+// The warning shows only while "keep for me" is being changed.
+function renderLimitWarning() {
+  if (drag) return; // nothing moves during a drag
+  const form = $('form[data-limit="reserve"]');
+  const value = form.value.value !== "" ? form.value.value : state.settings.reserve;
+  $("#limit-warning").hidden = form.hidden || !littleRoom(value);
+}
+
+function editLimit(key, open, focus = true) {
+  const form = $(`form[data-limit="${key}"]`);
+  const button = $(`[data-limit-open="${key}"]`);
+  form.hidden = !open;
+  button.hidden = open;
+  if (open) {
+    form.value.value = state.settings[key];
+    form.value.select();
+  } else if (focus) {
+    button.focus();
+  }
+  renderLimitWarning();
+}
+
+// What the board says after a limit is saved. Call it before saving: it
+// compares the new value with the old one.
+function limitSaved(key, value) {
+  if (key === "reserve") return `${pct1(value)} of the week is kept for you.`;
+  return value >= 100 ? "The 5 hours have no ceiling." : `No task works with the 5 hours above ${pct1(value)}.`;
+}
+
+// More room does not start a queue that has stopped.
+function runNowHint(changes) {
+  const room = Object.entries(changes).some(([key, value]) => (
+    key === "reserve" ? value < state.settings[key] : value > state.settings[key]));
+  const waits = state.runner.state === "idle" && state.tasks.some((t) => t.status === "queued");
+  return room && waits ? " Press Run now to go on with the queue." : "";
+}
+
+async function saveLimit(key) {
+  const form = $(`form[data-limit="${key}"]`);
+  if (!form.reportValidity()) return;
+  const value = Number(form.value.value);
+  if (value !== state.settings[key]) {
+    const changes = { [key]: value };
+    if (!(await act(api("PUT", "/api/settings", changes), limitSaved(key, value) + runNowHint(changes)))) return;
+  }
+  editLimit(key, false);
+}
+
+function setupLimits() {
+  for (const button of $$("[data-limit-open]")) {
+    button.addEventListener("click", () => { if (state) editLimit(button.dataset.limitOpen, true); });
+  }
+  for (const form of $$("form[data-limit]")) {
+    const key = form.dataset.limit;
+    form.addEventListener("submit", (e) => { e.preventDefault(); saveLimit(key); });
+    form.addEventListener("input", renderLimitWarning);
+    form.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation(); // the task's panel stays open
+      editLimit(key, false);
+    });
+  }
+}
+
+// --- the handle on the 5-hour bar: it proposes a ceiling, Save confirms it ---
+
+// The proposal, in the place of the setting below the bars. It appears
+// when the mark is released.
+function renderMarksForm() {
+  const form = $("#marks-form");
+  const keys = Object.keys(MARKS).filter((key) => key in proposed);
+  if (keys.length) {
+    $("span", form).textContent = `Never above ${keys.map((key) => `${pct1(proposed[key])} ${MARKS[key]}`).join(", ")}`;
+  }
+  if (drag || form.hidden === !keys.length) return;
+  if (keys.length) {
+    for (const other of $$("form[data-limit]")) {
+      if (!other.hidden) editLimit(other.dataset.limit, false, false);
+    }
+  }
+  const focused = form.contains(document.activeElement);
+  form.hidden = !keys.length;
+  $(".limits").classList.toggle("covered", keys.length > 0);
+  if (focused) $(`[data-mark="${form.dataset.last}"]`).focus();
+}
+
+function propose(key, value) {
+  proposed[key] = value;
+  $("#marks-form").dataset.last = key;
+  renderUsage();
+}
+
+function cancelMarks() {
+  drag = null;
+  for (const key of Object.keys(proposed)) delete proposed[key];
+  renderUsage();
+}
+
+async function saveMarks() {
+  const changes = { ...proposed };
+  const keys = Object.keys(changes);
+  if (drag || !keys.length) return;
+  const done = keys.map((key) => limitSaved(key, changes[key])).join(" ") + runNowHint(changes);
+  // The proposal goes away when the board is drawn with the saved value.
+  await act(api("PUT", "/api/settings", changes), done);
+}
+
+// Whole percents. The setting itself may have a fraction (from Settings), and
+// the mark can be put back on it.
+function markValue(key, raw) {
+  const old = state.settings[key];
+  return Math.abs(raw - old) < 0.5 ? old : Math.min(100, Math.max(1, Math.round(raw)));
+}
+
+function setupMarks() {
+  for (const mark of $$("[data-mark]")) setupMark(mark, mark.dataset.mark);
+  const form = $("#marks-form");
+  form.addEventListener("submit", (e) => { e.preventDefault(); saveMarks(); });
+  $('button[type="button"]', form).addEventListener("click", cancelMarks);
+  form.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.stopPropagation(); // the task's panel stays open
+    cancelMarks();
+  });
+}
+
+function setupMark(mark, key) {
+  mark.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || drag || !state) return;
+    mark.setPointerCapture(e.pointerId);
+    drag = {
+      key, x: e.clientX, width: mark.parentElement.getBoundingClientRect().width,
+      from: proposed[key] ?? state.settings[key], before: proposed[key],
+    };
+    renderUsage(); // shows the value
+  });
+  mark.addEventListener("pointermove", (e) => {
+    if (!drag || drag.key !== key) return;
+    const value = markValue(key, drag.from + ((e.clientX - drag.x) / drag.width) * 100);
+    if (value !== (proposed[key] ?? state.settings[key])) propose(key, value);
+  });
+  // The browser took the pointer away: as if the mark was not moved.
+  mark.addEventListener("pointercancel", () => {
+    if (!drag || drag.key !== key) return;
+    if (drag.before === undefined) delete proposed[key];
+    else proposed[key] = drag.before;
+  });
+  // The end of every drag, also of a cancelled one.
+  mark.addEventListener("lostpointercapture", () => {
+    if (!drag || drag.key !== key) return;
+    drag = null;
+    renderUsage();
+  });
+  mark.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === "Escape" && (drag || Object.keys(proposed).length)) {
+      e.stopPropagation(); // the task's panel stays open
+      cancelMarks();
+    } else if (e.key === "Enter") {
+      saveMarks();
+    }
+    const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    if (drag) return;
+    const value = proposed[key] ?? state.settings[key];
+    propose(key, Math.min(100, Math.max(1, step > 0 ? Math.floor(value) + 1 : Math.ceil(value) - 1)));
+  });
+}
+
+// Codex's own pool (design section 15): one line under the bars, shown only
+// when its usage can be read (Codex is signed in) or a task uses it. Its
+// plan may have no 5-hour window.
+function renderCodexUsage() {
+  const line = $("#codex-line");
+  const cu = state.codex_usage;
+  const used = state.tasks.some((t) => isActive(t) && agentOf(t) !== "claude");
+  line.hidden = !cu || !(cu.usage || used);
+  if (line.hidden) return;
+  if (cu.usage) {
+    const u = cu.usage;
+    const part = (name, pct, resets) => (pct == null ? ""
+      : `<span${resets ? ` title="Resets in ${left(resets - nowSeconds())}, ${esc(when(resets))}"` : ""}>${name} <strong>${pct0(pct)}</strong></span>`);
+    setHtml(line, `Codex: ${[part("5 hours", u.five_hour_pct, u.five_hour_resets),
+      part("week", u.weekly_pct, u.weekly_resets)].filter(Boolean).join(", ")}`);
+  } else {
+    setHtml(line, esc(cu.error ? `Codex usage unknown: ${cu.error}` : "Reading Codex usage..."));
+  }
+}
+
+// --- the theme ------------------------------------------------------------------------
+
+const systemTheme = matchMedia("(prefers-color-scheme: light)");
+const themeNow = () => document.documentElement.dataset.theme;
+
+function showTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const other = theme === "dark" ? "light" : "dark";
+  $('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue("--surface").trim();
+  for (const button of $$("[data-theme-toggle]")) {
+    setHtml(button, `${icon(other === "light" ? "sun" : "moon")}${capital(other)}`);
+    button.title = `Change to the ${other} theme`;
+  }
+}
+
+function switchTheme() {
+  const theme = themeNow() === "dark" ? "light" : "dark";
+  const system = systemTheme.matches ? "light" : "dark";
+  // The system's theme is no choice of its own: the page follows it again. It is
+  // written without JSON, for the first script of the page.
+  try {
+    if (theme === system) localStorage.removeItem("backlog.theme");
+    else localStorage.setItem("backlog.theme", theme);
+  } catch (err) { /* private mode */ }
+  showTheme(theme);
+}
+
+function setupTheme() {
+  showTheme(themeNow());
+  for (const button of $$("[data-theme-toggle]")) button.addEventListener("click", switchTheme);
+  systemTheme.addEventListener("change", () => {
+    let chosen = null;
+    try { chosen = localStorage.getItem("backlog.theme"); } catch (err) { /* private mode */ }
+    if (!chosen) showTheme(systemTheme.matches ? "light" : "dark");
+  });
+}
+
+// --- the header ---------------------------------------------------------------------------
+
+function renderHeader() {
+  const { settings, runner, presence } = state;
+  const count = (test) => state.tasks.filter(test).length;
+  const running = count((t) => t.status === "running");
+  const waiting = count((t) => t.needs);
+  const queued = count((t) => t.status === "queued");
+  const chip = (go, tone, mark, n, word, title) => (n ? `<a class="chip${tone}" href="#/${go}" data-chip="${word}" title="${esc(title)}">${mark}<span>${n}<span class="word"> ${word}</span></span></a>` : "");
+  setHtml($("#chips"),
+    chip("live", " tone-brand", '<i class="dot pulse"></i>', running, "running", `${plural(running, "task")} running: open Live runs`)
+    + chip("inbox", " tone-amber", icon("alert"), waiting, "waiting", `${plural(waiting, "task")} waiting for you: open the Inbox`)
+    + chip("board", "", icon("layers"), queued, "queued", `${plural(queued, "task")} in the queue: go to it on the board`));
+  steadyPulses($("#chips"));
+
+  const works = !(presence && !presence.detector && presence.read_at);
+  const away = `Start the queue when you are away (after ${settings.away_minutes} min of screensaver)${settings.away_enabled ? ": on" : ": off"}.${works ? "" : " This desktop does not say when you are away."}`;
+  for (const button of $$("[data-away]")) {
+    button.setAttribute("aria-pressed", settings.away_enabled);
+    button.title = away;
+  }
+
+  const busy = runner.state !== "idle";
+  const several = (runner.tasks || []).length > 1;
+  const keep = busy && runner.trigger === "away";
+  $("#run-split").hidden = busy && !keep;
+  $("#run-now-label").textContent = keep ? "Keep running" : "Run now";
+  $("#run-now").title = keep ? "Do not stop when you come back" : "Start the queue: until it is empty or a limit is reached";
+  $("#run-menu-btn").hidden = busy;
+  $("#stop-split").hidden = !busy;
+  $("#stop").disabled = runner.state === "stopping" || runner.stop_mode === "after";
+  // The phone has room for the first word only.
+  const [stop, rest] = runner.stop_mode === "now" ? ["Stopping", " now"] : [runner.stop_mode === "after" ? "Stopping" : "Stop", several ? " after these tasks" : " after this task"];
+  setHtml($("#stop-label"), `${stop}<span class="word">${rest}</span>`);
+  $("#stop").setAttribute("aria-label", stop + rest);
+  $("#stop-menu-btn").disabled = runner.stop_mode === "now";
+}
+
+function renderNotices() {
+  const box = $("#notices");
+  const { warnings } = state;
+  box.hidden = !warnings.length;
+  box.className = `notices${memory.get("notices-folded") ? " folded" : ""}`;
+  const folded = box.classList.contains("folded");
+  const fold = `<button class="link" type="button" data-fold>${folded ? (warnings.length > 1 ? `Show all ${warnings.length}` : "Show") : "Fold"}</button>`;
+  setHtml(box, warnings.map((w, i) => `<div class="notice">${icon("alert")}<p>${esc(w)}</p>${i ? "" : fold}</div>`).join(""));
+}
+
+// The bar that says that nothing on the page is fresh.
+function showLost(message) {
+  const box = $("#notices");
+  box.hidden = false;
+  box.className = "notices lost";
+  setHtml(box, `<div class="notice">${icon("alert")}<p>${esc(message)}</p></div>`);
+}
+
+const FILTERS_OF = { board: ["all", "active", "needs", "blocked"], list: ["all", "active", "needs", "blocked", "done", "archived"] };
+
+function renderStrip() {
+  const names = FILTERS_OF[view];
+  $("#strip").hidden = !names;
+  if (!names) return;
+  setHtml($("#filters"), names.map((name) => {
+    const [label, test] = FILTERS[name];
+    // The archived tasks are read only when they are asked for.
+    const n = name === "archived" ? "" : state.tasks.filter((t) => inProject(t) && test(t)).length;
+    const shown = ["needs", "blocked"].includes(name) && n ? ` <span class="n">${n}</span>` : "";
+    return `<button class="filter" type="button" data-key="filter-${name}" data-filter="${name}" aria-pressed="${filter === name}">${label}${shown}</button>`;
+  }).join(""));
+  setHtml($("#status-line"), statusLine());
+  $("#status-line").title = $("#status-line").textContent;
+}
+
+function statusLine() {
+  const { runner, tasks } = state;
+  if (runner.state !== "idle") {
+    const working = (runner.tasks || []).map((r) => taskById(r.task_id)).filter(Boolean);
+    const by = runner.trigger === "away" ? "because you are away" : "with Run now";
+    const names = working.map((t) => `<span class="live">${esc(numberOf(t.id) || t.title)}</span>${liveOf(t.id).waiting ? " (waiting)" : ""}`);
+    let line = names.length
+      ? `Working on ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]}, started ${by}.`
+      : `Starting the queue ${by}.`;
+    if (runner.paused_until && !names.length && runner.pause_reason === "budget") line = `The tasks left have spent their budgets; the first tries again ${when(runner.paused_until)}.`;
+    else if (runner.paused_until && !names.length) line = `Weekly usage could not be read; trying again at ${when(runner.paused_until)}.`;
+    else if (runner.paused_until && runner.pause_reason !== "budget") line += ` Weekly usage could not be read; no new task before ${when(runner.paused_until)}.`;
+    if (runner.until) line += ` No new task after ${when(runner.until)}.`;
+    if (runner.stop_mode === "after") line += working.length > 1 ? " Stops after these tasks." : " Stops after this task.";
+    if (runner.stop_mode === "now") line += " Stopping now.";
+    return line;
+  }
+  const queued = tasks.filter((t) => t.status === "queued").length;
+  let line = queued ? `Idle. ${plural(queued, "task")} in the queue.` : "Idle. The queue is empty.";
+  if (runner.last_stop) line += ` Last run stopped ${when(runner.last_stop.at)}: ${esc(runner.last_stop.reason)}.`;
+  return line;
+}
+
+// The search, a filter or the project changed.
+function narrowed() {
+  renderFrame();
+  VIEWS[view].render();
+}
+
+function setSearch(text) {
+  search = text;
+  $("#search-clear").hidden = !text;
+  if (!state) return;
+  VIEWS[view].render();
+}
+
+function chooseFilter(name) {
+  filter = name;
+  narrowed();
+}
+
+// Back to everything: from an empty view.
+function showEverything() {
+  $("#search-input").value = "";
+  filter = "all";
+  project = null;
+  memory.set("project", null);
+  setSearch("");
+  narrowed();
+}
+
+// What an empty view says when it is empty only because of the search or a filter.
+function nothingFoundHtml() {
+  const by = [search.trim() && `the search "${search.trim()}"`, filter !== "all" && FILTERS[filter] && `the filter ${FILTERS[filter][0]}`,
+    project && `the project ${projectOf(project).name}`].filter(Boolean).join(" and ");
+  return `<div class="empty">${icon("search")}<h2>No task fits</h2><p>Nothing fits ${esc(by)}.</p>
+    <button class="btn" type="button" data-show-all>Show all tasks</button></div>`;
+}
+
+function searching(open) {
+  $("#app").classList.toggle("searching", open);
+  if (open) $("#search-input").focus();
+}
+
+function setupHeader() {
+  const input = $("#search-input");
+  input.addEventListener("input", () => setSearch(input.value));
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.stopPropagation(); // the task's panel stays open
+    input.value = "";
+    setSearch("");
+    searching(false);
+    input.blur();
+  });
+  input.addEventListener("blur", () => { if (!input.value) searching(false); });
+  $("#search-clear").addEventListener("click", () => {
+    input.value = "";
+    setSearch("");
+    input.focus();
+  });
+  $("#search-open").addEventListener("click", () => searching(true));
+  $("#filters").addEventListener("click", (e) => {
+    const button = e.target.closest("[data-filter]");
+    if (button) chooseFilter(button.dataset.filter);
+  });
+  $("#notices").addEventListener("click", (e) => {
+    if (!e.target.closest("[data-fold]")) return;
+    memory.set("notices-folded", !memory.get("notices-folded"));
+    renderNotices();
+  });
+  $("#chips").addEventListener("click", (e) => {
+    const chip = e.target.closest('[data-chip="queued"]');
+    if (!chip) return;
+    e.preventDefault();
+    goToQueue();
+  });
+  for (const button of $$("[data-away]")) button.addEventListener("click", () => { if (state) toggleAway(); });
+  setupRunControls();
+}
+
+function toggleAway() {
+  const on = !state.settings.away_enabled;
+  return act(api("PUT", "/api/settings", { away_enabled: on }), on ? "The queue will start when you are away."
+    : "The queue will not start by itself.");
+}
+
+// --- run controls ----------------------------------------------------------------------------
+
+function startQueue() {
+  const keep = state.runner.state !== "idle";
+  return act(api("POST", "/api/run", {}), keep ? "It keeps running when you come back." : "The queue is started.");
+}
+
+const stopAfter = () => act(api("POST", "/api/stop", { now: false }),
+  (state.runner.tasks || []).length > 1 ? "It stops after these tasks." : "It stops after this task.");
+
+async function stopNow() {
+  const several = (state.runner.tasks || []).length > 1;
+  const agreed = await confirmIt({
+    title: several ? "Stop the running tasks now?" : "Stop the running task now?",
+    text: several ? "They go back to the queue and continue from their notes next time." : "It goes back to the queue and continues from its notes next time.",
+    ok: "Stop now", danger: true,
+  });
+  if (agreed) act(api("POST", "/api/stop", { now: true }), "Stopping now.");
+}
+
+function setupRunControls() {
+  setupMenu($("#run-menu-btn"), $("#run-menu"));
+  setupMenu($("#stop-menu-btn"), $("#stop-menu"));
+  $("#run-now").addEventListener("click", () => { if (state) startQueue(); });
+  const runUntil = () => {
+    const until = $("#run-until").value;
+    if (!until) {
+      toast("Pick a time first.", { error: true });
+      return;
+    }
+    closeMenu(true);
+    act(api("POST", "/api/run", { until }), `Started. No new task after ${until}.`);
+  };
+  $("#run-until-go").addEventListener("click", runUntil);
+  $("#run-until").addEventListener("keydown", (e) => { if (e.key === "Enter") runUntil(); });
+  $("#stop").addEventListener("click", stopAfter);
+  $("#stop-now").addEventListener("click", () => { closeMenu(); stopNow(); });
+}
+
+// --- the whole frame ----------------------------------------------------------------------------
+
+function renderFrame() {
+  renderMenu();
+  renderHeader();
+  renderNotices();
+  renderStrip();
+}
+
+// The menu on the phone.
+function openSide(open) {
+  $("#app").classList.toggle("side-open", open);
+  $("#side-back").hidden = !open;
+  if (open) $(".side-close").focus();
+  else if ($("#side").contains(document.activeElement)) $(".menu-open").focus();
+}
+
+function setupFrame() {
+  setupTheme();
+  setupLimits();
+  setupMarks();
+  setupHeader();
+  setupMenu($("#project-button"), $("#project-menu"), () => setHtml($("#project-menu"), projectMenuHtml()));
+  $("#project-menu").addEventListener("click", (e) => {
+    const item = e.target.closest("[data-project]");
+    if (item) chooseProject(item.dataset.project);
+  });
+  const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
+  $("#palette-open").textContent = mac ? "Cmd K" : "Ctrl K";
+  document.addEventListener("click", (e) => {
+    if (closeMenu && !e.target.closest(".menu")) closeMenu();
+    const side = e.target.closest("[data-side]");
+    if (side) openSide(side.dataset.side === "open");
+    if (e.target.closest("[data-show-all]")) showEverything();
+    const fresh = e.target.closest("[data-new]");
+    if (fresh && state) openNewTask(fresh.dataset.new);
+  });
+}

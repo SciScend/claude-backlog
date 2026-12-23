@@ -1,0 +1,946 @@
+// The panel of a task at the right: its head, the banner, the actions and the tabs
+// Overview, Decisions, Prompt and Changes. The tab Usage is in task-usage.js, the
+// tab Log in log.js (design section 3, "The task's panel").
+"use strict";
+
+let openTaskId = null;
+let openTab = "overview";
+let detail = null; // the answer of /api/tasks/{id} for the open task
+
+// --- opening and closing -------------------------------------------------------------
+
+// Opens a task over the view. Back closes the panel; another task takes its place.
+async function openTask(id, tab = "overview") {
+  if (id === openTaskId) {
+    if (tab !== openTab) showTab(tab);
+    return;
+  }
+  if (openTaskId && !(await mayLeaveTask())) return;
+  const address = addressOf(view, id);
+  if (openTaskId) history.replaceState(history.state, "", address);
+  else history.pushState({ over: true }, "", address);
+  showTask(id, tab);
+}
+
+async function closeTask() {
+  if (!openTaskId || !(await mayLeaveTask())) return;
+  const card = $(`.view:not([hidden]) [data-id="${CSS.escape(openTaskId)}"]`);
+  const over = history.state && history.state.over;
+  hideTask();
+  if (over) history.back();
+  else history.replaceState(null, "", addressOf(view));
+  if (card && card.tabIndex >= 0) card.focus({ preventScroll: true });
+}
+
+function showTask(id, tab = "overview") {
+  openTaskId = id;
+  openTab = tab;
+  detail = null;
+  resetTaskUsage();
+  resetLog();
+  resetChanges();
+  const body = $("#panel-body");
+  body.replaceChildren();
+  body.drawn = null;
+  $("#panel").hidden = false;
+  $("#app").classList.add("with-panel");
+  renderPanel();
+  markOpen();
+  loadDetail().then(() => {
+    const task = taskById(id);
+    if (task && task.new) taskAction(id, { action: "seen" }).catch(() => {});
+  });
+}
+
+function hideTask() {
+  openTaskId = null;
+  detail = null;
+  $("#panel").hidden = true;
+  $("#app").classList.remove("with-panel");
+  markOpen();
+}
+
+// Shows in the view which task is open.
+function markOpen() {
+  for (const el of $$(".view [data-id]")) el.classList.toggle("open", el.dataset.id === openTaskId);
+}
+
+async function loadDetail() {
+  const id = openTaskId;
+  if (!id) return;
+  try {
+    const found = await api("GET", taskPath(id));
+    if (id !== openTaskId) return;
+    const card = taskById(id);
+    if (card) Object.assign(found.task, { worked_before: card.worked_before, cost_before: card.cost_before });
+    detail = found;
+  } catch (err) {
+    if (id !== openTaskId) return;
+    toast(err.message, { error: true });
+    hideTask();
+    history.replaceState(null, "", addressOf(view));
+    return;
+  }
+  renderPanel();
+}
+
+function showTab(name) {
+  openTab = name;
+  const body = $("#panel-body");
+  body.replaceChildren();
+  body.drawn = null;
+  body.scrollTop = 0;
+  renderPanel();
+}
+
+// --- drawing -------------------------------------------------------------------------------
+
+function renderPanel() {
+  // The card is known at once; the rest comes a moment later.
+  const task = detail ? detail.task : taskById(openTaskId);
+  if (!task) return;
+  const panel = $("#panel");
+  panel.className = `panel ${projectClass(task.project_dir)}`;
+  setHtml($("#panel-top"), `<i class="sq"></i><span class="truncate" title="${esc(task.project_dir)}">${esc(projectOf(task.project_dir).name)}</span><span class="num">${esc(numberOf(task.id))}</span>${priorityBars(task.priority)}`);
+  setHtml($("#panel-title"), esc(task.title));
+  setHtml($("#panel-status"), statusSelectHtml(task));
+  setHtml($("#panel-facts"), factsLineHtml(task));
+  showTimes(panel);
+  renderTabs();
+  if (!detail) {
+    setHtml($("#panel-body"), '<p class="hint loading">Loading...</p>');
+    return;
+  }
+  const banner = bannerHtml(detail);
+  $("#panel-banner").hidden = !banner;
+  setHtml($("#panel-banner"), banner);
+  const body = $("#panel-body");
+  if (openTab === "overview") renderOverview(body);
+  if (openTab === "decisions") setChildren(body, sections(decisionsParts(detail)));
+  if (openTab === "edit") renderEdit(body);
+  if (openTab === "log") renderLog(body);
+  if (openTab === "changes") renderChanges(body);
+  if (openTab === "usage") renderTaskUsage(body);
+  renderFoot();
+}
+
+function renderTabs() {
+  const found = detail && detail.decisions;
+  if (openTab === "decisions" && detail && !found) openTab = "overview";
+  $('#panel-tabs [data-tab="decisions"]').hidden = !found;
+  $("#decisions-count").textContent = (found && openDecisions(detail).length) || "";
+  for (const b of $$("#panel-tabs button")) {
+    const active = b.dataset.tab === openTab;
+    // On a very narrow screen the tabs scroll.
+    if (active && b.getAttribute("aria-selected") !== "true") b.scrollIntoView({ block: "nearest", inline: "nearest" });
+    b.setAttribute("aria-selected", active);
+    b.tabIndex = active ? 0 : -1;
+  }
+}
+
+// [[name, html], ...] as sections with these names; the empty ones are left out.
+const sections = (parts) => parts.filter(([, html]) => html).map(([name, html]) => [name, `<section class="part part-${name}">${html}</section>`]);
+
+// The changes of the state that are possible now: [action, label].
+function statusMoves(task) {
+  if (task.status === "queued") return [["hold", "On hold"], ...(detail && !detail.run_now_problem ? [["run-now", "Running: run it now"]] : [])];
+  if (task.status === "running") return [["pause", "On hold: pause it"]];
+  if (task.status === "hold" && task.paused) return [["resume", "In the queue: resume it"]];
+  if (task.status === "hold" && !task.blocking && !task.draft_error) return [["queue", "In the queue"]];
+  if (["done", "attention"].includes(task.status)) return [["retry", "In the queue: run it again"], ["archive", "Archived"]];
+  if (task.status === "archived") return [["retry", "In the queue: run it again"]];
+  return [];
+}
+
+function statusSelectHtml(task) {
+  const moves = statusMoves(task);
+  const css = `status-select is-${task.status}`;
+  if (!moves.length) return `<span class="${css}">${STATUS_NAMES[task.status]}</span>`;
+  return `<select class="${css}" data-status aria-label="State" title="The state of the task; choose another one to change it">
+    <option value="">${STATUS_NAMES[task.status]}</option>${moves.map(([name, label]) => `<option value="${name}">${label}</option>`).join("")}</select>`;
+}
+
+// Who does the task: "Opus, high", "Codex", "Either, now Codex".
+function agentLine(task) {
+  const agent = agentOf(task);
+  const parts = [];
+  if (agent !== "claude") parts.push(`${AGENT_NAMES[agent]}${agent === "either" && task.current_agent ? `, now ${AGENT_NAMES[task.current_agent]}` : ""}`);
+  const model = task.model || task.last_model || (agent === "claude" && state.settings.model) || "";
+  if (model) parts.push(model.replace(/^claude-/, ""));
+  const effort = task.effort || state.settings.effort;
+  if (effort) parts.push(`${effort} effort`);
+  return parts.join(", ") || AGENT_NAMES[agent];
+}
+
+function factsLineHtml(task) {
+  const copy = (name, value, shown, what) => `<button type="button" class="fact" data-key="copy-${what}" data-copy="${esc(value)}" data-what="${what}" title="Copy: ${esc(value)}">${icon(name)}<span class="mono truncate">${esc(shown)}</span></button>`;
+  const worked = workedText(task);
+  return [
+    task.branch ? copy("branch", task.branch, task.branch, "Branch copied") : "",
+    task.worktree ? copy("folder", task.worktree, "worktree", "Folder copied") : "",
+    `<span class="fact mono">${esc(agentLine(task))}</span>`,
+    worked ? `<span class="fact mono" title="Time worked, without the waits">${worked}</span>` : "",
+    `<span class="fact mono">${costText(task)}</span>`,
+  ].join("");
+}
+
+// What the task needs from me, with the button that solves it.
+function bannerHtml({ task, decisions }) {
+  const box = (tone, name, text, ...buttons) => `<div class="banner tone-${tone}">${icon(name)}<p>${text}</p><div class="actions">${buttons.join("")}</div></div>`;
+  const button = (name, label, main) => `<button type="button" class="btn small${main ? " primary" : ""}" data-key="banner-${name}" data-action="${name}">${label}</button>`;
+  if (task.needs === "question") return box("amber", "question", `${plural(task.blocking, "question")} to answer before the task can run.`, button("answer", "Answer", true));
+  if (task.needs === "draft") return box("rose", "alert", `Claude could not write the prompt: ${esc(task.draft_error)}`, button("redraft", "Retry the draft", true), button("write", "Write it myself"));
+  if (task.needs === "failed" || task.needs === "windows") {
+    return box(task.needs === "failed" ? "rose" : "amber", task.needs === "failed" ? "cross" : "clock", esc(capital(task.note || "the task did not finish")),
+      button("retry", "Run again", true), button("retry-note", "Run again with a note"));
+  }
+  if (task.needs === "decision" && decisions && openTab !== "decisions") return box("amber", "question", `${plural(task.decisions, "decision")} for you.`, button("decide", "Decide", true));
+  return "";
+}
+
+// --- the actions ------------------------------------------------------------------------------
+
+// The buttons at the bottom of the panel, and those under "More": [action, label].
+function actionsOf({ task, merge, session_kept: sessionKept }) {
+  const main = [];
+  const rare = [];
+  if (merge && merge.ok) main.push(["merge", `Merge into ${merge.base}`]);
+  if (task.status === "queued") main.push(["run-now", "Run now"], ["run-next", "Run next"], ["hold", "Put on hold"]);
+  else if (task.status === "hold" && task.draft_error) main.push(["redraft", "Retry the draft"], ["write", "Write it myself"]);
+  else if (task.status === "hold" && task.paused) main.push(["resume", "Resume"], ["queue", "Add to the queue"]);
+  else if (task.status === "hold" && !task.blocking) main.push(["queue", "Add to the queue"], ["run-next", "Run next"]);
+  else if (task.status === "running") main.push(["pause", "Pause"], ...(openTab === "log" ? [] : [["note", "Write a note"]]));
+  else if (["done", "attention"].includes(task.status)) {
+    main.push(["retry", "Run again"]);
+    (merge && merge.ok ? rare : main).push(["retry-note", "Run again with a note"]);
+  } else if (task.status === "archived") main.push(["retry", "Run again"]);
+  if (sessionKept && task.status !== "running") rare.push(["fresh", "Start fresh next time"]);
+  if (!["running", "archived", "drafting"].includes(task.status)) rare.push(["archive", "Archive"]);
+  if (task.branch && !["running", "queued"].includes(task.status)) rare.push(["delete-branch", "Delete the branch"]);
+  if (task.status !== "running") rare.push(["delete", "Delete the task"]);
+  return { main, rare };
+}
+
+const ACTION_ICONS = { "run-now": "play", merge: "merge", retry: "retry", "retry-note": "note", "run-next": "top", hold: "pause", pause: "pause", resume: "play", queue: "layers", redraft: "retry", write: "pencil", answer: "question", note: "note", fresh: "spark", archive: "archive", "delete-branch": "branch", delete: "trash" };
+
+function renderFoot() {
+  const foot = $("#panel-foot");
+  const { task } = detail;
+  const editing = openTab === "edit" && editDirty();
+  foot.hidden = false;
+  $("#panel-save").hidden = !editing;
+  $("#panel-actions").hidden = editing;
+  const { main, rare } = actionsOf(detail);
+  const problem = detail.run_now_problem;
+  const live = liveOf(task.id);
+  const button = ([name, label], i) => {
+    let more = "";
+    if (name === "run-now") more = problem ? ` disabled title="Cannot start now: ${esc(problem)}"` : ' title="Starts at once, also next to the tasks that run; starts the queue if it is not running"';
+    if (name === "pause") more = `${live && live.pausing ? " disabled" : ""} title="Stop this task now and put it on hold; its branch keeps its progress. The other tasks go on."`;
+    return `<button type="button" class="btn${i ? "" : name === "run-now" || name === "resume" ? " good" : name === "pause" ? "" : " primary"}" data-key="${name}" data-action="${name}"${more}>${icon(ACTION_ICONS[name])}${esc(name === "pause" && live && live.pausing ? "Pausing..." : label)}</button>`;
+  };
+  setHtml($("#panel-actions"), main.map(button).join(""));
+  $("#panel-more").hidden = editing || !rare.length;
+  setHtml($("#panel-more-menu"), rare.map(([name, label]) => `<button type="button" class="${name.startsWith("delete") ? "danger" : ""}" data-action="${name}">${icon(ACTION_ICONS[name])}${label}</button>`).join(""));
+}
+
+const DELETE_TEXT = "The history and the figures in the statistics are removed too. Branches are kept. Archive keeps it all.";
+
+// Does something with a task by the name of the action, from any view. Asks before
+// what cannot be undone. Gives null when nothing happened.
+async function doAction(id, name) {
+  const done = { redraft: "Claude is writing the prompt again.", "run-next": "It runs next.", hold: "Put on hold.", queue: "Added to the queue.", retry: "Back in the queue.", fresh: "The next attempt starts a new session.", archive: "Archived. List shows it under the filter Archived.", delete: "Deleted.", "delete-branch": "The branch is deleted." };
+  if (name === "open") return openTask(id);
+  if (name === "answer") {
+    await openTask(id, "overview");
+    const field = $("#panel .question-blocking input") || $("#panel [data-q]");
+    if (field) field.focus();
+    return null;
+  }
+  if (name === "decide") return openTask(id, "decisions");
+  if (name === "write") {
+    await openTask(id, "edit");
+    if ($("#edit-form")) selectHint($("#edit-form").prompt);
+    return null;
+  }
+  if (name === "note") {
+    await openTask(id, "log");
+    if ($("#note-form")) $("#note-form").text.focus();
+    return null;
+  }
+  if (name === "pause") return pauseTask(id);
+  if (name === "resume") return resumeTask(id);
+  if (name === "run-now") return runTaskNow(id);
+  if (name === "merge") return mergeBranch(id);
+  if (name === "retry-note") return runAgainWithNote(id);
+  if (name === "delete" && !(await confirmIt({ title: "Delete this task?", text: DELETE_TEXT, ok: "Delete", danger: true }))) return null;
+  if (name === "delete-branch" && !(await confirmIt({ title: "Delete the branch and its worktree?", text: "Commits that are not merged are lost.", ok: "Delete the branch", danger: true }))) return null;
+  const result = await act(taskAction(id, { action: name }), done[name]);
+  if (result && id === openTaskId) {
+    if (name === "delete" || name === "archive") closeTask();
+    else loadDetail();
+  }
+  return result;
+}
+
+async function mergeBranch(id) {
+  let about = detail && openTaskId === id ? detail : null;
+  try {
+    about = about || await api("GET", taskPath(id));
+  } catch (err) {
+    toast(err.message, { error: true });
+    return null;
+  }
+  const { task, commits, merge } = about;
+  if (!merge || !merge.ok) {
+    toast(merge ? merge.reason : "There is nothing to merge.", { error: true });
+    return null;
+  }
+  const agreed = await confirmIt({
+    title: `Merge into ${merge.base}?`,
+    text: `${plural(commits.length, "commit")} of ${task.branch} come into ${merge.base} in ${task.repo_root}, with a merge commit. Nothing is pushed.`,
+    ok: `Merge into ${merge.base}`,
+  });
+  if (!agreed) return null;
+  const result = await act(taskAction(id, { action: "merge", tip: commits.length ? commits[0].sha : null }));
+  if (result) toast(`Merged into ${result.base} (${result.commit}). Archive the task to remove its worktree.`);
+  if (id === openTaskId) loadDetail();
+  return result;
+}
+
+// The task runs again on its branch, and reads the note at the start.
+async function runAgainWithNote(id) {
+  const task = taskById(id) || (detail && detail.task);
+  const dialog = element(`<dialog class="ask"><form method="dialog">
+    <h2>Run again with a note</h2>
+    <p>${esc(numbered(id, task ? task.title : ""))} goes back to the queue. It continues on its branch and reads the note at the start.</p>
+    <label>What should it do or change? <textarea name="text" rows="5" autofocus required></textarea></label>
+    <div class="actions"><button class="btn ghost" value="" type="submit" formnovalidate>Cancel</button>
+      <button class="btn primary" value="ok" type="submit">Run again</button></div></form></dialog>`);
+  document.body.append(dialog);
+  dialog.showModal();
+  const text = await new Promise((resolve) => {
+    dialog.addEventListener("close", () => {
+      resolve(dialog.returnValue === "ok" ? $("textarea", dialog).value.trim() : "");
+      if (dialog.contains($("#toasts"))) document.body.append($("#toasts"));
+      dialog.remove();
+    }, { once: true });
+  });
+  if (!text) return null;
+  const result = await act(taskAction(id, { action: "retry", note: text }), "Back in the queue, with your note.");
+  if (result && id === openTaskId) loadDetail();
+  return result;
+}
+
+// --- Overview ----------------------------------------------------------------------------------------
+
+function renderOverview(body) {
+  // Keep answers being typed when the questions are drawn again.
+  const typed = typedAnswers(body);
+  setChildren(body, sections(overviewHtml(detail)));
+  keepAnswers(body, typed);
+}
+
+function overviewHtml(detail) {
+  const { task } = detail;
+  const running = task.status === "running";
+  const started = running || detail.summary_html;
+  const prompt = ["prompt", promptHtml(task)];
+  const steps = ["steps", stepsHtml(detail)];
+  return [
+    ["now", nowHtml(detail)],
+    ["questions", task.questions && task.questions.length && !running ? questionsHtml(task) : ""],
+    ["overlaps", overlapsHtml(task)],
+    ["description", task.description && (task.status === "drafting" || task.draft_error) ? `<h3>Your description</h3><pre class="text">${esc(task.description)}</pre>` : ""],
+    ...(running ? [steps] : []),
+    ["summary", detail.summary_html ? `<h3>What the task reports</h3><div class="summary">${detail.summary_html}</div>` : ""],
+    ["notes", notesHtml(detail.notes)],
+    ...(started ? [] : [prompt]),
+    ...(running ? [] : [steps]),
+    ["files", filesUsedHtml(detail.files_used)],
+    ["branch", branchHtml(detail)],
+    ["merge", mergeCheckHtml(task)],
+    ...(started ? [prompt] : []),
+    ["facts", factsHtml(detail)],
+    ["state", detail.state_md ? `<details><summary>Progress notes of the task (STATE.md)</summary><pre class="text">${esc(detail.state_md)}</pre></details>` : ""],
+  ];
+}
+
+// What the task waits for and other words about it that the banner does not have.
+function nowHtml(detail) {
+  const { task } = detail;
+  const limit = limitReached(detail);
+  const inBanner = task.needs === "failed" || task.needs === "windows";
+  const note = limit ? limit.note : task.note;
+  const lines = [];
+  if (task.status === "drafting") lines.push(["plum", "", "Claude is writing the prompt from your description. This usually takes 10 to 20 seconds."]);
+  if (task.draft_error && task.draft_retry_at) lines.push(["plum", "alert", `${esc(task.draft_error)} ${esc(draftRetryText(task))} Or retry the draft now, or write the prompt yourself.`]);
+  if (task.waiting) lines.push(["", "lock", `Waits for "${esc(numbered(task.after_task, task.after_title))}"${task.attempts ? "" : ": its branch starts from that task's branch, unless that one is merged already"}.`]);
+  if (limit && !inBanner) lines.push(["", "clock", `${esc(limit.text)}${limit.usage ? `${/[.]$/.test(limit.text) ? "" : "."} ${usageLink()}` : ""}`]);
+  if (limit && inBanner && limit.usage) lines.push(["", "clock", `Its limits are in ${usageLink("the tab Usage")}.`]);
+  if (note && !inBanner) lines.push(["", task.paused ? "pause" : "note", esc(capital(note))]);
+  return lines.map(([tone, name, text]) => `<p class="line${tone ? ` tone-${tone}` : ""}">${name ? icon(name) : '<i class="dot pulse"></i>'}<span>${text}</span></p>`).join("");
+}
+
+function promptHtml(task) {
+  if (!task.prompt.trim()) return "";
+  const lines = task.prompt.trim().split("\n");
+  const short = lines.slice(0, 9).join("\n").slice(0, 700);
+  const cut = short.length < task.prompt.trim().length;
+  return `<div class="part-head"><h3>Prompt</h3><button type="button" class="link" data-key="open-prompt" data-open-tab="edit">${["running", "archived"].includes(task.status) ? "Read it" : "Read or change it"}</button></div>
+    <pre class="text excerpt${cut ? " cut" : ""}">${esc(short)}</pre>`;
+}
+
+const MOST_FILES = 12;
+
+function filesUsedHtml(used) {
+  const { changed = [], read = [] } = used || {};
+  if (!changed.length && !read.length) return "";
+  const chips = (files, css) => files.slice(0, MOST_FILES).map((f) => `<span class="file ${css}" title="${esc(f)}">${esc(f)}</span>`).join("")
+    + (files.length > MOST_FILES ? `<span class="hint">and ${files.length - MOST_FILES} more</span>` : "");
+  return `<h3>Files the last attempt used</h3>
+    ${changed.length ? `<p class="files"><span class="hint">Changed</span>${chips(changed, "changed")}</p>` : ""}
+    ${read.length ? `<p class="files"><span class="hint">Read</span>${chips(read, "")}</p>` : ""}`;
+}
+
+function notesHtml(notes) {
+  if (!notes || !notes.length) return "";
+  return `<h3>Your notes to the task</h3><ul class="notes">${notes.map((n) => `<li><span class="hint">${esc(when(n.at))}, ${n.read ? "read by the task" : "not read yet"}</span><p>${esc(n.text)}</p></li>`).join("")}</ul>`;
+}
+
+function branchHtml(detail) {
+  const { task, commits, merge } = detail;
+  if (!task.branch) return task.in_git ? "" : '<h3>Branch</h3><p class="hint">This folder is not a git repository, so the task runs in the folder itself, without a branch.</p>';
+  const from = task.base_ref ? `<p class="hint">It started from the branch of "${esc(task.after_title ? numbered(task.after_task, task.after_title) : task.after_task || "")}", not merged into ${esc(task.base_branch || "the base branch")} when this task started, so merging this branch brings in that task's work too.</p>` : "";
+  const list = commits.length ? `<details class="commits"><summary>${plural(commits.length, "commit")} since ${esc((task.base_commit || "").slice(0, 10))} of ${esc(task.base_ref || task.base_branch || "the base")}</summary>
+    <ul>${commits.map((c) => `<li><code>${esc(c.sha.slice(0, 10))}</code> ${esc(c.subject || "")}</li>`).join("")}</ul></details>`
+    : `<p class="hint">No commits yet; it starts at ${esc((task.base_commit || "").slice(0, 10))} of ${esc(task.base_ref || task.base_branch || "the base")}.</p>`;
+  return `<h3>Branch</h3>${list}${from}
+    ${task.merged ? `<p>Merged into ${esc(task.base_branch || "the base branch")}.</p>` : ""}
+    ${mergeHintHtml(merge)}
+    ${detail.merge_command && commits.length && !task.merged ? `<div class="copy-line"><code>${esc(detail.merge_command)}</code><button type="button" class="btn small" data-key="copy-merge" data-copy="${esc(detail.merge_command)}">${icon("copy")}Copy</button></div>` : ""}`;
+}
+
+function factsHtml(detail) {
+  const { task } = detail;
+  const rows = [["Project folder", `<span class="mono">${esc(task.project_dir)}</span>`], ["Priority", PRIORITY_NAMES[task.priority]]];
+  if (task.after_title) rows.push(["Starts after", esc(numbered(task.after_task, task.after_title))]);
+  rows.push(["Agent", `${esc(AGENT_NAMES[agentOf(task)])}${agentOf(task) === "either" && task.current_agent ? `, now ${AGENT_NAMES[task.current_agent]}` : ""}`]);
+  if (task.worktree) rows.push(["Worktree", `<span class="mono">${esc(task.worktree)}</span>`]);
+  rows.push(["Files of the task", `<span class="mono">${esc(detail.task_dir)}</span>`], ["Added", esc(when(task.created_at))]);
+  if (task.finished_at) rows.push([task.status === "attention" ? "Stopped" : "Finished", esc(when(task.finished_at))]);
+  return `<h3>About the task</h3><dl class="facts">${rows.map(([name, value]) => `<dt>${name}</dt><dd>${value}</dd>`).join("")}</dl>`;
+}
+
+// The task's list of steps, as it stands in its notes, and the hint that the
+// task does not keep it.
+function stepsHtml(detail) {
+  const running = detail.task.status === "running";
+  const live = running && liveOf(detail.task.id);
+  const steps = (live && live.steps) || detail.steps;
+  const note = detail.steps_note;
+  if (!steps && !note && !running) return "";
+  const now = steps && running ? currentStepOf(steps) : -1;
+  const items = (steps || []).map((s, i) => {
+    const [kind, says] = s.done ? ["done", "Done"] : i === now ? ["now", "Now"] : ["open", "Open"];
+    return `<li class="${kind}"><span class="step-mark" role="img" aria-label="${says}">${s.done ? icon("tick") : ""}</span><span>${esc(s.name)}</span></li>`;
+  });
+  const count = steps ? `<span class="hint">${steps.filter((s) => s.done).length} of ${steps.length} done</span>` : "";
+  return `<div class="part-head"><h3>Steps</h3>${count}</div>
+    ${steps ? `<ol class="steps-list">${items.join("")}</ol>` : running ? '<p class="hint">No steps yet: the task writes them at the start.</p>' : ""}
+    ${note ? `<p class="hint">${esc(note)}</p>` : ""}`;
+}
+
+function usageLink(text = "Usage") {
+  return `<button type="button" class="link" data-key="usage-link" data-open-tab="usage">${text}</button>`;
+}
+
+// The notes of a task that a limit of its own or of the week stopped.
+const LIMIT_NOTE = /^(?:Not finished after \d+ five-hour windows?[.] Run again to continue[.]|weekly budget spent|the week is used up|weekly ceiling reached[^;]*)(; )?/;
+
+// What a task waits for or was stopped by, in the words of its card, and what
+// its note says besides; null when there is no such thing. "usage": it is a
+// limit, which the Usage tab explains.
+function limitReached({ task, waiting }) {
+  if (waiting) return { text: waitText(waiting), note: task.note, usage: waiting.reason !== "usage-endpoint" };
+  if (!["queued", "hold", "attention"].includes(task.status)) return null;
+  const match = LIMIT_NOTE.exec(task.note || "");
+  const text = restText(task);
+  if (text) return { text, note: match ? task.note.slice(match[0].length) : task.note, usage: true };
+  return match ? { text: task.note, note: "", usage: true } : null;
+}
+
+// Why "Merge into <base>" is not offered; a conflict is explained in the merge check.
+function mergeHintHtml(merge) {
+  if (!merge) return "";
+  if (merge.ok) return `<p class="hint">Merge into ${esc(merge.base)} (below) merges this branch in your project folder, with a merge commit and your git hooks. Nothing is pushed.</p>`;
+  if (merge.code === "conflict") return "";
+  return `<p class="hint">To merge from the board: ${esc(merge.reason)} Or use the command below.</p>`;
+}
+
+const fileList = (files) => files.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ");
+
+// Which branches this one would conflict with, and the follow-up tasks
+// that resolve a conflict ("Update with Claude", "Combine with Claude").
+function mergeCheckHtml(task) {
+  const parts = [];
+  if (task.included_in) {
+    parts.push(`<p>This branch is part of the branch of "${esc(numbered(task.included_in.task_id, task.included_in.with))}": merging that one brings this work in too.</p>`);
+  }
+  const followers = task.followers || [];
+  const canResolve = task.status === "done" && !followers.length;
+  const isDone = (id) => state.tasks.some((t) => t.id === id && t.status === "done");
+  for (const c of task.conflicts || []) {
+    if (c.task_id) {
+      parts.push(`<div class="note-box"><p>This branch and the branch of "${esc(numbered(c.task_id, c.with))}" both change ${fileList(c.files)}, so merging both would conflict.</p>
+        ${canResolve && isDone(c.task_id) ? `<button type="button" class="btn small" data-key="resolve-${esc(c.task_id)}" data-resolve="${esc(c.task_id)}">Combine with Claude</button>` : ""}</div>`);
+    } else {
+      parts.push(`<div class="note-box"><p>Merging this branch into ${esc(c.with)} would conflict in ${fileList(c.files)}: ${esc(c.with)} has changed since the task started.</p>
+        ${canResolve ? '<button type="button" class="btn small" data-key="resolve" data-resolve="">Update with Claude</button>' : ""}</div>`);
+    }
+  }
+  if (task.conflicts && task.conflicts.length) {
+    parts.push(followers.length
+      ? `<p class="hint">"${esc(numbered(followers[0].task_id, followers[0].with))}" builds on this branch; merge that one once it is done.</p>`
+      : `<p class="hint">The task itself finished; only merging needs care. ${task.status === "done"
+        ? "Update with Claude queues a task that starts from this branch, merges the newer branch into it, resolves the conflicts and runs the checks; Combine with Claude does the same with the other task's branch. You then merge that task's branch, which brings this one in. Or merge one branch first and resolve the rest by hand."
+        : "Merge one branch first and resolve the rest by hand, or run this task again."}</p>`);
+  }
+  return parts.length ? `<h3>Merge check</h3>${parts.join("")}` : "";
+}
+
+// Before a task starts: other unmerged tasks that change the files its prompt names.
+function overlapsHtml(task) {
+  const held = heldBy(task);
+  const others = (task.overlaps || []).filter((o) => !held.some((h) => h.task_id === o.task_id));
+  if (!held.length && !others.length) return "";
+  const statusOf = (id) => (taskById(id) || {}).status;
+  // "Start after" is fixed once a task has run.
+  const button = (o) => (task.attempts ? "" : `<button type="button" class="btn small" data-key="after-${esc(o.task_id)}" data-start-after="${esc(o.task_id)}">Start after it</button>`);
+  const boxes = held.map((o) => {
+    const more = o.files.length - 5;
+    const reason = o.files.length
+      ? `both change ${fileList(o.files.slice(0, 5))}${more > 0 ? ` and ${more} more` : ""}`
+      : "the board cannot tell whether the two change the same files";
+    return `<div class="note-box"><p>The queue starts this task when "${esc(numbered(o.task_id, o.with))}" has ended: ${reason}. Run now can start it before that.</p>${button(o)}</div>`;
+  }).concat(others.map((o) => {
+    const started = ["running", "done", "attention"].includes(statusOf(o.task_id));
+    return `<div class="note-box"><p>The prompt names ${fileList(o.files)}, which "${esc(numbered(o.task_id, o.with))}" ${started ? "changes" : "names"} too. That task runs first, and this one would start without its work, so the two branches may conflict when both are merged.</p>${button(o)}</div>`;
+  }));
+  return `<h3>Same files as other tasks</h3>
+    ${boxes.join("")}
+    ${task.attempts ? "" : '<p class="hint">Start after it: this task waits for that one and starts from its branch, so merging this one brings in both. Leave it as it is if the tasks change different parts of these files.</p>'}`;
+}
+
+// --- Claude's questions, here and in the Inbox -----------------------------------------------------------
+
+// Each with what the prompt assumes and an answer field.
+function questionsHtml(task) {
+  const held = task.status === "hold" && task.blocking;
+  return `<div class="questions" data-questions="${esc(task.id)}"><h3>Claude's questions</h3>
+    <p class="hint">${held
+    ? "The task waits on hold until the questions marked as blocking are answered."
+    : "The prompt already assumes an answer. Answer the ones you care about; the answers are added to the prompt."}</p>
+    ${task.questions.map((q, i) => `<label class="question${q.blocking ? " question-blocking" : ""}">
+      <span>${esc(q.question)}${q.blocking ? ' <span class="tag tone-amber">blocking</span>' : ""}</span>
+      ${q.assumption ? `<small class="hint">Assumed: ${esc(q.assumption)}</small>` : ""}
+      <input data-q="${i}" data-key="q-${i}" value="${esc(q.answer || "")}" placeholder="Your answer${q.blocking ? "" : " (optional)"}" autocomplete="off"></label>`).join("")}
+    <div class="actions start">${held ? '<button type="button" class="btn primary" data-key="answers-queue" data-answers="queue">Save answers and queue it</button>' : ""}
+      <button type="button" class="btn" data-key="answers-save" data-answers="save">Save answers</button></div>
+  </div>`;
+}
+
+const typedAnswers = (root) => $$("[data-q]", root).filter((el) => el.value !== el.defaultValue).map((el) => [el.dataset.q, el.value]);
+
+function keepAnswers(root, typed) {
+  for (const [q, value] of typed) {
+    const el = $(`[data-q="${q}"]`, root);
+    if (el) el.value = value;
+  }
+}
+
+async function saveAnswers(task, root, queue) {
+  const answers = {};
+  for (const el of $$("[data-q]", root)) {
+    const value = el.value.trim();
+    if (value !== (task.questions[Number(el.dataset.q)].answer || "")) answers[el.dataset.q] = value;
+  }
+  const some = Object.keys(answers).length;
+  try {
+    if (some) {
+      await api("POST", taskPath(task.id, "/answers"), { answers });
+      for (const el of $$("[data-q]", root)) el.defaultValue = el.value; // it is saved now
+    }
+    if (queue) await taskAction(task.id, { action: "queue" });
+    toast(queue ? "Saved and added to the queue." : some ? "The answers are in the prompt." : "Nothing changed.");
+  } catch (err) {
+    toast(err.message, { error: true });
+  }
+  await refresh();
+}
+
+// A click in the questions; true when it was one of their buttons.
+function questionsClick(e, task) {
+  const button = e.target.closest("[data-answers]");
+  if (!button) return false;
+  saveAnswers(task, button.closest(".questions"), button.dataset.answers === "queue");
+  return true;
+}
+
+// --- Decisions, here and in the Inbox -------------------------------------------------------------------------
+
+const openDecisions = ({ decisions }) => decisions.questions.filter((q) => !q.settled);
+
+// The html of the questions and choices comes from the service, which renders
+// the summary without raw HTML.
+function decisionsParts(detail) {
+  if (!detail.decisions) return [];
+  const { lead, questions, choices } = detail.decisions;
+  const item = (q) => `<li class="decision${q.settled ? " settled" : ""}">
+    ${q.number ? `<span class="decision-number">${esc(q.number)}.</span>` : ""}
+    <div class="summary" id="decision-${esc(q.key)}">${q.html}</div>
+    <button type="button" class="btn small" data-settle="${esc(q.key)}" data-settled="${!q.settled}" data-key="${esc(q.key)}" aria-describedby="decision-${esc(q.key)}">${q.settled ? "Open again" : "Mark as settled"}</button></li>`;
+  const list = (title, items) => (items.length ? `<h3>${title}</h3><ul class="decisions">${items.map(item).join("")}</ul>` : "");
+  const open = openDecisions(detail);
+  return [
+    ["lead", lead ? `<div class="summary">${lead}</div>` : ""],
+    ["open", open.length ? list("Decisions for you", open) : '<p class="hint">Nothing waits for you here.</p>'],
+    ["settled", list("Settled", questions.filter((q) => q.settled))],
+    ["choices", choices ? `<h3>Choices the task made</h3><div class="summary">${choices}</div>` : ""],
+  ];
+}
+
+async function settleDecision(id, button) {
+  const { settle: key, settled } = button.dataset;
+  button.disabled = true;
+  const result = await act(taskAction(id, { action: "settle", key, settled: settled === "true" }));
+  if (!result) {
+    button.disabled = false;
+    if (id === openTaskId) loadDetail(); // the summary changed meanwhile
+  }
+  return result;
+}
+
+// --- Prompt -----------------------------------------------------------------------------------------------------
+
+function renderEdit(body) {
+  const html = editHtml(detail);
+  const form = $("#edit-form", body);
+  if (form && form.dataset.id === detail.task.id && (form.drawn === html || editDirty())) return;
+  body.innerHTML = html;
+  body.drawn = null;
+  $("#edit-form").drawn = html;
+  modelPicker($("#edit-form").model, defaultModelLabel());
+}
+
+function editHtml(detail) {
+  const t = detail.task;
+  const locked = t.status === "running";
+  const drafting = t.status === "drafting";
+  const fixed = t.attempts > 0;
+  // A failed draft: start from the template with the description in it.
+  const prompt = t.prompt || (t.description ? templateWith(t.description) : "");
+  const opt = (value, label, current) => `<option value="${value}"${String(current ?? "") === value ? " selected" : ""}>${label}</option>`;
+  return `<form id="edit-form" data-id="${esc(t.id)}" class="edit" novalidate>
+    ${locked ? `<p class="line">${icon("lock")}<span>The task is running; pause it to change this. Its limits are in its tab ${usageLink()} and can change at any time. To tell it something now, use the note in the tab Log.</span></p>` : ""}
+    ${drafting ? '<p class="line tone-plum"><i class="dot pulse"></i><span>Claude is writing the prompt. It can be changed once the draft is done.</span></p>' : ""}
+    <label>Title <input name="title" value="${esc(t.title)}" ${locked || drafting ? "disabled" : ""}></label>
+    <label class="grow">Prompt <textarea name="prompt" rows="18" ${locked || drafting ? "disabled" : ""}>${esc(prompt)}</textarea></label>
+    <label>Project folder <input name="project_dir" class="mono" value="${esc(t.project_dir)}" ${locked || fixed ? "disabled" : ""}>
+      ${fixed ? '<small class="hint">Fixed once the task has run, because its branch depends on it.</small>' : ""}</label>
+    <label>Start after <select name="after_task" ${locked || fixed ? "disabled" : ""}>
+      ${opt("", t.in_git ? `No, start from ${esc(t.base_branch || "the current branch")}` : "No", t.after_task)}
+      ${afterChoices(t.repo_root || t.project_dir, t.id, t.after_task).map((o) => opt(esc(o.id), esc(o.label), t.after_task)).join("")}
+    </select></label>
+    <div class="fields">
+      <label>Priority <select name="priority" ${locked ? "disabled" : ""}>${opt("1", "High", t.priority)}${opt("2", "Normal", t.priority)}${opt("3", "Low", t.priority)}</select></label>
+      <label>Model <input name="model" value="${esc(t.model || "")}" placeholder="Default" ${locked ? "disabled" : ""}></label>
+      <label>Effort <select name="effort" ${locked ? "disabled" : ""}>${opt("", "Default", t.effort)}${["low", "medium", "high", "xhigh", "max"].map((e) => opt(e, e, t.effort)).join("")}</select></label>
+      <label>Agent <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left. Another agent starts a new session." ${locked ? "disabled" : ""}>${opt("", `Default (${esc(AGENT_NAMES[state.settings.default_agent] || "Claude")})`, t.agent)}${Object.entries(AGENT_NAMES).map(([v, l]) => opt(v, l, t.agent)).join("")}</select></label>
+      <label>Continue the previous session <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is what Settings say" ${locked ? "disabled" : ""}>${opt("", `Default (${state.settings.resume_session ? "yes" : "no"})`, t.resume_session)}${opt("1", "Yes", t.resume_session)}${opt("0", "No", t.resume_session)}</select></label>
+    </div>
+    <p class="form-error" id="edit-error" role="alert" hidden></p>
+  </form>`;
+}
+
+// The tasks of the same repository (or folder) a task can start after.
+function afterChoices(root, exceptId, current) {
+  const sameRepo = (t) => (t.repo_root || t.project_dir) === root;
+  const list = state.tasks.filter((t) => t.id !== exceptId && sameRepo(t));
+  const choices = list.map((t) => ({ id: t.id, label: `${numbered(t.id, t.title)} (${STATUS_NAMES[t.status].toLowerCase()})` }));
+  if (current && !choices.some((c) => c.id === current)) choices.push({ id: current, label: current });
+  return choices;
+}
+
+// What was changed in the form and is not saved: {field: value}.
+function editChanges() {
+  const form = $("#edit-form");
+  const changes = {};
+  if (!form || !detail || form.dataset.id !== detail.task.id) return changes;
+  const before = detail.task;
+  for (const [name, value] of new FormData(form).entries()) {
+    const old = name === "prompt" && !before.prompt && before.description ? templateWith(before.description) : before[name];
+    const now = String(value).replace(/\r\n/g, "\n");
+    if (String(old ?? "").replace(/\r\n/g, "\n") !== now) changes[name] = now;
+  }
+  return changes;
+}
+
+const editDirty = () => Object.keys(editChanges()).length > 0;
+
+async function mayLeaveTask() {
+  if (openTab !== "edit" || !editDirty()) return true;
+  return confirmIt({ title: "Discard the changes?", text: "The prompt or a setting of this task was changed and is not saved.", ok: "Discard", danger: true });
+}
+
+async function saveEdit() {
+  const form = $("#edit-form");
+  const changes = editChanges();
+  if (!Object.keys(changes).length) {
+    toast("Nothing changed.");
+    return;
+  }
+  const show = (message) => {
+    const box = $("#edit-error");
+    box.textContent = message;
+    box.hidden = false;
+    box.scrollIntoView({ block: "nearest" });
+  };
+  const problem = "prompt" in changes ? templateProblem(changes.prompt) : "";
+  if (problem) {
+    show(problem);
+    return;
+  }
+  try {
+    await api("PATCH", taskPath(form.dataset.id), changes);
+    toast("Saved.");
+    form.remove(); // so that drawing the panel again fills it with what is saved
+    await loadDetail();
+    await refresh();
+  } catch (err) {
+    show(err.message);
+  }
+}
+
+// --- Changes ---------------------------------------------------------------------------------------------------------
+
+// The diff of the open task, and the file of it that is shown.
+let changes = { id: null, stamp: "", files: null, error: "", chosen: null, whole: false };
+
+const resetChanges = () => { changes = { id: null, stamp: "", files: null, error: "", chosen: null, whole: false }; };
+
+// A unified diff as files with numbered lines: [{name, added, removed, binary, lines}].
+function parseDiff(text) {
+  const files = [];
+  let file = null;
+  let before = 0;
+  let after = 0;
+  for (const line of text.split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      const names = / b\/(.*)$/.exec(line);
+      file = { name: names ? names[1] : line.slice(11), added: 0, removed: 0, binary: false, lines: [], head: true };
+      files.push(file);
+    } else if (!file) {
+      continue;
+    } else if (line.startsWith("@@")) {
+      const at = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line);
+      before = Number(at[1]);
+      after = Number(at[2]);
+      file.head = false;
+      file.lines.push(["hunk", "", "", line]);
+    } else if (file.head) {
+      if (line.startsWith("+++ b/")) file.name = line.slice(6);
+      if (line.startsWith("rename from ")) file.from = line.slice(12);
+      if (line.startsWith("Binary files ")) file.binary = true;
+    } else if (line.startsWith("+")) {
+      file.added += 1;
+      file.lines.push(["add", "", after++, line]);
+    } else if (line.startsWith("-")) {
+      file.removed += 1;
+      file.lines.push(["del", before++, "", line]);
+    } else if (line.startsWith(" ") || line === "") {
+      file.lines.push(["", before++, after++, line]);
+    }
+  }
+  // The end of the text is no line of the last file.
+  if (file && file.lines.length && file.lines[file.lines.length - 1][3] === "") file.lines.pop();
+  return files;
+}
+
+const MOST_LINES = 1500;
+
+function renderChanges(body) {
+  const { task, files, commits } = detail;
+  const empty = (text) => setHtml(body, `<div class="empty">${icon("branch")}<p>${text}</p></div>`);
+  if (!task.branch) {
+    empty(task.in_git ? "No branch yet: the task has not run." : "This is not a git repository, so there is no branch to compare.");
+    return;
+  }
+  // Another commit or another list of files: the diff is another one.
+  const stamp = JSON.stringify([commits.length ? commits[0].sha : "", files]);
+  if (changes.id !== task.id || changes.stamp !== stamp) {
+    changes = { ...changes, id: task.id, stamp };
+    loadDiff(task.id, stamp);
+  }
+  if (!changes.files) {
+    if (changes.error) empty(esc(changes.error));
+    else setHtml(body, '<p class="hint loading">Reading the changes...</p>');
+    return;
+  }
+  if (!changes.files.length) {
+    empty("No changes yet.");
+    return;
+  }
+  const sum = (key) => changes.files.reduce((total, f) => total + f[key], 0);
+  const chosen = changes.files.find((f) => f.name === changes.chosen) || changes.files[0];
+  const figures = (f) => (f.binary ? "binary" : `<span class="plus">+${f.added}</span> <span class="minus">-${f.removed}</span>`);
+  setHtml(body, `<div class="diff-head"><span>${plural(changes.files.length, "file")} changed</span><span class="mono">${figures({ added: sum("added"), removed: sum("removed") })}</span></div>
+    <div class="diff-files" role="group" aria-label="Changed files">${changes.files.map((f) => `<button type="button" data-key="file-${esc(f.name)}" data-file="${esc(f.name)}" aria-pressed="${f === chosen}" title="${esc(f.name)}"><span class="truncate"><bdi>${esc(f.name)}</bdi></span><span class="mono">${figures(f)}</span></button>`).join("")}</div>
+    ${diffHtml(chosen)}`);
+}
+
+function diffHtml(file) {
+  if (file.binary) return '<p class="hint">A binary file: there are no lines to show.</p>';
+  if (!file.lines.length) return `<p class="hint">${file.from ? `Renamed from ${esc(file.from)}.` : "No lines changed."}</p>`;
+  const lines = changes.whole ? file.lines : file.lines.slice(0, MOST_LINES);
+  const rest = file.lines.length - lines.length;
+  const row = ([kind, before, after, text]) => (kind === "hunk" ? `<tr class="hunk"><td colspan="2"></td><td>${esc(text)}</td></tr>`
+    : `<tr${kind ? ` class="${kind}"` : ""}><td>${before}</td><td>${after}</td><td>${esc(text) || " "}</td></tr>`);
+  return `<div class="diff-box" tabindex="0" aria-label="Changes in ${esc(file.name)}"><table class="diff"><colgroup><col class="n"><col class="n"><col></colgroup><tbody>${lines.map(row).join("")}</tbody></table></div>
+    ${rest > 0 ? `<p><button type="button" class="btn small" data-whole>Show ${rest} more lines</button></p>` : ""}`;
+}
+
+async function loadDiff(id, stamp) {
+  let found;
+  try {
+    found = { files: parseDiff(await api("GET", taskPath(id, "/diff"))), error: "" };
+  } catch (err) {
+    found = { files: null, error: err.message };
+  }
+  if (changes.id !== id || changes.stamp !== stamp) return;
+  Object.assign(changes, found);
+  if (openTab === "changes" && detail && openTaskId === id) renderPanel();
+}
+
+// --- resizing -----------------------------------------------------------------------------------------------------------
+
+// The left edge of the panel is dragged; the width stays for the next time.
+function setupPanelWidth() {
+  const root = document.documentElement;
+  const set = (width) => root.style.setProperty("--panel-width", `${Math.round(Math.min(Math.max(width, 420), Math.max(420, innerWidth - 300)))}px`);
+  const kept = memory.get("panel-width");
+  if (kept) set(kept);
+  const handle = $("#panel-edge");
+  let start = null;
+  handle.addEventListener("mousedown", (e) => e.preventDefault()); // the focus stays
+  handle.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    handle.setPointerCapture(e.pointerId);
+    start = { x: e.clientX, width: $("#panel").offsetWidth };
+  });
+  handle.addEventListener("pointermove", (e) => { if (start) set(start.width + start.x - e.clientX); });
+  handle.addEventListener("lostpointercapture", () => {
+    start = null;
+    memory.set("panel-width", $("#panel").offsetWidth);
+  });
+  handle.addEventListener("dblclick", () => {
+    root.style.removeProperty("--panel-width");
+    memory.set("panel-width", null);
+  });
+}
+
+// --- setting up ------------------------------------------------------------------------------------------------------------
+
+function setupPanel() {
+  $("#panel-head").innerHTML = `<div class="panel-top-line"><div class="panel-top" id="panel-top"></div><button type="button" class="btn ghost icon-only small" id="panel-close" aria-label="Close" title="Close (Esc)">${icon("close")}</button></div>
+    <h2 id="panel-title"></h2><div class="panel-meta"><span id="panel-status"></span><span id="panel-facts"></span></div>`;
+  $("#panel").insertAdjacentHTML("afterbegin", '<div class="panel-edge" id="panel-edge" aria-hidden="true" title="Drag to change the width"></div>');
+  $("#panel-foot").innerHTML = `<div class="actions" id="panel-save" hidden><button type="button" class="btn ghost" data-edit-discard>Discard</button><button class="btn primary" type="submit" form="edit-form">Save changes</button></div>
+    <div class="actions start" id="panel-actions"></div>
+    <div class="split" id="panel-more"><button type="button" class="btn ghost" id="panel-more-button" aria-haspopup="true" aria-expanded="false">More${icon("down-small")}</button><div class="menu" id="panel-more-menu" hidden></div></div>`;
+  setupMenu($("#panel-more-button"), $("#panel-more-menu"));
+  setupPanelWidth();
+  $("#panel-close").addEventListener("click", closeTask);
+  $("#panel-status").addEventListener("change", async (e) => {
+    const name = e.target.value;
+    e.target.value = ""; // the select shows the state again; what I chose is an action
+    if (name) await doAction(openTaskId, name);
+  });
+  $("#panel-tabs").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-tab]");
+    if (b && b.dataset.tab !== openTab && await mayLeaveTask()) showTab(b.dataset.tab);
+  });
+  $("#panel-tabs").addEventListener("keydown", (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const tabs = $$("#panel-tabs button:not([hidden])");
+    const next = tabs[(tabs.indexOf(e.target) + step + tabs.length) % tabs.length];
+    next.click();
+    next.focus();
+  });
+  setupPanelClicks();
+}
+
+function setupPanelClicks() {
+  const panel = $("#panel");
+  panel.addEventListener("click", async (e) => {
+    if (!detail) return;
+    const on = (name) => e.target.closest(`[data-${name}]`);
+    const copy = on("copy");
+    if (copy) return void copyText(copy.dataset.copy, copy.dataset.what);
+    const link = on("open-tab");
+    if (link) return void (await mayLeaveTask() && showTab(link.dataset.openTab));
+    if (openTab === "usage" && usageClick(e.target)) return;
+    if (openTab === "log" && logClick(e.target)) return;
+    if (questionsClick(e, detail.task)) return;
+    const settle = on("settle");
+    if (settle) return void settleDecision(openTaskId, settle);
+    const file = on("file");
+    if (file) {
+      changes.chosen = file.dataset.file;
+      changes.whole = false;
+      return void renderPanel();
+    }
+    if (on("whole")) {
+      changes.whole = true;
+      return void renderPanel();
+    }
+    if (on("edit-discard")) {
+      $("#edit-form").remove();
+      return void renderPanel();
+    }
+    const resolve = on("resolve");
+    if (resolve) {
+      const result = await act(taskAction(openTaskId, { action: "resolve", with: resolve.dataset.resolve || null }));
+      if (result) toast(`Queued "${numbered(result.task.id, result.task.title)}".`);
+      return void loadDetail();
+    }
+    const startAfter = on("start-after");
+    if (startAfter) {
+      await act(api("PATCH", taskPath(openTaskId), { after_task: startAfter.dataset.startAfter }), "It now starts after that task.");
+      return void loadDetail();
+    }
+    const action = on("action");
+    if (action) {
+      if (closeMenu) closeMenu();
+      doAction(openTaskId, action.dataset.action);
+    }
+  });
+  panel.addEventListener("input", (e) => { if (e.target.closest("#edit-form")) renderFoot(); });
+  panel.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && e.target.closest("#limits-form")) {
+      e.stopPropagation(); // only the form closes, not the panel
+      closeLimits();
+    } else if (e.key === "Enter" && e.target.matches("[data-q]")) {
+      e.preventDefault();
+      saveAnswers(detail.task, e.target.closest(".questions"), false);
+    }
+  });
+  panel.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (e.target.id === "limits-form") saveLimits(e.target);
+    if (e.target.id === "edit-form") saveEdit();
+    if (e.target.id === "note-form") sendNote(e.target);
+  });
+}

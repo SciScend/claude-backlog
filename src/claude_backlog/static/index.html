@@ -3,134 +3,288 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#fbfcfd" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#121a25" media="(prefers-color-scheme: dark)">
-<title>Claude Backlog</title>
+<meta name="theme-color" content="#19191c">
+<title>claude-backlog</title>
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/static/manifest.json">
+<script>
+  // The theme, before anything is drawn: the one chosen here, else the system's.
+  (() => {
+    let theme = null;
+    try { theme = localStorage.getItem("backlog.theme"); } catch (err) { /* private mode */ }
+    if (theme !== "dark" && theme !== "light") theme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    document.documentElement.dataset.theme = theme;
+  })();
+</script>
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/board.css">
+<link rel="stylesheet" href="/static/panel.css">
+<link rel="stylesheet" href="/static/forms.css">
+<link rel="stylesheet" href="/static/views.css">
 </head>
 <body>
-<header class="top">
-  <div class="top-row">
-    <h1><img src="/static/icon.svg" alt="" width="26" height="26">Claude Backlog</h1>
-    <div class="meter" id="meter">
-      <div class="meter-row" data-bar="window">
-        <span class="meter-name">5 hours</span><strong class="meter-pct">-</strong>
-        <div class="meter-track"><div class="meter-fill"></div><span class="meter-mark" data-mark="window_limit"
-          role="slider" tabindex="0" aria-label="5 hours, never above" aria-valuemin="1" aria-valuemax="100" hidden></span><span class="meter-value" aria-hidden="true" hidden></span></div>
-        <span class="meter-reset"></span>
+<div class="app" id="app">
+
+<aside class="side" id="side" aria-label="Menu">
+  <div class="side-top">
+    <div class="brand">
+      <span class="brand-mark" data-icon="bolt"></span>
+      <span><strong>claude-backlog</strong><small id="version"></small></span>
+      <button class="btn ghost icon-only side-close" type="button" data-side="close" aria-label="Close the menu" data-icon="close"></button>
+    </div>
+    <div class="switcher" id="switcher">
+      <button class="switcher-button" id="project-button" type="button" aria-haspopup="true" aria-expanded="false"></button>
+      <div class="menu" id="project-menu" hidden></div>
+    </div>
+    <nav class="nav" id="nav" aria-label="Views">
+      <a href="#/board" data-view="board"><span data-icon="board"></span>Board</a>
+      <a href="#/list" data-view="list"><span data-icon="list"></span>List</a>
+      <a href="#/inbox" data-view="inbox"><span data-icon="inbox"></span>Inbox<span class="badge" id="inbox-badge" hidden></span></a>
+      <a href="#/live" data-view="live"><span data-icon="terminal"></span>Live runs<span class="dot" id="live-dot" hidden></span></a>
+      <a href="#/stats" data-view="stats"><span data-icon="chart"></span>Statistics</a>
+      <a href="#/settings" data-view="settings"><span data-icon="sliders"></span>Settings</a>
+    </nav>
+    <button class="btn away menu-away" type="button" data-away aria-pressed="false"><span class="switch-mark"></span>Start when I am away</button>
+    <p class="menu-status" id="menu-status"></p>
+  </div>
+  <div class="side-foot">
+    <div class="limits-box">
+      <div id="slots"></div>
+      <div class="meter" id="meter">
+        <div class="meter-row" data-bar="window">
+          <div class="meter-head"><span>5 hours</span><span class="meter-reset"></span><strong class="meter-pct">-</strong></div>
+          <div class="meter-track"><div class="meter-fill"></div><span class="meter-mark" data-mark="window_limit"
+            role="slider" tabindex="0" aria-label="5 hours, never above" aria-valuemin="1" aria-valuemax="100" hidden></span><span class="meter-value" aria-hidden="true" hidden></span></div>
+        </div>
+        <div class="meter-row" data-bar="week">
+          <div class="meter-head"><span>This week</span><span class="meter-reset"></span><strong class="meter-pct">-</strong></div>
+          <div class="meter-track"><div class="meter-fill"></div><span class="meter-stop" role="img" hidden></span></div>
+        </div>
+        <p class="meter-problem" id="meter-problem" hidden></p>
       </div>
-      <div class="meter-row" data-bar="week">
-        <span class="meter-name">This week</span><strong class="meter-pct">-</strong>
-        <div class="meter-track"><div class="meter-fill"></div><span class="meter-stop" role="img" hidden></span></div>
-        <span class="meter-reset"></span>
-      </div>
-      <p class="meter-text" id="meter-problem">Reading usage...</p>
       <div class="limits-place">
-      <div class="limits">
-        <button class="limit" type="button" data-limit-open="reserve"><span>Keep for me <strong></strong><span id="reserve-left"></span></span></button>
-        <form class="limit" data-limit="reserve" novalidate hidden>
-          <label>Keep for me <input name="value" type="number" inputmode="decimal" min="0" max="100" step="any" required> %</label>
+        <div class="limits">
+          <button class="limit-open" type="button" data-limit-open="reserve" title="The part of the week that the tasks leave for you">Keep for me <strong></strong><span id="reserve-left"></span></button>
+          <form class="limit-form" data-limit="reserve" novalidate hidden>
+            <label>Keep for me <input name="value" type="number" inputmode="decimal" min="0" max="100" step="any" required> %</label>
+            <button class="btn small primary" type="submit">Save</button>
+          </form>
+        </div>
+        <form class="limit-form" id="marks-form" aria-label="Change the ceiling" hidden>
+          <span></span>
           <button class="btn small primary" type="submit">Save</button>
+          <button class="btn small ghost" type="button">Cancel</button>
         </form>
       </div>
-      <form class="limit" id="marks-form" aria-label="Change the ceiling" hidden>
-        <span></span>
-        <button class="btn small primary" type="submit">Save</button>
-        <button class="btn small ghost" type="button">Cancel</button>
-      </form>
-      </div>
       <p class="limit-warning" id="limit-warning" role="status" hidden>Tasks get almost no room at the start of the week. They get more as your share shrinks.</p>
-      <p class="meter-text" id="codex-meter-text" hidden></p>
+      <p class="codex-line" id="codex-line" hidden></p>
+      <a class="spend" id="spend" href="#/stats" title="What the tasks cost at the prices of the API. It is not a bill: open Statistics for more."></a>
     </div>
-    <div class="controls">
-      <button class="btn primary" id="new-task" type="button" data-new="queued"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New task</button>
-      <div class="split">
-        <button class="btn work" id="run-now" type="button">Run now</button>
-        <button class="btn work more" id="run-menu-btn" type="button"
-                aria-label="Run until a time" title="Run until a time" aria-haspopup="true"><span class="chevron"></span></button>
+    <div class="side-buttons">
+      <button class="btn small" type="button" data-theme-toggle></button>
+      <button class="btn small mono" type="button" id="palette-open" title="Find a task or an action"></button>
+    </div>
+  </div>
+</aside>
+<button class="side-back" id="side-back" type="button" data-side="close" aria-label="Close the menu" tabindex="-1" hidden></button>
+
+<main class="main" id="main">
+  <header class="head">
+    <button class="btn ghost icon-only menu-open" type="button" data-side="open" aria-label="Open the menu" data-icon="menu"></button>
+    <h1 id="view-title">Board</h1>
+    <div class="chips" id="chips"></div>
+    <div class="search" id="search">
+      <span data-icon="search"></span>
+      <input id="search-input" type="search" placeholder="Search tasks" aria-label="Search by number, title, project, branch, model or note" autocomplete="off" spellcheck="false">
+      <kbd>/</kbd>
+      <button class="btn small ghost icon-only search-clear" id="search-clear" type="button" aria-label="Empty the search" data-icon="close" hidden></button>
+    </div>
+    <button class="btn ghost icon-only search-open" id="search-open" type="button" aria-label="Search" data-icon="search"></button>
+    <button class="btn away" type="button" data-away aria-pressed="false"><span class="switch-mark"></span><span class="word">Away start</span></button>
+    <div class="run-controls" id="run-controls">
+      <div class="split" id="run-split">
+        <button class="btn good" id="run-now" type="button"><span data-icon="play"></span><span id="run-now-label">Run now</span></button>
+        <button class="btn good more" id="run-menu-btn" type="button" aria-label="Run until a time" title="Run until a time" aria-haspopup="true" aria-expanded="false" data-icon="down-small"></button>
         <div class="menu" id="run-menu" hidden>
-          <label>Start no new task after
-            <input type="time" id="run-until"></label>
-          <button class="btn" id="run-until-go" type="button">Run until then</button>
+          <label>Start no new task after <input type="time" id="run-until"></label>
+          <button class="btn small" id="run-until-go" type="button">Run until then</button>
         </div>
       </div>
-      <div class="split" id="stop-wrap" hidden>
-        <button class="btn" id="stop" type="button">Stop after this task</button>
-        <button class="btn danger" id="stop-now" type="button">Stop now</button>
+      <div class="split" id="stop-split" hidden>
+        <button class="btn" id="stop" type="button"><span data-icon="stop"></span><span id="stop-label">Stop after this task</span></button>
+        <button class="btn more" id="stop-menu-btn" type="button" aria-label="More ways to stop" aria-haspopup="true" aria-expanded="false" data-icon="down-small"></button>
+        <div class="menu" id="stop-menu" hidden>
+          <button type="button" class="danger" id="stop-now"><span data-icon="stop"></span>Stop now</button>
+        </div>
       </div>
     </div>
-    <button class="btn ghost" id="open-settings" type="button">Settings</button>
-  </div>
-  <div class="status-row">
-    <p id="status-line" class="status-line">Loading...</p>
-    <label class="switch" title="Start the queue when the screensaver has been on for a while">
-      <input type="checkbox" id="away-toggle">
-      <span id="away-label">Start when I am away</span>
-    </label>
-  </div>
-  <div id="warnings" class="warnings" hidden></div>
-</header>
+    <button class="btn primary new-task-button" type="button" data-new="queued"><span data-icon="plus"></span>New task</button>
+  </header>
 
-<nav class="tabs" id="tabs" aria-label="Columns">
-  <button type="button" data-col="queue" class="active">Queue <span class="count" data-count="queue"></span></button>
-  <button type="button" data-col="running">Running <span class="count" data-count="running"></span></button>
-  <button type="button" data-col="done">Done <span class="count" data-count="done"></span></button>
-  <button type="button" data-col="hold">On hold <span class="count" data-count="hold"></span></button>
-</nav>
+  <button class="usage-line" id="usage-line" type="button" data-side="open" aria-label="Usage limits: open the menu"></button>
+  <div class="notices" id="notices" role="status" hidden></div>
 
-<main class="board" id="board">
-  <section class="col col-hold" data-col="hold">
-    <h2>On hold <span class="count" data-count="hold"></span></h2>
-    <div class="list drop" data-status="hold" data-priority="2"></div>
+  <div class="strip" id="strip">
+    <div class="filters" id="filters" role="group" aria-label="Show"></div>
+    <p class="status-line truncate" id="status-line">Loading...</p>
+  </div>
+
+  <section class="view board-view" data-view="board" aria-label="Board">
+    <nav class="col-tabs" id="col-tabs" aria-label="Columns"></nav>
+    <div class="board" id="board"></div>
   </section>
-  <section class="col col-queue active" data-col="queue">
-    <h2>Queue <span class="count" data-count="queue"></span><span class="first-group" id="first-group" aria-hidden="true"></span></h2>
-    <div class="empty" id="queue-empty" hidden>
-      <p>The queue is empty. Add a task, and Claude works on it while you are away.</p>
-      <button class="btn primary" type="button" data-new="queued"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New task</button>
-    </div>
-    <div class="group"><h3>High</h3><div class="list drop" data-status="queued" data-priority="1"></div></div>
-    <div class="group"><h3>Normal</h3><div class="list drop" data-status="queued" data-priority="2"></div></div>
-    <div class="group"><h3>Low</h3><div class="list drop" data-status="queued" data-priority="3"></div></div>
-  </section>
-  <section class="col col-running" data-col="running">
-    <h2>Running</h2>
-    <div class="list" id="running-list"></div>
-  </section>
-  <section class="col col-done" data-col="done">
-    <h2>Needs attention <span class="count" data-count="attention"></span></h2>
-    <div class="list" data-status="attention"></div>
-    <h2>Done <span class="count" data-count="done"></span></h2>
-    <div class="list" data-status="done"></div>
+  <section class="view list-view" data-view="list" aria-label="List" hidden></section>
+  <section class="view inbox-view" data-view="inbox" aria-label="Inbox" hidden></section>
+  <section class="view live-view" data-view="live" aria-label="Live runs" hidden></section>
+  <section class="view stats-view" data-view="stats" aria-label="Statistics" hidden></section>
+  <section class="view settings-view" data-view="settings" aria-label="Settings" hidden>
+    <form id="settings-form" class="settings" novalidate>
+      <div class="settings-cards">
+        <fieldset class="card-box">
+          <legend>All tasks together</legend>
+          <div class="fields">
+            <label>5 hours, never above, % <input name="window_limit" type="number" min="1" max="100" step="any" required></label>
+            <label>Week, keep for me, % <input name="reserve" type="number" min="0" max="100" step="any" required></label>
+            <label>5 hours, stop early by, points <input name="window_margin" type="number" min="0" max="50" step="any" required></label>
+            <label>Week, stop early by, points <input name="week_margin" type="number" min="0" max="50" step="any" required></label>
+          </div>
+          <p class="limit-warning" id="settings-limit-warning" role="status" hidden>Tasks get almost no room at the start of the week. They get more as your share shrinks.</p>
+          <p class="hint">These hold for running tasks too. The tasks may use all of the
+            week that is not kept for you now; what is kept shrinks as the week goes by and as
+            you use it. For the 5 hours, 100 is no ceiling.</p>
+        </fieldset>
+        <fieldset class="card-box">
+          <legend>Each task</legend>
+          <div class="fields">
+            <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any" required></label>
+            <label>Max 5-hour windows <input name="max_windows" type="number" min="1" required></label>
+          </div>
+          <p class="hint">Safety nets against a task that goes round in circles, for tasks
+            without a value of their own. At its weekly budget a task waits for the next week, or
+            uses what you leave unused. After its last window it goes to Needs attention and the
+            next task starts.</p>
+        </fieldset>
+        <fieldset class="card-box">
+          <legend>Running the queue</legend>
+          <label for="parallel">Parallel tasks</label>
+          <div class="slider"><input id="parallel-range" type="range" min="1" max="8" step="1" aria-label="Parallel tasks" tabindex="-1">
+            <input id="parallel" name="parallel" type="number" min="1" required></div>
+          <p class="hint">Parallel tasks share the same 5-hour window and weekly pool; they do
+            not get more usage, but a long task no longer holds up the others. The queue does not run
+            two tasks of one repository together when they may change the same files. Run now on a task
+            starts it at once, up to 2 above this number.</p>
+          <label class="inline"><input name="resume_session" type="checkbox"> Continue the previous session</label>
+          <p class="hint">An attempt of a task that did not finish (a limit, its windows or
+            budget used up, paused or stopped) continues the Claude session the previous attempt
+            left, so the agents it started can be continued too. A task's "Start fresh" starts
+            its next attempt in a new session; so does a change of its prompt. A task can
+            override this in its own settings.</p>
+        </fieldset>
+        <fieldset class="card-box">
+          <legend>When I am away</legend>
+          <label class="inline"><input name="away_enabled" type="checkbox"> Start the queue when I am away</label>
+          <div class="fields">
+            <label>Away means the screensaver has been on for, minutes <input name="away_minutes" type="number" min="1" required></label>
+            <label>When I come back to a run that started by itself
+              <select name="on_return"><option value="stop">Stop it now (it resumes next time)</option>
+                <option value="finish">Let the current task finish</option></select></label>
+          </div>
+          <p class="hint" id="presence-info"></p>
+        </fieldset>
+        <fieldset class="card-box">
+          <legend>New tasks</legend>
+          <div class="fields">
+            <label>Model <input name="model" placeholder="Claude's default"></label>
+            <label>Effort
+              <select name="effort"><option value="">Claude's default</option><option>low</option>
+                <option>medium</option><option>high</option><option>xhigh</option>
+                <option>max</option></select></label>
+            <label>Agent
+              <select name="default_agent" title="The agent of a task that does not name one">
+                <option value="claude">Claude</option><option value="codex">Codex</option>
+                <option value="either">Either</option></select></label>
+          </div>
+          <p class="hint">For tasks that do not say it themselves. A task for "Either" moves to the
+            other agent when its agent's week is used up.</p>
+        </fieldset>
+        <fieldset class="card-box">
+          <legend>Codex</legend>
+          <div class="fields">
+            <label>Week, keep for me, % <input name="codex_reserve" type="number" min="0" max="100" step="1" required></label>
+          </div>
+          <p class="hint">Codex (OpenAI's Codex CLI) has a weekly pool of its own, read with
+            cclimits; this is your share of it. A task's budget counts in the pool of the agent that
+            does it.</p>
+        </fieldset>
+        <fieldset class="card-box wide">
+          <legend>Prompts</legend>
+          <div class="fields">
+            <label>Model for writing prompts
+              <select name="draft_model"><option value="sonnet">Sonnet</option>
+                <option value="haiku">Haiku</option><option value="opus">Opus</option>
+                <option value="">Claude Code's default</option></select></label>
+            <label>Effort for writing prompts
+              <select name="draft_effort"><option value="">Claude Code's default</option>
+                <option>low</option><option>medium</option><option>high</option>
+                <option>xhigh</option><option>max</option></select></label>
+          </div>
+          <p class="hint">Used when Claude writes a task's prompt from your description; the model
+            and effort under New tasks are for the runs.</p>
+          <label>Folders that hold your projects, one per line
+            <textarea name="project_roots" rows="3" class="mono" spellcheck="false"></textarea></label>
+          <p class="hint">The folder picker offers the projects up to two levels below these, and
+            next to projects you used before.</p>
+          <label>Template of a prompt
+            <textarea name="prompt_template" rows="12"></textarea></label>
+          <p class="hint">Lines in &lt;angle brackets&gt; are hints: a task cannot be added while one
+            is left unchanged. Leave it empty for an empty prompt field.</p>
+          <div><button class="btn small" id="template-reset" type="button">Restore the default template</button></div>
+        </fieldset>
+      </div>
+      <aside class="settings-side">
+        <section class="card-box" id="in-effect" aria-label="In effect now"></section>
+        <fieldset class="card-box">
+          <legend>Phone</legend>
+          <label>Your Tailscale login
+            <input name="tailscale_login" placeholder="you@example.com" autocomplete="off"></label>
+          <div id="phone-info" class="phone-info"></div>
+        </fieldset>
+      </aside>
+      <footer class="save-bar" id="save-bar" hidden>
+        <p class="form-error" id="settings-error" role="alert" hidden></p>
+        <span id="save-what"></span>
+        <button class="btn ghost" id="settings-discard" type="button">Discard</button>
+        <button class="btn primary" type="submit">Save settings</button>
+      </footer>
+    </form>
   </section>
 </main>
+</div>
 
-<aside class="panel" id="panel" hidden aria-label="Task details">
-  <div class="panel-head">
-    <h2 id="panel-title"></h2>
-    <button class="btn ghost" id="panel-close" type="button">Close</button>
-  </div>
-  <nav class="panel-tabs" id="panel-tabs">
-    <button type="button" data-tab="overview" class="active">Overview</button>
-    <button type="button" data-tab="decisions" hidden>Decisions <span class="count" id="decisions-count"></span></button>
-    <button type="button" data-tab="edit">Prompt<span class="long"> and settings</span></button>
-    <button type="button" data-tab="log">Log</button>
-    <button type="button" data-tab="changes">Changes</button>
-    <button type="button" data-tab="usage">Usage</button>
+<aside class="panel p" id="panel" hidden aria-label="Task details">
+  <header class="panel-head" id="panel-head"></header>
+  <div class="panel-banner" id="panel-banner" hidden></div>
+  <nav class="panel-tabs" id="panel-tabs" role="tablist" aria-label="Parts of the task">
+    <button type="button" role="tab" data-tab="overview">Overview</button>
+    <button type="button" role="tab" data-tab="decisions" hidden>Decisions <span class="n" id="decisions-count"></span></button>
+    <button type="button" role="tab" data-tab="edit">Prompt</button>
+    <button type="button" role="tab" data-tab="log">Log</button>
+    <button type="button" role="tab" data-tab="changes">Changes</button>
+    <button type="button" role="tab" data-tab="usage">Usage</button>
   </nav>
   <div class="panel-body" id="panel-body"></div>
+  <footer class="panel-foot" id="panel-foot" hidden></footer>
 </aside>
 
-<dialog id="new-dialog" class="sheet">
+<dialog id="new-dialog" class="sheet" aria-labelledby="new-heading">
   <form id="new-form" method="dialog" novalidate>
     <header class="sheet-head">
       <h2 id="new-heading">New task</h2>
-      <ol class="steps" aria-label="Steps">
+      <ol class="sheet-steps" aria-label="Steps">
         <li data-step-mark="1" class="current">What to do</li>
         <li data-step-mark="2">Write the prompt</li>
       </ol>
+      <button class="btn ghost icon-only" value="cancel" type="submit" aria-label="Close" data-icon="close"></button>
     </header>
 
     <div class="sheet-body" data-step="1">
@@ -170,7 +324,7 @@
           placeholder="In your own words. For example: the import page is slow with big files; make it faster without changing the file format."></textarea>
         <small class="hint">After Add, Claude writes the prompt from this in the background, usually in 10 to 20 seconds. You can read and change it on the card.</small>
       </div>
-      <div class="row">
+      <div class="fields">
         <fieldset class="segmented">
           <legend>Priority</legend>
           <div class="segments">
@@ -191,18 +345,18 @@
           <select name="base_branch" id="base-branch"></select>
         </div>
       </div>
-      <div class="row">
+      <div class="fields">
         <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any"
           placeholder="Default" title="How much of the week the task may spend, over all its attempts"></label>
         <label>Agent
-          <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left; Default is the setting in Settings, Usage">
+          <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left; Default is what Settings say">
             <option value="">Default</option><option value="claude">Claude</option>
             <option value="codex">Codex</option><option value="either">Either</option></select></label>
       </div>
       <label class="inline"><input name="use_leftover" type="checkbox" checked> Use what I leave unused</label>
       <details>
         <summary>Model, effort and limits</summary>
-        <div class="row">
+        <div class="fields">
           <label>Model <input name="model" placeholder="Default"></label>
           <label>Effort
             <select name="effort"><option value="">Default</option><option>low</option>
@@ -210,7 +364,7 @@
               <option>max</option></select></label>
           <label>Max 5-hour windows <input name="max_windows" type="number" min="1" placeholder="Default" title="How many 5-hour windows the task may use in all. If it is not finished after the last one, it goes to Needs attention and the next task starts."></label>
           <label>Continue the previous session
-            <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is the setting in Settings, Queue"><option value="">Default</option>
+            <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is what Settings say"><option value="">Default</option>
               <option value="yes">Yes</option><option value="no">No</option></select></label>
         </div>
       </details>
@@ -245,153 +399,6 @@
   </form>
 </dialog>
 
-<dialog id="settings-dialog" class="sheet">
-  <form id="settings-form" method="dialog">
-    <header class="sheet-head settings-head"><h2>Settings</h2>
-      <nav class="panel-tabs settings-tabs" id="settings-tabs" role="tablist" aria-label="Settings" tabindex="-1">
-        <button type="button" role="tab" data-stab="usage" class="active">Usage</button>
-        <button type="button" role="tab" data-stab="queue">Queue</button>
-        <button type="button" role="tab" data-stab="away">When away</button>
-        <button type="button" role="tab" data-stab="prompts">Prompts</button>
-        <button type="button" role="tab" data-stab="phone">Phone</button>
-      </nav>
-    </header>
-    <div class="sheet-body">
-    <fieldset data-stab-page="usage">
-      <legend>All tasks together</legend>
-      <div class="row">
-        <label>5 hours, never above, %
-          <input name="window_limit" type="number" min="1" max="100" step="any" required></label>
-        <label>Week, keep for me, %
-          <input name="reserve" type="number" min="0" max="100" step="any" required></label>
-      </div>
-      <p class="limit-warning" id="settings-limit-warning" role="status" hidden>Tasks get almost no room at the start of the week. They get more as your share shrinks.</p>
-      <div class="row">
-        <label>5 hours, stop early by, points
-          <input name="window_margin" type="number" min="0" max="50" step="any" required></label>
-        <label>Week, stop early by, points
-          <input name="week_margin" type="number" min="0" max="50" step="any" required></label>
-      </div>
-      <small class="hint">These hold for running tasks too. The tasks may use all of the
-        week that is not kept for you now; what is kept shrinks as the week goes by and as
-        you use it. For the 5 hours, 100 is no ceiling.</small>
-    </fieldset>
-    <fieldset data-stab-page="usage">
-      <legend>Each task</legend>
-      <div class="row">
-        <label>Weekly budget, %
-          <input name="budget" type="number" min="0.1" max="100" step="any" required></label>
-      </div>
-      <small class="hint">A safety net against a task that goes round in circles: how much
-        of the week a task may use, unless it has a budget of its own. At its budget it
-        waits for the next week, or uses what you leave unused.</small>
-    </fieldset>
-    <fieldset data-stab-page="usage">
-      <legend>Codex</legend>
-      <div class="row">
-        <label>Keep for me, %
-          <input name="codex_reserve" type="number" min="0" max="100" step="1" required></label>
-        <label>Who does a new task
-          <select name="default_agent" title="The agent of a task that does not name one">
-            <option value="claude">Claude</option><option value="codex">Codex</option>
-            <option value="either">Either</option></select></label>
-      </div>
-      <small class="hint">Codex (OpenAI's Codex CLI) has a weekly pool of its own, read
-        with cclimits; this is your share of it. A task's
-        budget counts in the pool of the agent that does it. A task
-        for "Either" moves to the other agent when its agent's week is used up.</small>
-    </fieldset>
-    <fieldset data-stab-page="usage">
-      <legend>Extra tasks near the end of a 5-hour window</legend>
-      <div id="extra-tasks" class="extra-tasks"></div>
-      <small class="hint">Usage that is left when a window resets is lost, although tasks
-        may wait. This only records when one more task could have started then, to see
-        whether that would be worth it. Nothing is started.</small>
-    </fieldset>
-    <fieldset data-stab-page="queue" hidden>
-      <legend>Running the queue</legend>
-      <div class="row">
-        <label>Parallel tasks <input name="parallel" type="number" min="1" required></label>
-      </div>
-      <small class="hint">How many tasks run at the same time. Parallel tasks share the
-        same 5-hour window and weekly pool; they do not get more usage, but a long task
-        no longer holds up the others. Each keeps to its own weekly budget. The
-        queue does not run two tasks of one repository together when they may change
-        the same files. Run now on a task starts it at once, up to 2 above this
-        number.</small>
-    </fieldset>
-    <fieldset data-stab-page="queue" hidden>
-      <legend>Unfinished tasks</legend>
-      <label class="inline"><input name="resume_session" type="checkbox"> Continue the previous session</label>
-      <small class="hint">An attempt of a task that did not finish (a limit, its windows or
-        budget used up, paused or stopped) continues the Claude session the previous attempt
-        left, so the agents it started can be continued too. A task's "Start fresh" starts
-        its next attempt in a new session; so does a change of its prompt. A task can
-        override this in its own settings.</small>
-    </fieldset>
-    <fieldset data-stab-page="queue" hidden>
-      <legend>Defaults for new tasks</legend>
-      <div class="row">
-        <label>Model <input name="model" placeholder="Claude's default"></label>
-        <label>Effort
-          <select name="effort"><option value="">Claude's default</option><option>low</option>
-            <option>medium</option><option>high</option><option>xhigh</option>
-            <option>max</option></select></label>
-        <label>Max 5-hour windows <input name="max_windows" type="number" min="1" required title="How many 5-hour windows the task may use in all. If it is not finished after the last one, it goes to Needs attention and the next task starts."></label>
-      </div>
-      <small class="hint">The weekly budget of a task is in Usage.</small>
-    </fieldset>
-    <fieldset data-stab-page="away" hidden>
-      <legend>When I am away</legend>
-      <label class="inline"><input name="away_enabled" type="checkbox"> Start the queue when I am away</label>
-      <label>Away means the screensaver has been on for (minutes)
-        <input name="away_minutes" type="number" min="1" required></label>
-      <label>When I come back to a run that started by itself
-        <select name="on_return"><option value="stop">Stop it now (it resumes next time)</option>
-          <option value="finish">Let the current task finish</option></select></label>
-      <small class="hint" id="presence-info"></small>
-    </fieldset>
-    <fieldset data-stab-page="prompts" hidden>
-      <legend>Writing prompts with Claude</legend>
-      <div class="row">
-        <label>Model for writing prompts
-          <select name="draft_model"><option value="sonnet">Sonnet</option>
-            <option value="haiku">Haiku</option><option value="opus">Opus</option>
-            <option value="">Claude Code's default</option></select></label>
-        <label>Effort for writing prompts
-          <select name="draft_effort"><option value="">Claude Code's default</option>
-            <option>low</option><option>medium</option><option>high</option>
-            <option>xhigh</option><option>max</option></select></label>
-      </div>
-      <small class="hint">Used when Claude writes a task's prompt from your description; the model and effort in Queue are for the runs.</small>
-    </fieldset>
-    <fieldset data-stab-page="prompts" hidden>
-      <legend>Projects and the template</legend>
-      <label>Folders that hold your projects (one per line)
-        <textarea name="project_roots" rows="3"></textarea>
-        <small class="hint">The folder picker offers the projects up to two levels below these, and next to projects you used before.</small></label>
-      <label>Prompt template for new tasks
-        <textarea name="prompt_template" rows="10"></textarea>
-        <small class="hint">Lines in &lt;angle brackets&gt; are hints: a task cannot be added while one is left unchanged. Leave it empty for an empty prompt field.</small></label>
-      <button class="btn small" id="template-reset" type="button">Restore the default template</button>
-    </fieldset>
-    <fieldset data-stab-page="phone" hidden>
-      <legend>Phone</legend>
-      <label>Your Tailscale login
-        <input name="tailscale_login" placeholder="you@example.com" autocomplete="off"></label>
-      <div id="phone-info" class="phone-info"></div>
-    </fieldset>
-    </div>
-    <footer class="sheet-foot">
-      <p class="form-error" id="settings-error" hidden></p>
-      <div class="actions">
-        <button class="btn ghost" value="cancel" formnovalidate type="submit">Cancel</button>
-        <button class="btn primary" id="settings-save" type="button">Save settings</button>
-      </div>
-    </footer>
-  </form>
-</dialog>
-
 <dialog id="overlap-dialog" class="ask" aria-labelledby="overlap-title">
   <form method="dialog">
     <h2 id="overlap-title"></h2>
@@ -399,14 +406,35 @@
     <div class="actions">
       <button class="btn ghost" value="" type="submit">Cancel</button>
       <span id="overlap-after"></span>
-      <button class="btn work" value="now" type="submit">Start now</button>
+      <button class="btn primary" value="now" type="submit">Start now</button>
     </div>
   </form>
 </dialog>
 
-<button class="fab" type="button" data-new="queued"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New task</button>
+<dialog id="palette" class="palette" aria-label="Find a task or an action">
+  <div class="palette-field"><span data-icon="search"></span>
+    <input id="palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list"
+           placeholder="Find a task, a view or an action" autocomplete="off" spellcheck="false"><kbd>Esc</kbd></div>
+  <div class="palette-list" id="palette-list" role="listbox"></div>
+</dialog>
 
-<div class="toast" id="toast" role="status" hidden></div>
-<script src="/static/app.js"></script>
+<button class="btn primary fab" type="button" data-new="queued"><span data-icon="plus"></span>New task</button>
+
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<noscript>The board needs JavaScript.</noscript>
+<script src="/static/core.js"></script>
+<script src="/static/frame.js"></script>
+<script src="/static/board.js"></script>
+<script src="/static/panel.js"></script>
+<script src="/static/task-usage.js"></script>
+<script src="/static/log.js"></script>
+<script src="/static/new-task.js"></script>
+<script src="/static/settings.js"></script>
+<script src="/static/list.js"></script>
+<script src="/static/inbox.js"></script>
+<script src="/static/live.js"></script>
+<script src="/static/stats.js"></script>
+<script src="/static/palette.js"></script>
+<script src="/static/main.js"></script>
 </body>
 </html>

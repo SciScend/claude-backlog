@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import time
 
 import pytest
@@ -124,15 +125,23 @@ def test_a_task_can_be_given_an_agent(client, plain_dir):
 
 
 def test_index_and_static(client):
-    assert "Claude Backlog" in client.get("/").text
-    assert client.get("/static/app.js").status_code == 200
+    page = client.get("/").text
+    assert "<strong>claude-backlog</strong>" in page
+    assert client.get("/static/main.js").status_code == 200
+    # Everything comes from here: the board asks no other server for anything.
+    for file in STATIC.iterdir():
+        if file.suffix in {".html", ".css", ".js"}:
+            asked = r"""(?:url\(|src=|href=|import |fetch\()["'` ]*(?:https?:)?//"""
+            assert not re.findall(asked, file.read_text(encoding="utf-8")), file.name
 
 
 def test_index_links_versioned_static_files(client):
-    # A browser that cached the old app.js or style.css must load the new ones.
+    # A browser that cached the old scripts or style sheets must load the new ones.
     page = client.get("/")
     assert page.headers["cache-control"] == "no-store"
-    for name in ("app.js", "style.css"):
+    names = [f.name for pattern in ("*.js", "*.css") for f in STATIC.glob(pattern)]
+    assert {"core.js", "main.js", "style.css"} <= set(names)
+    for name in names:
         digest = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
         assert f'"/static/{name}?v={digest}"' in page.text
         assert client.get(f"/static/{name}?v={digest}").status_code == 200
@@ -985,9 +994,9 @@ def test_run_now_with_the_wrong_nightshift_is_refused(live, conn, make_task,
 
 def test_the_forms_have_one_field_for_a_tasks_length():
     page = (STATIC / "index.html").read_text(encoding="utf-8")
-    script = (STATIC / "app.js").read_text(encoding="utf-8")
+    script = "".join(f.read_text(encoding="utf-8") for f in STATIC.glob("*.js"))
     assert page.count("Max 5-hour windows <input") == 2  # New task and Settings
-    assert script.count("Max 5-hour windows <input") == 1  # Prompt and settings
+    assert script.count("Max 5-hour windows <input") == 1  # the tab Usage
     for text in (page, script):
         assert "max_attempts" not in text and "windows per attempt" not in text
 
