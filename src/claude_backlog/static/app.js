@@ -1020,6 +1020,7 @@ async function openTask(id, tab) {
   openAttempts.clear();
   openWhy = null;
   $("#panel").hidden = false;
+  fitPage();
   await loadDetail();
   const task = state.tasks.find((t) => t.id === id);
   if (task && task.new) api("POST", `/api/tasks/${id}/action`, { action: "seen" }).catch(() => {});
@@ -1029,6 +1030,19 @@ function closePanel() {
   openTaskId = null;
   detail = null;
   $("#panel").hidden = true;
+  fitPage();
+}
+
+// Hides the page's scrollbar while the panel is open and keeps its width free,
+// so that the board does not move. The width is measured with the scrollbar
+// shown: it is 0 when the page is short or the scrollbars lie over it.
+function fitPage() {
+  const page = document.documentElement;
+  page.classList.remove("panel-open");
+  if ($("#panel").hidden) return;
+  const width = Math.max(0, window.innerWidth - page.clientWidth);
+  page.style.setProperty("--page-scrollbar", `${width}px`);
+  page.classList.add("panel-open");
 }
 
 async function loadDetail() {
@@ -1765,6 +1779,9 @@ async function renderChanges(body) {
 }
 
 function setupPanel() {
+  // The page can get or lose its scrollbar while the panel is open.
+  window.addEventListener("resize", fitPage);
+  new ResizeObserver(fitPage).observe(document.body);
   $("#panel-close").addEventListener("click", closePanel);
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !$("#panel").hidden && !document.querySelector("dialog[open]")) closePanel();
