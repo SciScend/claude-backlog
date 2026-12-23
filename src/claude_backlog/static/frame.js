@@ -109,13 +109,21 @@ const LITTLE_ROOM = 10;
 
 const littleRoom = (reserve) => 100 - Number(reserve) < LITTLE_ROOM;
 
-// The ceiling the user moved with the mark and has not saved yet, by the name
-// of the setting, and the drag that is going on.
+// The limits the user moved with a mark and has not saved yet, by the name of
+// the setting, and the drag that is going on.
 const proposed = {};
 let drag = null; // {key, x, width, from, before}
 
-// The marks that are handles: their settings, and how a value is read out.
-const MARKS = { window_limit: "in 5 hours" };
+// The handles, by their settings: the least value (the most is 100), how a value
+// is read out, what the proposal adds to that, and whether the value is measured
+// from the right end of the bar.
+const MARKS = {
+  window_limit: { min: 1, text: (value) => `Never above ${pct1(value)}`, where: " in 5 hours" },
+  reserve: { min: 0, text: (value) => `Keep for me ${pct1(value)}`, where: "", fromRight: true },
+};
+
+// From a value to its place on the bar in percent, and back.
+const markPlace = (key, value) => (MARKS[key].fromRight ? 100 - value : value);
 
 // How full a bar is: near its limit, or over it.
 function fillClass(pct, limit) {
@@ -137,13 +145,14 @@ function renderBar(name, pct, resets, limit, hover) {
   row.title = hover;
 }
 
-// The handle of the common ceiling `key`, with its value while it is dragged.
+// The handle of the common limit `key`, with its value while it is dragged.
 function renderHandle(key, hover) {
   const mark = $(`[data-mark="${key}"]`);
   const value = proposed[key] ?? state.settings[key];
-  const text = `Never above ${pct1(value)}`;
+  const text = MARKS[key].text(value);
+  const place = markPlace(key, value);
   mark.hidden = false;
-  mark.style.left = `${value}%`;
+  mark.style.left = `${place}%`;
   mark.classList.toggle("unsaved", key in proposed);
   mark.title = key in proposed ? `${text}: not saved yet.` : hover;
   mark.setAttribute("aria-valuenow", value);
@@ -151,7 +160,7 @@ function renderHandle(key, hover) {
   const bubble = $(".meter-value", mark.parentElement);
   bubble.hidden = !(drag && drag.key === key);
   // It stays inside the menu at both ends of the bar.
-  bubble.style.left = `${Math.min(74, Math.max(26, value))}%`;
+  bubble.style.left = `${Math.min(74, Math.max(26, place))}%`;
   bubble.textContent = text;
 }
 
@@ -161,24 +170,32 @@ function weekStop(sh) {
   return sh ? Math.max(0, sh.ceiling - state.settings.week_margin) : null;
 }
 
-// In words, for the mark and for Settings.
+// In words, for the handle and for Settings.
 function weekStopText(sh) {
   const stop = weekStop(sh);
   // An estimate while something is kept: it depends on the split.
   const at = sh.kept > 0 ? `~${pct0(stop)}` : pct1(stop);
-  return sh.kept >= 0.5 ? `The tasks stop at ${at} now, because ~${pct0(sh.kept)} is kept for you.`
+  return isKept(sh) ? `The tasks stop at ${at} now, because ~${pct0(sh.kept)} is still kept for you.`
     : `The tasks stop at ${at} now; nothing more is kept for you.`;
 }
 
-// The mark on the week's bar. It only shows where the tasks stop.
-function renderWeekStop(sh) {
-  const mark = $(".meter-stop");
-  const stop = weekStop(sh);
-  mark.hidden = stop == null;
-  if (mark.hidden) return;
-  mark.style.left = `${stop}%`;
-  mark.title = weekStopText(sh);
-  mark.setAttribute("aria-label", mark.title);
+// Whether a part of the week is still kept for the user, as far as it is known.
+const isKept = (sh) => Boolean(sh) && sh.kept >= 0.5;
+
+// The stripes at the end of the week's bar are what is kept now. The element is as
+// long as the bar and this cuts it, so its ends are as round as those of the bar.
+const keptCut = (sh) => `inset(0 0 0 ${Math.max(0, 100 - sh.kept)}%)`;
+
+function renderKept(sh) {
+  const zone = $(".meter-row .kept");
+  zone.hidden = !isKept(sh);
+  if (!zone.hidden) zone.style.clipPath = keptCut(sh);
+  $(".kept-sign").hidden = zone.hidden;
+}
+
+// The handle stands at the setting, which is not where the tasks stop.
+function reserveText(sh) {
+  return `${MARKS.reserve.text(state.settings.reserve)}. ${sh ? `${weekStopText(sh)} ` : ""}Drag it to change your share.`;
 }
 
 // How the week is split, and what time still allows when that is less than
@@ -209,14 +226,15 @@ function renderUsage() {
   renderBar("window", u ? u.five_hour_pct : null, u && u.five_hour_resets, s.window_limit, "");
   renderHandle("window_limit", `${windowLimitText()} Drag it to change the ceiling.`);
   renderBar("week", u ? u.weekly_pct : null, u && u.weekly_resets, weekStop(sh), weekHover(u));
-  renderWeekStop(sh);
+  renderKept(sh);
+  renderHandle("reserve", reserveText(sh));
   const problem = $("#meter-problem");
   problem.hidden = Boolean(u);
   problem.textContent = usage.error ? `Usage unknown: ${usage.error}` : "Reading usage...";
 
   $('[data-limit-open="reserve"] strong').textContent = pct1(s.reserve);
   $("#reserve-left").textContent = !sh || !(s.reserve > 0) ? ""
-    : sh.kept >= 0.5 ? `, ~${pct0(sh.kept)} left` : ", used up";
+    : isKept(sh) ? `, ~${pct0(sh.kept)} left` : ", used up";
   renderMarksForm();
   renderLimitWarning();
   renderUsageLine(u, sh);
@@ -224,17 +242,19 @@ function renderUsage() {
 
 // The same two bars on the phone, under the header: only to see.
 function renderUsageLine(u, sh) {
-  const part = (name, pct, limit) => `<span>${name}<span class="bar"><span class="fill ${fillClass(pct, limit) || "ok"}" style="width:${Math.min(100, pct || 0)}%"></span>${limit == null ? "" : `<span class="stop" style="left:${Math.min(100, limit)}%"></span>`}</span><strong>${pct == null ? "-" : pct0(pct)}</strong></span>`;
-  setHtml($("#usage-line"), part("5 hours", u && u.five_hour_pct, state.settings.window_limit)
-    + part("Week", u && u.weekly_pct, weekStop(sh)));
+  const line = (limit) => `<span class="stop" style="left:${Math.min(100, limit)}%"></span>`;
+  const kept = isKept(sh) ? `<span class="kept" style="clip-path:${keptCut(sh)}"></span>` : "";
+  const part = (name, pct, limit, mark) => `<span>${name}<span class="bar"><span class="fill ${fillClass(pct, limit) || "ok"}" style="width:${Math.min(100, pct || 0)}%"></span>${mark}</span><strong>${pct == null ? "-" : pct0(pct)}</strong></span>`;
+  setHtml($("#usage-line"), part("5 hours", u && u.five_hour_pct, state.settings.window_limit, line(state.settings.window_limit))
+    + part("Week", u && u.weekly_pct, weekStop(sh), kept));
 }
 
 // The warning shows only while "keep for me" is being changed.
 function renderLimitWarning() {
   if (drag) return; // nothing moves during a drag
   const form = $('form[data-limit="reserve"]');
-  const value = form.value.value !== "" ? form.value.value : state.settings.reserve;
-  $("#limit-warning").hidden = form.hidden || !littleRoom(value);
+  const value = proposed.reserve ?? (form.hidden ? null : form.value.value || state.settings.reserve);
+  $("#limit-warning").hidden = value == null || !littleRoom(value);
 }
 
 function editLimit(key, open, focus = true) {
@@ -293,7 +313,7 @@ function setupLimits() {
   }
 }
 
-// --- the handle on the 5-hour bar: it proposes a ceiling, Save confirms it ---
+// --- the handles on the bars: they propose a value, Save confirms it ---
 
 // The proposal, in the place of the setting below the bars. It appears
 // when the mark is released.
@@ -301,7 +321,7 @@ function renderMarksForm() {
   const form = $("#marks-form");
   const keys = Object.keys(MARKS).filter((key) => key in proposed);
   if (keys.length) {
-    $("span", form).textContent = `Never above ${keys.map((key) => `${pct1(proposed[key])} ${MARKS[key]}`).join(", ")}`;
+    $("span", form).textContent = keys.map((key) => MARKS[key].text(proposed[key]) + MARKS[key].where).join(", ");
   }
   if (drag || form.hidden === !keys.length) return;
   if (keys.length) {
@@ -336,11 +356,13 @@ async function saveMarks() {
   await act(api("PUT", "/api/settings", changes), done);
 }
 
+const inRange = (key, value) => Math.min(100, Math.max(MARKS[key].min, value));
+
 // Whole percents. The setting itself may have a fraction (from Settings), and
 // the mark can be put back on it.
 function markValue(key, raw) {
   const old = state.settings[key];
-  return Math.abs(raw - old) < 0.5 ? old : Math.min(100, Math.max(1, Math.round(raw)));
+  return Math.abs(raw - old) < 0.5 ? old : inRange(key, Math.round(raw));
 }
 
 function setupMarks() {
@@ -367,7 +389,8 @@ function setupMark(mark, key) {
   });
   mark.addEventListener("pointermove", (e) => {
     if (!drag || drag.key !== key) return;
-    const value = markValue(key, drag.from + ((e.clientX - drag.x) / drag.width) * 100);
+    const place = markPlace(key, drag.from) + ((e.clientX - drag.x) / drag.width) * 100;
+    const value = markValue(key, markPlace(key, place));
     if (value !== (proposed[key] ?? state.settings[key])) propose(key, value);
   });
   // The browser took the pointer away: as if the mark was not moved.
@@ -390,12 +413,14 @@ function setupMark(mark, key) {
     } else if (e.key === "Enter") {
       saveMarks();
     }
-    const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+    // Left and right move the mark that way; up and down raise and lower the value.
+    const right = MARKS[key].fromRight ? -1 : 1;
+    const step = { ArrowLeft: -right, ArrowRight: right, ArrowDown: -1, ArrowUp: 1 }[e.key];
     if (!step) return;
     e.preventDefault();
     if (drag) return;
     const value = proposed[key] ?? state.settings[key];
-    propose(key, Math.min(100, Math.max(1, step > 0 ? Math.floor(value) + 1 : Math.ceil(value) - 1)));
+    propose(key, inRange(key, step > 0 ? Math.floor(value) + 1 : Math.ceil(value) - 1));
   });
 }
 
