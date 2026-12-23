@@ -1,7 +1,7 @@
 # claude-backlog - design
 
-Status: reviewed (2026-10-18). Phase 1 is being implemented.
-Nothing here is implemented.
+Status: reviewed (2026-10-18) and implemented: phase 1 (section 11) and what the
+decisions of section 14 added since. Version 0.1.0 is not released yet.
 
 This version replaces the CLI-only draft of 2026-10-17. It keeps what was
 good there (claude-nightshift as the engine, the unattended preamble,
@@ -13,7 +13,9 @@ Decided so far:
 - The queue starts in two ways: when I press **Run now**, or **when I am
   away**, i.e. when the screensaver has been on for a while (section 4).
   There are no run windows or timers.
-- The default stop threshold is **50%** of the weekly limit.
+- By default the tasks leave me **50%** of the week ("Keep for me"), of which only
+  the part I may still need is kept, and they stop at **80%** of a 5-hour window
+  (section 4, "Ceilings and budgets").
 - Every task in a git repository runs on **its own branch, in its own git
   worktree**, from the first version on.
 - The board can also be opened **from the phone**, from anywhere, through
@@ -30,9 +32,9 @@ Use Claude as fully as possible while I am away from the computer.
   backlog with its prompt and a priority.
 - When I leave, I press "Run now", or I just walk away and the queue starts
   by itself once the computer notices I am gone. Claude works through the
-  backlog, one task at a time, and stops when weekly usage reaches the
-  percentage I set, when the queue is empty, when I come back (if it
-  started by itself), or when I stop it.
+  backlog, one task at a time or several, and stops when the week is used up,
+  when the queue is empty, when I come back (if it started by itself), or when
+  I stop it. What is kept for me of the week it leaves alone.
 - A board in the browser shows every task. On it I add tasks, change their
   priority by dragging, watch the running one and read the results.
 - Each task's work lands on its own branch, so I review it as a diff and
@@ -57,10 +59,10 @@ service (`claude-backlog serve`) that does three things:
 |        ^ away / back                               |
 |   presence watcher (screensaver state)             |
 +--------|-------------------------------------------+
-         | one task at a time
+         | one process for each running task
          v
   git worktree add -b backlog/<id> ~/.local/share/claude-backlog/worktrees/<id>
-  systemd-inhibit claude-nightshift -f prompt -t 90 ...   (cwd: the worktree)
+  systemd-inhibit claude-nightshift -f prompt -t 100 ...  (cwd: the worktree)
          |
          v
    claude -p ...
@@ -84,6 +86,8 @@ Everything lives in one data folder, by default
     prompt.md                   the last built prompt
     STATE.md                    progress across attempts (written by Claude)
     SUMMARY.md                  the result and done signal (written by Claude)
+    NOTES.md                    my notes to the task (section 6)
+    limits.json                 its limits, which nightshift reads again as it runs
     nightshift-status.md        nightshift's status file
     session-id                  the last Claude session of the task (nightshift
                                 --session-file), continued by the next attempt
@@ -119,7 +123,7 @@ enables the unit.
 ### claude-nightshift: one repository, its own process
 
 nightshift does the hard part of running one task: waiting out 5-hour
-limits, resuming, and stopping at a weekly threshold and the task's
+limits, resuming, and stopping at the common limits and the task's
 budget. It is tested and useful on its own. Backlog runs it as a separate
 process once per attempt and acts on its exit code; it does not decide
 anything from usage figures itself. The separate process stays: a
@@ -363,7 +367,7 @@ Which cards belong together must be visible at a look, across the columns.
   and the menu keep counting all projects.
 - The views. The Inbox has the number of things that wait for me; Live runs a
   dot while a task works.
-- **Parallel**: "2 / 3", one segment for each task that may run at once (the
+- **Parallel tasks**: "2 / 3", one segment for each task that may run at once (the
   setting "Parallel tasks"); a filled one works, a dashed one waits for a limit.
   Tasks started by hand above that number have a segment too.
 - **Two usage bars**, "5 hours" and "Week": the percentage, the bar with a
@@ -551,7 +555,8 @@ all of them are always there, large, at the bottom of the card.
 
 A click on a card, a row or an item opens it at the right. It lies over the view
 but does not cover all of it, and another card can be clicked while it is open.
-Its left edge can be dragged; the width is kept in the browser. Escape, the
+Its left edge can be dragged; the width is kept in the browser, and a double click
+on the edge sets it back. Escape, the
 cross and a click on the empty board close it; Back too. On the phone it fills
 the screen.
 
@@ -659,8 +664,7 @@ settled, and a new or reworded one is open.
 ### The task's Usage tab
 
 Everything about what a task may use, will probably use and used, and only
-here (Settings has a tab with the same name; the texts say "the task's Usage
-tab" where the two could be confused). It answers three questions at a look:
+here. It answers three questions at a look:
 how much has this task used, how near is it to its limits, was that more or
 less than expected. The order is Limits, Used or Forecast, Attempts while the
 task can still run; for a done or archived task Used comes first.
@@ -724,7 +728,7 @@ survive a redraw of the panel. In a narrow panel an attempt is two lines.
 ### New task form
 
 The form asks first what I want, not for a page of fields, and does not
-make me wait for Claude.
+make me wait for Claude. It can be resized by any edge or corner.
 
 **1. What should Claude do?** The project folder and, in my own words,
 what the task is, then the task's settings:
@@ -736,10 +740,13 @@ what the task is, then the task's settings:
 | Start from | the project's current branch | a branch (the task's branch starts from its latest commit), or "after" another task of the same repository (section 6, "Tasks on the same project") |
 | Model, effort | from Settings | folded away; the model is chosen from a list: Opus, Sonnet, Haiku, Fable (the aliases `claude --model` takes, each the latest version; Fable notes that some plans need usage credits for it), or Other for a full model name |
 | Max 5-hour windows | from Settings (6) | folded away; how many 5-hour windows the task may use in all before it goes to Needs attention (section 4, "How long a task may work") |
+| Continue the previous session | from Settings (yes) | folded away; section 6, "Continuing the session" |
+| Agent | from Settings (Claude) | Claude, Codex or Either (section 15, "The task's agent") |
 | Weekly budget | from Settings (25) | how much of the week the task may spend, over all its attempts: a safety net (section 4, "Ceilings and budgets") |
 | Use what I leave unused | on | the task may go past its own weekly budget with the part of my share I did not use; never past a common ceiling or what is kept for me |
 
-Then either **Add** or **Write it myself**. Add creates the task at once,
+Then either **Add to the queue** ("Put on hold" when that is chosen; "Add" below)
+or **Write it myself**. Add creates the task at once,
 in the "drafting" state, and closes the form; Claude writes the prompt in
 the background (below). Write it myself goes to step 2.
 
@@ -823,8 +830,8 @@ not in the template.
 
 **Claude writes the prompt in the background.** After Add, the service
 drafts the prompt from the description in about 10 to 20 seconds, while
-the card is on the board with a "drafting" mark (in the column chosen
-under "Put in"). A drafting task is never started by the runner: it has
+the card is on the board and says "Claude is writing the prompt" (in the column
+chosen under "Put in"). A drafting task is never started by the runner: it has
 its own status, `drafting`, and the queue only takes `queued` tasks; it
 cannot be moved or have its prompt edited until the draft is done. It is
 fast because the draft is one model call, not an agent session that reads
@@ -875,15 +882,15 @@ and its reset time, come from nightshift's limit helpers
 own. A task left drafting when the service stopped is drafted again when
 it starts.
 
-The questions are listed on the card, each with its assumption and an
-answer field. Answering is optional and needs no new call to Claude: the
+The card says how many questions there are; the panel's Overview and the Inbox
+list them, each with its assumption and an answer field. Answering is optional and needs no new call to Claude: the
 answered questions are added to the end of the prompt in a short
 "## Answers from the user" section (each question with its answer), which
 says that these answers replace what the prompt assumed; answering again
 rewrites that section. Unanswered questions keep the assumption written
 in the prompt. A task held for blocking questions cannot be queued until
-every blocking question is answered. The prompt stays editable on the
-card, like any task's.
+every blocking question is answered. The prompt stays editable in the
+panel, like any task's.
 
 The draft uses a little of the normal Claude usage; it is something I
 start, so the queue's limits do not apply. It calls `claude`
@@ -991,29 +998,31 @@ One page of cards, and beside them **In effect now**: what the settings mean at
 this moment, in words ("The tasks begin to stop at 77% of the 5 hours", "They
 stop at ~54% of the week now, because ~45% is still kept for you", "A new task: Opus,
 up to 6 windows and 25% of a week"), with **Copy as JSON** for the settings
-themselves. When something was changed, a bar with Save and Discard appears at
-the bottom; leaving the page with changes asks first. A field that is not valid
+themselves. When something was changed, a bar with Save settings and Discard appears
+at the bottom; leaving the page with changes asks first. A field that is not valid
 is scrolled to.
 
 - **All tasks together**: 5 hours, never above, % (setting `window_limit`,
-  default 80); keep for me, weekly % (`reserve`, default 50); how many points
-  early the tasks stop in each window (`window_margin` 3, `week_margin` 1); and
-  the weekly budget of a task that has none of its own, % (`budget`, default
-  25): section 4, "Ceilings and budgets".
-- **Codex**: my share of its week, and who does a new task.
-- **The queue**: parallel tasks (default 1), a slider from 1 to 8 with a field
-  for more; and "Continue the previous session" (setting `resume_session`,
+  default 80); week, keep for me, % (`reserve`, default 50); and how many points
+  early the tasks stop in each window (`window_margin` 3, `week_margin` 1):
+  section 4, "Ceilings and budgets".
+- **Each task**, for a task without a value of its own: the weekly budget, %
+  (`budget`, default 25), and "Max 5-hour windows" (`max_windows`, default 6;
+  section 4, "How long a task may work").
+- **Running the queue**: parallel tasks (`parallel`, default 1), a slider from 1 to
+  8 with a field for more; and "Continue the previous session" (setting `resume_session`,
   default on): an attempt of an unfinished task continues the Claude session the
   previous attempt left (section 6, "Continuing the session"). Off: every
   attempt starts a fresh session. A task can override it (its own "Continue the
   previous session": Default, Yes or No).
-- **New tasks**: model (the same list as in the new task form), effort, and "Max
-  5-hour windows" (`max_windows`, default 6; section 4, "How long a task may
-  work").
 - **When I am away**: start the queue, on/off (default on), after how many
   minutes of screensaver (default 15), what this computer reports; and, when I
-  come back to a run that started by itself: stop now (default) or let the
-  current task finish.
+  come back to a run that started by itself: stop it now (default) or let the
+  task finish.
+- **New tasks**: model (the same list as in the new task form), effort, and the
+  agent of a task that names none (`default_agent`, default Claude).
+- **Codex**: my share of its week (`codex_reserve`, default 50; section 15,
+  "Budgets per agent").
 - **Prompts**: the model (Sonnet, Haiku, Opus, or Claude Code's default; setting
   `draft_model`, default `sonnet`, the alias, not a pinned model) and the effort
   (setting `draft_effort`, default `low`; empty means Claude Code's default) for
@@ -1024,8 +1033,8 @@ is scrolled to.
   default one.
 - **Phone**: my Tailscale login, the phone address and its QR code.
 
-The port is set when the service is installed (default 8765; the Tailscale port
-is the next one).
+The port (`port`, default 8765; the Tailscale port is the next one) has no field
+here; `claude-backlog serve --port N` uses another one for that start only.
 
 ### Cmd/Ctrl+K and the keys
 
@@ -1078,8 +1087,7 @@ internet or the local network.
   origin (Origin header check), so other web pages open in the browser
   cannot use it.
 - **From the phone**: through [Tailscale](https://tailscale.com), a private
-  network between my own devices. Tailscale is already installed on this
-  machine (stopped at the moment); the phone needs the Tailscale app,
+  network between my own devices. The computer and the phone need Tailscale,
   logged in to the same account. Then
   `tailscale serve --bg --https=443 http://127.0.0.1:8766` makes the board
   reachable from my devices only, at
@@ -1105,7 +1113,7 @@ The queue starts in two ways:
 
 1. **Run now** on the board, or `claude-backlog go`; also Run now on one
    task (below), and Resume.
-2. **When I am away** (if "Starts when away" is ON): the screensaver has
+2. **When I am away** (if "Start when I am away" is on): the screensaver has
    been on for N minutes (default 15) and the queue has a task that can
    run (one that does not wait for another task).
 
@@ -1122,7 +1130,8 @@ stops when:
 
 ### Run now on a task
 
-**Run now** in the Overview of a queued task starts that task. It goes to
+**Run now** in the panel of a queued task (or its button in List, or its card
+dropped on Running) starts that task. It goes to
 the top of the queue with High priority, as with Run next, and:
 
 - when the queue is idle, the queue starts with it, and goes on with the
@@ -1180,9 +1189,8 @@ start with a different task instead.
 **Pause** on a running card (or in its panel, or `claude-backlog pause
 <id>`) stops that task only, also while nightshift waits out a limit:
 SIGINT to its nightshift, killed after 30 seconds like Stop now. The
-task goes On hold, marked "paused by you" with the work colour on its
-edge; the attempt is not counted, and its branch and `STATE.md` keep its
-progress, as with Stop now. The run goes on with the other tasks, and
+task goes On hold, marked "Paused by you"; the attempt is not counted, and
+its branch and `STATE.md` keep its progress, as with Stop now. The run goes on with the other tasks, and
 ends as usual when nothing is left. The next attempt continues the paused
 session (section 6, "Continuing the session").
 
@@ -1235,7 +1243,7 @@ video players keep it off, so watching something does not count as away.
 - When the week is used up, each "away" still starts the
   queue, nightshift sees it and exits 3 at once, without
   starting Claude. Nothing is spent; the board and the notification say
-  "limit reached" only once per week.
+  "the week is used up".
 
 Things that would stop it from working, and what to do:
 
@@ -1457,8 +1465,8 @@ take each other's share. The budget is enforced during a session too: a
 task that spends it in a session is stopped (nightshift exit 7)
 and rests like one that found it spent at the start. Tasks that run
 together stop at the same common ceiling, since they read the same
-figure. The card and the
-report show what each attempt spent and what the task spent this week
+figure. Live runs and the task's Usage tab show what the task spent this week,
+and the tab and the report what each attempt spent
 (`claude-nightshift --runs-json`).
 
 Which tasks may run together:
@@ -1502,6 +1510,7 @@ be changed by dragging without rewriting files.
 | `id` | short slug from the title plus a number, e.g. `api-v2-17`; also used for the branch and folder names |
 | `title`, `prompt` | |
 | `project_dir` | absolute path of the project as I chose it |
+| `subdir` | the project folder inside `repo_root`, when it is a subfolder of the repository |
 | `repo_root`, `base_branch`, `base_commit` | empty when the project is not a git repository; `base_commit` is fixed at the first attempt |
 | `after_task` | the task this one starts after, or empty (section 6, "Tasks on the same project"); fixed at the first attempt |
 | `base_ref` | the branch `base_commit` was taken from when it is not the base branch: the branch of the task this one starts after; empty otherwise |
@@ -1513,10 +1522,12 @@ be changed by dragging without rewriting files.
 | `draft_error` | why the last draft failed, or empty |
 | `draft_retry_at` | when a draft stopped by a usage limit is tried again by itself, or empty |
 | `questions` | Claude's questions from the draft (JSON: question, assumption, blocking, answer) |
+| `note` | why the task is where it is ("paused by you", "the week is used up"), shown on the card |
 | `priority` | 1 high, 2 normal, 3 low |
 | `position` | order within the priority group (a float, so a drop between two cards only changes the dropped one) |
 | `model`, `effort`, `max_windows`, `budget` | settings; empty means "use the default" |
 | `windows_used` | the 5-hour windows used since the count began (section 4, "How long a task may work"); empty before the first attempt and after Run again |
+| `agent`, `current_agent` | who does the task: `claude`, `codex` or `either`, empty means the setting; and which of the two an `either` task uses now (section 15) |
 | `use_leftover` | 1 when the task may use what I leave unused (section 4, "Ceilings and budgets") |
 | `resume_session` | 1 or 0: the task's own "Continue the previous session"; empty means "use the setting" (section 6, "Continuing the session") |
 | `rest_until` | when a task whose weekly budget is spent may try again, or empty |
@@ -2041,8 +2052,8 @@ branches can conflict when both are merged. Five rules handle that:
    own. Tasks that touch different parts of a project merge cleanly.
 2. **"Start after" for tasks that build on each other.** A task can be set
    to start after another task of the same repository (the form's "Start
-   from" list, the edit tab, `add --after ID`, `after:` in a task file).
-   It stays in the queue, marked "waits for ...", and the runner skips it
+   from" list, the panel's tab Prompt, `add --after ID`, `after:` in a task file).
+   It stays in the queue, marked "Waits for ...", and the runner skips it
    until that task is done (or archived after it was done). Its first
    attempt then starts from the other task's branch, so its own branch
    contains both; merging it brings in both. If that branch is already
@@ -2056,8 +2067,8 @@ branches can conflict when both are merged. Five rules handle that:
    the same repository: `git merge-tree --write-tree` (git 2.38 or later)
    merges in memory and touches no files. Results are cached by the
    commits involved, so they are only computed again when a branch moves.
-   The card warns ("merge conflict with main", "merge conflict with
-   <task>") and the detail panel lists the files; it says plainly that the
+   The card warns ("Merge conflict with main", "Merge conflict with
+   <task>") and the task's panel lists the files; it says plainly that the
    task itself finished, and only merging needs care. A branch that is
    contained in the branch of another finished task (because that one
    started after it) is not checked on its own: its card says "in the
@@ -2067,8 +2078,8 @@ branches can conflict when both are merged. Five rules handle that:
 4. **A hint before a task starts, with no model.** When the prompt of a
    task that has not started yet names files (by path or file name, as a
    drafted prompt does) that another unmerged task of the same repository
-   changes, the card says "may change the same files as <task>" and the
-   detail panel lists the files with a **Start after it** button. The
+   changes, the card says "May change the same files as <task>" and the
+   task's panel lists the files with a **Start after it** button. The
    other task is one that runs before it: running, finished with a branch
    that is not merged, or ahead of it in the queue (for a task on hold:
    any queued task). Its files are the ones its branch changed (`git diff
@@ -2117,9 +2128,10 @@ branches can conflict when both are merged. Five rules handle that:
 Backlog never merges, pushes or deletes branches on its own. For a done
 task the board offers:
 
-- the diff between the base commit and the branch, in the detail panel;
-- Open worktree folder (to try the result, or open it in an editor);
-- Merge into <base branch>, at the top of the panel, after a confirmation
+- the diff between the base commit and the branch, in the panel's tab Changes;
+- the path of the worktree, which a click in the head of the panel copies (to
+  try the result, or open it in an editor);
+- Merge into <base branch>, at the bottom of the panel, after a confirmation
   that names the branch, the base branch, the folder and the number of
   commits. It is the only action that writes to the user's own checkout,
   so it is offered only when nothing can go wrong there, and the server
@@ -2139,9 +2151,10 @@ task the board offers:
   reason (a hook, a file git will not overwrite, a timeout), it is
   aborted, so the checkout is as it was. Nothing is pushed, and the task
   is not archived: the card then says "merged".
-- Copy merge command: `git -C <repo_root> merge backlog/<id>`;
+- the command to merge by hand, with a Copy button: `git -C <repo_root> merge
+  backlog/<id>`;
 - Archive, which removes the worktree (`git worktree remove`) but keeps
-  the branch; a second button deletes the branch too, after a confirmation.
+  the branch; Delete the branch deletes it too, after a confirmation.
 
 ### The unattended preamble
 
@@ -2295,31 +2308,34 @@ three ways, from most to least help:
 
 ## 8. Results
 
-- The Done column with "new" marks, and the detail panel with
+- The Done column with "new" marks, the Inbox, and the task's panel with
   `SUMMARY.md` and the branch diff, are the "when I am back" view.
-- Each run of the queue also writes `reports/YYYY-MM-DD-HHMMSS.md`: why it
-  stopped, a table of tasks (result, exit code, time, commits, log), and
-  for each finished task the first lines of its `SUMMARY.md`. The board
-  links it.
+- Each run of the queue that ran a task also writes
+  `reports/YYYY-MM-DD-HHMMSS.md`: why it stopped, a table of tasks (result, exit
+  code, time, what it spent of the week, commits, log), for each finished task
+  the first lines of its `SUMMARY.md`, and what is still in the queue.
+  `claude-backlog report` prints the latest one.
 - A desktop notification (`notify-send`) when the queue stops.
 
 ## 9. CLI
 
 ```
-claude-backlog serve                 run the service in the foreground (what the unit runs)
+claude-backlog serve [--port N]      run the service in the foreground (what the unit runs)
 claude-backlog install [--phone] | uninstall
                                      systemd user unit, /backlog skill, desktop launcher;
                                      --phone also sets up tailscale serve
 claude-backlog open                  open the board in the browser
-claude-backlog add [-C DIR] [-p high|normal|low] [--hold] [--after ID]
-                   [--agent claude|codex|either] PROMPT | FILE | -
-claude-backlog list [-a] [-C DIR]     the queue in run order, plus running and attention;
+claude-backlog add [-C DIR] [-p high|normal|low] [-t TITLE] [--hold] [--after ID]
+                   [-m MODEL] [-e EFFORT] [-w N] [-b PCT] [--agent claude|codex|either]
+                   [--use-leftover | --no-use-leftover] [--resume-session yes|no]
+                   PROMPT | FILE | -
+claude-backlog list [-a] [-C DIR]    the queue in run order, plus running and attention;
                                      -a adds done and archived; -C DIR shows the tasks of
                                      that repository that are not merged yet
 claude-backlog go [--until HH:MM]    same as Run now
 claude-backlog stop [--now]          stop after the running tasks, or now
-claude-backlog pause ID             stop one running task now and put it on hold
-claude-backlog resume ID            back to the top of the queue; starts the queue if idle
+claude-backlog pause ID              stop one running task now and put it on hold
+claude-backlog resume ID             back to the top of the queue; starts the queue if idle
 claude-backlog export ID             write the task as a task file
 claude-backlog report                print the latest run report
 claude-backlog template              print the prompt template (the /backlog skill follows it)
@@ -2350,7 +2366,7 @@ need the service).
 ## 11. Phases
 
 **Phase 1** is the first version that can really be used: everything below,
-built in this order.
+built in this order. It is implemented; what came after it is in section 14.
 
 1. Database, task model, CLI `add` / `list` / `export`.
 2. Runner: worktree and branch, prompt builder, task folder, nightshift
@@ -2358,7 +2374,7 @@ built in this order.
 3. nightshift: `--usage-json`, `--status-file`.
 4. Service: API, Run now, Stop, presence watcher (away and back).
 5. Board: columns, drag and drop, new task form (with the prompt drafted
-   in the background from a project pack), detail panel with diff and
+   in the background from a project pack), the task's panel with diff and
    live log, usage bar, settings, phone layout.
 6. Phone access: second port with the Tailscale login check,
    `install --phone`, QR code.
@@ -2369,7 +2385,8 @@ built in this order.
 
 **Phase 2** (later, only if wanted): notifications on the phone (for
 example through ntfy) when the queue stops or a task needs attention, a
-"check this prompt" button, a merge button on the board.
+"check this prompt" button. A merge button on the board was on this list too; it
+exists since (section 6, "After a task").
 
 ## 12. Open source
 
@@ -2379,7 +2396,7 @@ by others.
 - **License**: MIT, like nightshift.
 - **Install**: `uv tool install git+https://github.com/SciScend/claude-backlog`
   (it brings the nightshift of the same commit), then `claude-backlog
-  install`. A PyPI release publishes both packages from this repository.
+  install`. A PyPI release would publish both packages from this repository.
 - **Requirements**, stated in the README: Linux with systemd, Claude Code
   installed and logged in (the user's own subscription), git, Python 3.10+.
   Tailscale only for phone access.
@@ -2392,13 +2409,14 @@ by others.
   `--dangerously-skip-permissions` means, why tasks run in a separate
   worktree, why the board listens only on localhost, and why phone access
   goes through Tailscale and never through Funnel or an open port.
-- **English** for the UI, docs, code and commit messages. UI texts are
-  kept in one place so translations can be added.
+- **English** for the UI, docs, code and commit messages; there is a user guide and
+  a tutorial in Bulgarian besides. The UI texts stand in the page and its scripts;
+  there are no translations of them.
 - **No telemetry.** The tool talks only to Claude Code (through
   nightshift) and to the local machine.
-- **Repository files**: README with a screenshot and a short GIF of the
-  board, CHANGELOG, CONTRIBUTING (how to run the tests, how to add a
-  presence detector), SECURITY (how to report a problem), issue templates.
+- **Repository files**: README with screenshots, CHANGELOG, CONTRIBUTING (how to run
+  the tests, how to add a presence detector, how to report a security problem).
+  Not there yet: a short GIF of the board and issue templates.
 - **CI**: GitHub Actions running pytest and ruff on Python 3.10-3.13, for
   both packages; nightshift's tests also on macOS.
 - **Versioning**: semantic versions; the database has a schema version and
@@ -2546,7 +2564,7 @@ Decided in review (2026-10-18):
 17. **The marks on the usage bars can be dragged** (2026-12-22). Before,
     a mark was only a sign, and the 5-hour ceiling was changed only in
     Settings. Now a mark is a handle for its common ceiling (section 3,
-    "Header"). A lower ceiling can stop a running session, so a drag only
+    "The menu"). A lower ceiling can stop a running session, so a drag only
     proposes a value, and Save confirms it. "Keep for me", the margins and
     Codex's limits have no handle.
 18. **One limit for a task's length** (2026-12-22), replacing "windows per
@@ -2700,9 +2718,9 @@ same exit codes.
 - A task keeps the agent I chose, also when that agent's pool is spent:
   it waits or rests as in section 4. Only a task marked `either` may be
   moved to the other agent (below, "Either agent").
-- The board: an agent choice in the new task form and in the detail
-  panel, a small agent mark on each card, and the usage of each agent
-  that is installed (section 3, "The menu").
+- The board: an agent choice in the new task form and in the task's
+  panel, the agent on the card when it is not Claude, and the usage of Codex
+  when it can be read or a task uses it (section 3, "The menu").
 - The agent can be changed while the task is not running. A session
   cannot be continued by another agent, so the next attempt after a
   change starts fresh (`session_note`: "agent changed"), from `STATE.md`
@@ -2780,7 +2798,6 @@ sample is part of nightshift's tests):
 | `status` = `ok`, or `error` | readable or not |
 | `primary_window`, `secondary_window`: `used_percent`, `resets_at`, `window_duration_minutes` | the two windows |
 | `limit_reached`, `rate_limit_reached_type` | a limit is reached now |
-| `plan` | shown on the board |
 
 Windows are told apart by `window_duration_minutes`, not by their slot
 (cclimits does the same: OpenAI does not keep the 5-hour window in the
@@ -2789,7 +2806,7 @@ one the **weekly** window.
 
 - **Unreadable**: cclimits missing, its `error` set, or no weekly window
   is exit `5` after the same hour of waiting as for Claude. The board
-  says "Codex usage could not be read (is cclimits installed?)".
+  says "Codex usage unknown", with the reason.
 - **Plans without a short window**: Codex plans change; in 2026 the
   5-hour limit was removed for some plans and restored for others. When
   there is no short window, the 5-hour ceiling does not apply, and
@@ -2854,7 +2871,7 @@ contract test updated (section 2):
    prints that agent's usage (the short window may be missing).
 2. `--capabilities` adds `"agents"`: the agents this nightshift supports
    and whether each one's CLI and usage source are found, so the board
-   offers Codex only where it can run.
+   reads Codex usage only where its CLI is installed.
 3. Events and exit codes stay the same; `wait` gets an `agent` field.
 4. The ledger keeps an `agent` per run and per pool (a migration gives
    the existing runs `claude`).
