@@ -4,8 +4,15 @@
 
 First version.
 
+- Settings, Usage says what extra tasks near the end of a 5-hour window would
+  have saved in the last 28 days (design section 5, "Extra tasks near the end
+  of a window"). A rule is evaluated at each new usage reading while a task
+  runs, and only logged: it starts nothing and there is no setting to switch it
+  on. A click on the line lists the windows. "Saved" is usage that would have
+  been lost for good; "moved forward" would only have been used earlier.
+  - Database schema 19, nightshift protocol 6.
 - The database keeps a history of the usage (design section 5, "The history of
-  the usage"). Nothing is decided from it and the board does not show it.
+  the usage"). Nothing is decided from it.
   - Per attempt: its weight (tokens in US dollars), its percent of all the
     5-hour windows it worked in, its working time without waits, and the model
     and effort it had. Older attempts get a working time only when their waits

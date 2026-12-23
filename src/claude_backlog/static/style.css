@@ -895,6 +895,14 @@ details > summary:hover { color: var(--ink); }
 details .row { margin-top: var(--s3); }
 .actions { display: flex; justify-content: flex-end; gap: var(--s2); }
 .form-error { margin: 0; color: var(--alert); font-size: var(--t-sm); font-weight: 600; }
+.extra-tasks { display: grid; gap: var(--s2); font-size: var(--t-ui); }
+.extra-tasks p { margin: 0; }
+.extra-tasks summary { align-items: baseline; font-size: inherit; font-weight: 400; line-height: 1.45; }
+.extra-tasks summary::before { flex: none; }
+.extra-tasks table { border-collapse: collapse; width: 100%; margin: var(--s2) 0; font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+.extra-tasks th, .extra-tasks td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.extra-tasks tr:last-child td { border-bottom: 0; }
+.extra-tasks th { color: var(--muted); font-size: var(--t-xs); font-weight: 700; }
 .phone-info { display: grid; gap: var(--s2); font-size: var(--t-ui); }
 .phone-info p { margin: 0; }
 .phone-info a { color: var(--accent); }

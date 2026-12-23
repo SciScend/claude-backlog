@@ -2081,6 +2081,7 @@ async function openSettings() {
     ? `Detected: ${p.detector}. ${p.away_seconds ? `The screensaver has been on for ${duration(p.away_seconds)}.` : "The screensaver is off."}`
     : "No screensaver could be detected on this desktop, so starting when away does not work here.";
   $("#settings-dialog").showModal();
+  loadExtraTasks();
   const phone = $("#phone-info");
   phone.textContent = "Checking Tailscale...";
   try {
@@ -2095,6 +2096,41 @@ async function openSettings() {
         <img src="/api/phone/qr.svg" alt="QR code of the phone address" width="168" height="168">`;
     }
   } catch (err) { phone.textContent = err.message; }
+}
+
+// What extra tasks near the end of a 5-hour window would have saved (design
+// section 5, "Extra tasks near the end of a window"). Nothing starts them.
+async function loadExtraTasks() {
+  const box = $("#extra-tasks");
+  try {
+    const { agents } = await api("GET", "/api/extra-tasks");
+    box.innerHTML = agents.map((a) => extraTasks(a, agents.length > 1)).join("");
+  } catch (err) { box.innerHTML = `<p>${esc(err.message)}</p>`; }
+}
+
+function extraTasks(a, named) {
+  const line = (named ? `${esc(AGENT_NAMES[a.agent])}. ` : "") + extraTasksLine(a);
+  if (!a.list.length) return `<p>${line}</p>`;
+  const result = { saved: "saved", moved: "moved forward", unknown: "not known" };
+  const rows = a.list.map((w) => `<tr><td>${esc(when(w.at))}</td><td>${pct0(w.usage)}</td>
+    <td>${w.left == null ? "not known" : pct0(w.left)}</td>
+    <td>${w.gain == null ? result.unknown : `~${pct1(w.gain)} ${result[w.result]}`}</td></tr>`).join("");
+  return `<details><summary><span>${line}</span></summary>
+    <table><thead><tr><th>Extra task at</th><th>5 hours used then</th><th>Left at the reset</th><th>Of the week</th></tr></thead>
+    <tbody>${rows}</tbody></table></details>`;
+}
+
+function extraTasksLine(a) {
+  if (!a.windows) return "Nothing has been recorded so far.";
+  const count = a.list.length;
+  let text = `Last ${a.days === 1 ? "day" : `${a.days} days`}: ${plural(a.windows, "window")} with tasks. `;
+  if (!count) return `${text}Extra tasks would have started in none.`;
+  text += `Extra tasks would have started in ${count}`;
+  if (a.unknown === count) return `${text}, but what was left at the reset is not known.`;
+  text += ` and saved ~${pct1(a.saved)} of the week`;
+  if (a.list.some((w) => w.result === "moved")) text += ` (~${pct1(a.moved)} more only moved forward)`;
+  if (a.unknown) text += `. What ${a.unknown} of them would have saved is not known`;
+  return `${text}.`;
 }
 
 function renderSettingsWarning() {

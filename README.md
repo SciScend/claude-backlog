@@ -249,6 +249,12 @@ and when it goes on.
 A full 5-hour window costs about 7-8% of the week, whatever the model, so the
 account can spend only about 1.5% of the week per hour.
 
+Usage that is left when a 5-hour window resets is lost, although tasks may wait.
+The board records when one more task could have started near the end of a window,
+and Settings, Usage sums up what that would have saved in the last 28 days: how
+much of the week would really have been saved, and how much only used earlier. A
+click on the line lists the windows. It only records: no extra task is started.
+
 **Max 5-hour windows** says how long a task may work: the number of 5-hour
 windows it may use in all (default 6, in Settings, Queue; or per task). The
 task works until the window is used up, waits for the reset, and goes on in
