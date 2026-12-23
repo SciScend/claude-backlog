@@ -422,7 +422,8 @@ function setupMark(mark, key) {
     if (!step) return;
     e.preventDefault();
     if (drag) return;
-    const value = proposed[key] ?? limitNow(key);
+    // From the number that is shown: the automatic value has a fraction.
+    const value = proposed[key] ?? (key === "keep" && !keepNow().manual ? Math.round(limitNow(key)) : limitNow(key));
     propose(key, inRange(key, step > 0 ? Math.floor(value) + 1 : Math.ceil(value) - 1));
   });
 }

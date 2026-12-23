@@ -82,15 +82,18 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 ### Limits
 
 - The same for all tasks, running ones too (design section 4, "Ceilings and budgets"):
-  the 5-hour window is used up to a ceiling (default 80%), and of the week a share is
-  kept for you ("Keep for me", default 50%), which shrinks as the week goes by and as
-  you use it. Tasks that a limit stops go on later with the same session. Codex has a
-  "keep for me" of its own.
+  the 5-hour window is used up to a ceiling (default 80%), and of the week a part is
+  kept for you ("Keep for me"). By itself it goes down by a seventh of the week each
+  day since the weekly reset, to 10% on the last day and 0 in the last 10 hours; what
+  you use yourself does not change it. When you set a number, exactly that much is
+  kept until the reset, and one click goes back to automatic. Tasks that a limit stops go on later with the same session. Codex has a
+  "keep for me" of its own, a permanent share that shrinks (default 50%).
 - Both have a handle on the bars in the menu: drag it, or move it with the arrow keys,
-  and confirm with Save. The stripes at the end of the "Week" bar are what is still
-  kept for you now.
+  and confirm with Save. The stripes at the end of the "Week" bar are what is kept
+  for you; the handle stands where they begin and the number under them is the same.
 - For one task: a weekly budget (default 25%), a safety net against one that goes round
-  in circles, which it may exceed with what you leave unused (on for new tasks); and
+  in circles, which it may exceed while the week has room for tasks ("Use what I leave unused", on
+  for new tasks); and
   "Max 5-hour windows" (default 6), how many windows it may use in all before it needs
   your attention (design section 4, "How long a task may work"). A window counts when
   the task got at least half of it. Run again starts a new count.
@@ -138,13 +141,15 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 ### Updating from an earlier checkout
 
 - The database (now schema 24) is migrated when the service starts. The board needs the
-  claude-nightshift of the same commit (protocol 7), which is installed with it: a
+  claude-nightshift of the same commit (protocol 8), which is installed with it: a
   second install of claude-nightshift is no longer needed. With another one the board
   says so and no task starts.
 - The weekly "never above" is gone, for Claude and for Codex, and a saved value has no
   effect: the tasks may use everything that is not kept for you. If you had lowered it,
   look at "Keep for me". The setting for what happens at the weekly reset and the limit
   for the next week are gone too.
+- The permanent share of the week ("Keep for me", `reserve`) is gone for Claude: everybody
+  starts on automatic, and a saved value has no effect. Codex keeps `codex_reserve`.
 - The setting `window_limit` was the 5-hour limit of new tasks. It is now the common
   5-hour ceiling of all tasks and keeps its saved value.
 - "Max 5-hour windows" is the total of a task, no longer the number per attempt, and

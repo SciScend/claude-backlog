@@ -406,6 +406,7 @@ Which cards belong together must be visible at a look, across the columns.
   rows are higher, so a finger can take it.
 - **The handle on "Week"** is "keep for me", measured from the right end of the
   bar: it stands at 100 less what is kept now, exactly where the stripes begin.
+  Only a proposal that is not saved yet moves it away from them.
   On automatic it moves by itself, once a day. It works as the one above, with
   values from 0 to 100, and saving a value sets it by hand. Left and Right move
   it in the direction of the arrow, Up and Down raise and lower the value. While

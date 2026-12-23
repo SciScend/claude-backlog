@@ -2,6 +2,15 @@
 
 ## 1.1.0 - unreleased
 
+- Protocol 8: `--keep auto` keeps a part of the week for the user by a daily plan:
+  100% less a seventh of the week for each day that has begun since the weekly
+  reset, at least 10%, and nothing in the last 10 hours. `--keep PCT` keeps exactly
+  that much, with `--keep-since EPOCH` only until the reset of the week in which it
+  was set. Who used the week does not matter, unlike with `--reserve`, which stays
+  as it was and which `--keep` overrides. A run that has to wait waits until the plan
+  leaves room. Both are in `--limits-file` too (`keep`, `keep_since`), and `shares` in
+  `--usage-json` has `mode` and `changes_at`. With `--keep`, a run with
+  `--use-leftover` goes past its task budget while there is room below the line.
 - Protocol 7: `--events-file` also says what a session does: `action` when the
   agent starts a tool, with the file or command it works on, `action-end` when
   it is over and whether it failed, and `say` for what the agent writes in

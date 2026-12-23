@@ -76,7 +76,8 @@ function showSettingsChanges() {
   $("#save-what").textContent = `${plural(count, "setting")} changed`;
   $("#settings-limit-warning").hidden = form.keep.value === "" || !littleRoom(form.keep.value);
   const byHand = form.keep.value !== "";
-  $("#keep-how").textContent = `${keepHow({ manual: byHand })}${!byHand && keepNow().value != null && !keepNow().manual ? `: ${keepPct(keepNow())} now` : ""}.`;
+  const how = keepHow({ manual: byHand });
+  $("#keep-how").textContent = `Keep for me: ${how[0].toLowerCase()}${how.slice(1)}${!byHand && keepNow().value != null && !keepNow().manual ? `: ${keepPct(keepNow())} now` : ""}.`;
   $("#settings-keep-auto").hidden = !byHand;
   setHtml($("#in-effect"), inEffectHtml(count > 0));
 }

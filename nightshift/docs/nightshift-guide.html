@@ -562,19 +562,20 @@ claude-nightshift <span class="flg">--run-id</span> api  <span class="flg">--spe
       <pre><code><span class="cmt"># Up to all of this week, but at most 50% of the next one</span>
 claude-nightshift <span class="flg">-t</span> 100 <span class="flg">--week-of</span> now <span class="flg">--next-threshold</span> 50 <span class="flg">-f</span> task.md</code></pre>
 
-      <h3><code>--reserve</code> and <code>--task-budget</code>: sharing the week with yourself</h3>
+      <h3><code>--keep</code>, <code>--reserve</code> and <code>--task-budget</code>: sharing the week with yourself</h3>
       <pre><code>claude-nightshift <span class="flg">-t</span> 95 <span class="flg">--reserve</span> 50 <span class="flg">--run-id</span> api-1 <span class="flg">--task-key</span> api \
   <span class="flg">--task-budget</span> 15 <span class="flg">--use-leftover</span> <span class="flg">-f</span> api-task.md</code></pre>
       <ul>
         <li><code>--task-budget PCT</code> is what the task (all runs with the same <code>--task-key</code>) may spend of the week since the weekly reset. When it is spent the run exits <code>7</code>, also during a session, and records in the ledger when to try again.</li>
-        <li><code>--reserve PCT</code> keeps that much of the week for you, but only the part you may still need: <code>kept = min(PCT x time left / week, PCT - what you spent)</code>. No session starts while the week's usage would reach <code>--threshold - kept</code>; the run waits and looks again within an hour.</li>
+        <li><code>--keep auto</code> keeps a part of the week by days of 24 hours from the weekly reset: <code>kept = max(10, 100 - day x 100/7)</code>, so 86, 71, 57, 43, 29, 14 and 10%, and 0 in the last 10 hours. No session starts while the week's usage, yours and the runs' together, would reach <code>--threshold - kept</code>; the run waits until the plan leaves room. <code>--keep PCT</code> keeps exactly that much instead; with <code>--keep-since EPOCH</code> (when you set it) only until the reset of that week, and then <code>auto</code> holds. With <code>--keep</code>, a run with <code>--use-leftover</code> may go past its task budget while there is room below that line. <code>--keep</code> wins over <code>--reserve</code>.</li>
+        <li><code>--reserve PCT</code> is another rule: it keeps that much of the week for you, but only the part you may still need: <code>kept = min(PCT x time left / week, PCT - what you spent)</code>. No session starts while the week's usage would reach <code>--threshold - kept</code>; the run waits and looks again within an hour.</li>
         <li>What you did not use and no longer need is <em>released</em>. A run with <code>--use-leftover</code> may go past its task budget with it.</li>
         <li><code>-t</code> stays the hard ceiling.</li>
       </ul>
-      <p><code>--usage-json -t 95 --reserve 50</code> prints the shares (<code>kept</code>, <code>released</code>, <code>leftover</code>, <code>max_by_reset</code>) next to the usage. <code>weekly_at</code> and <code>five_hour_at</code> say when each figure was read, <code>requested</code> whether this call asked for it. <code>extra_task</code> says whether the figures allow one more task near the end of the 5-hour window (for a script; nightshift does nothing with it).</p>
+      <p><code>--usage-json -t 95 --reserve 50</code> prints the shares (<code>kept</code>, <code>released</code>, <code>leftover</code>, <code>max_by_reset</code>) next to the usage. With <code>--keep</code> they also say the <code>mode</code> (<code>auto</code> or <code>manual</code>) and <code>changes_at</code>, when the kept part changes next. <code>weekly_at</code> and <code>five_hour_at</code> say when each figure was read, <code>requested</code> whether this call asked for it. <code>extra_task</code> says whether the figures allow one more task near the end of the 5-hour window (for a script; nightshift does nothing with it).</p>
 
       <h3><code>--limits-file</code>: changing the limits of a running run</h3>
-      <p>A JSON file with any of <code>threshold</code>, <code>reserve</code>, <code>task_budget</code>, <code>use_leftover</code>, <code>window_threshold</code>, <code>window_budget</code>, <code>window_margin</code>, <code>week_margin</code> and <code>max_windows</code>. It is read again before every session and during one, so a wrapper (such as claude-backlog) can change the limits of a run that is already going.</p>
+      <p>A JSON file with any of <code>threshold</code>, <code>reserve</code>, <code>keep</code>, <code>keep_since</code>, <code>task_budget</code>, <code>use_leftover</code>, <code>window_threshold</code>, <code>window_budget</code>, <code>window_margin</code>, <code>week_margin</code> and <code>max_windows</code>. It is read again before every session and during one, so a wrapper (such as claude-backlog) can change the limits of a run that is already going.</p>
     </section>
 
     <section id="cost">
@@ -647,7 +648,7 @@ Gate open: 7-day usage 22.0%, run ceiling 39.3%, window 1/2</code></pre>
             <tr data-sev="budget">
               <td>... would reach the X% kept for you ... Looking again at &lt;time&gt;</td>
               <td><span class="sev sev-budget">wait</span></td>
-              <td>Not a stop: <code>--reserve</code> keeps part of the week for you, and that part shrinks as the week goes by.</td>
+              <td>Not a stop: <code>--keep</code> or <code>--reserve</code> keeps part of the week for you, and that part shrinks as the week goes by (a <code>--keep PCT</code> holds until the reset).</td>
             </tr>
             <tr data-sev="budget">
               <td>this task spent X% of the week, its budget is Y%; try again at &lt;time&gt;</td>
@@ -737,10 +738,12 @@ claude-nightshift <span class="flg">-w</span> 1 <span class="flg">--session-file
             <tr><td><code>--spend-interval</code></td><td>120</td><td>How often the budgets and the window limit are checked during a session.</td></tr>
             <tr><td><code>--week-of</code></td><td>off</td><td>Stop when the weekly limit resets after this moment (exit 6).</td></tr>
             <tr><td><code>--next-threshold</code></td><td>off</td><td>With <code>--week-of</code>: go on into the next week up to this %.</td></tr>
+            <tr><td><code>--keep</code></td><td>off</td><td><code>auto</code> or a %: keep a part of the week for you, by the daily plan or exactly that much. Wins over <code>--reserve</code>.</td></tr>
+            <tr><td><code>--keep-since</code></td><td>-</td><td>When <code>--keep PCT</code> was set (unix time): it holds until the reset of that week, then <code>auto</code>.</td></tr>
             <tr><td><code>--reserve</code></td><td>0</td><td>Keep this % of the week for you, the part you may still need.</td></tr>
             <tr><td><code>--task-key</code></td><td>the run id</td><td>Runs with the same key share one <code>--task-budget</code>.</td></tr>
             <tr><td><code>--task-budget</code></td><td>off</td><td>The task may spend this % of the week, over all its runs; then exit 7.</td></tr>
-            <tr><td><code>--use-leftover</code></td><td>off</td><td>With <code>--task-budget</code>: go on with the released part of the reserve.</td></tr>
+            <tr><td><code>--use-leftover</code></td><td>off</td><td>With <code>--task-budget</code>: go on with the released part of the reserve, or with <code>--keep</code> while there is room below the line.</td></tr>
             <tr><td><code>--limits-file</code></td><td>-</td><td>JSON with limits that are read again before and during sessions.</td></tr>
             <tr><td><code>-m, --model</code></td><td>—</td><td><code>opus</code>, <code>sonnet</code>, <code>haiku</code>, <code>fable</code>, or a full model id.</td></tr>
             <tr><td><code>-e, --effort</code></td><td>—</td><td><code>low</code> … <code>max</code>. Lower fits more work in a window.</td></tr>
@@ -755,7 +758,7 @@ claude-nightshift <span class="flg">-w</span> 1 <span class="flg">--session-file
             <tr><td><code>--resume</code></td><td>off</td><td>Resume the last Claude session.</td></tr>
             <tr><td><code>--resume-session ID</code></td><td>-</td><td>Start by continuing Claude session ID; if that fails at once, start the task afresh.</td></tr>
             <tr><td><code>--session-file FILE</code></td><td>-</td><td>Write the id of the run's Claude session to FILE as soon as it is known.</td></tr>
-            <tr><td><code>--usage-json</code></td><td>off</td><td>Print current usage (and the shares, with <code>--reserve</code>) as JSON, then exit.</td></tr>
+            <tr><td><code>--usage-json</code></td><td>off</td><td>Print current usage (and the shares, with <code>--keep</code> or <code>--reserve</code>) as JSON, then exit.</td></tr>
             <tr><td><code>--usage-request</code></td><td>always</td><td>With <code>--usage-json</code>: <code>never</code> prints the ledger's last reading, <code>shared</code> asks at most as often as the runs do.</td></tr>
             <tr><td><code>--runs-json</code></td><td>off</td><td>Print the runs in the ledger as JSON, then exit.</td></tr>
             <tr><td><code>--dry-run</code></td><td>off</td><td>Print the command that would run, then exit.</td></tr>
