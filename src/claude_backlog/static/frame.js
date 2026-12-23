@@ -54,9 +54,9 @@ function renderSwitcher() {
 function projectMenuHtml() {
   const item = (dir, label, count, title) => `<button type="button" class="menu-item" data-project="${esc(dir || "")}" aria-current="${dir === project}" title="${esc(title)}">${label}<span class="count">${count}</span></button>`;
   const row = (p) => item(p.dir, `<span class="${projectClass(p.dir)}"><i class="sq"></i></span><span class="truncate">${esc(p.name)}</span>`,
-    p.color == null ? "" : p.open, p.dir);
-  const active = state.projects.filter((p) => p.color != null);
-  const others = state.projects.filter((p) => p.color == null);
+    p.open || "", p.dir);
+  const active = state.projects.filter((p) => p.open);
+  const others = state.projects.filter((p) => !p.open);
   const open = active.reduce((sum, p) => sum + p.open, 0);
   return `${item(null, `${icon("folder")}<span class="truncate">All projects</span>`, open || "", "Unfinished tasks of all projects")}
     ${active.length ? `<p class="menu-label">Active</p>${active.map(row).join("")}` : ""}
