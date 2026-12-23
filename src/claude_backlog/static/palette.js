@@ -27,7 +27,7 @@ function paletteActions() {
   const projects = state.projects.length < 2 ? [] : [
     ...(project ? [{ icon: "folder", name: "All projects", words: "project", go: () => chooseProject(null) }] : []),
     ...state.projects.filter((p) => p.dir !== project).map((p) => ({ dir: p.dir, name: p.name, more: p.open ? plural(p.open, "open task") : "nothing open", words: "project only", go: () => chooseProject(p.dir) }))];
-  return [...actions.map((a) => ({ group: "Actions", ...a })), ...views.map((a) => ({ group: "Views", ...a })), ...projects.map((a) => ({ group: "Show only one project", ...a }))];
+  return [...actions.map((a) => ({ group: "Actions", ...a })), ...projects.map((a) => ({ group: "Show only one project", ...a })), ...views.map((a) => ({ group: "Views", ...a }))];
 }
 
 const fits = (text, words) => words.every((w) => text.includes(w));

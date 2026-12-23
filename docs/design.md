@@ -1040,8 +1040,9 @@ here; `claude-backlog serve --port N` uses another one for that start only.
 
 Cmd/Ctrl+K opens a field over the page that finds actions and tasks as I type:
 New task; Run now, or Stop after this task; Start when away on or off; the first item
-of the Inbox; the six views; a project; the theme; and tasks by number, title,
-project or branch, archived ones too. The arrow keys choose, Enter does it.
+of the Inbox; the theme; a project; the six views; and tasks by number, title,
+project or branch, archived ones too. The projects are above the views, which the
+menu already shows. The arrow keys choose, Enter does it.
 
 Outside of a field, N opens New task, 1 to 6 the views, "/" the search (in a view
 without one, Cmd/Ctrl+K), and "?" the list of these keys. Every action of the board can be reached with Tab and

@@ -21,6 +21,7 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   a limit, and the card says for which limit and until when.
 - Search, filters (such as "Not merged"), a choice of project, Cmd/Ctrl+K and keys
   ("?" lists them). The address of the page names the view and the open task.
+- Cmd/Ctrl+K lists the projects above the views, which the menu already shows.
 - A task's panel with the tabs Overview, Decisions, Prompt, Log, Changes and Usage.
   Its width can be changed by its left edge, and the size of the New task form by any
   edge or corner.
