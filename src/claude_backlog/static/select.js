@@ -160,9 +160,13 @@ function placeMenu() {
   const width = document.documentElement.clientWidth;
   menu.style.minWidth = `${Math.min(field.width, width - 2 * edge)}px`;
   menu.style.maxWidth = `${Math.min(Math.max(field.width, 380), width - 2 * edge)}px`;
-  const inside = (at, size, room) => Math.max(edge, Math.min(at, room - edge - size));
-  menu.style.left = `${inside(field.left, menu.offsetWidth, width)}px`;
-  menu.style.top = `${inside(field.top, menu.offsetHeight, innerHeight)}px`;
+  // The space to the edge of the window gives way to a field that is nearer to it.
+  const inside = (from, to, size, room) => {
+    const last = Math.min(room, Math.max(room - edge, to)) - size;
+    return Math.max(0, Math.min(edge, from), Math.min(from, last));
+  };
+  menu.style.left = `${inside(field.left, field.right, menu.offsetWidth, width)}px`;
+  menu.style.top = `${inside(field.top, field.bottom, menu.offsetHeight, innerHeight)}px`;
 }
 
 addEventListener("resize", placeMenu);
