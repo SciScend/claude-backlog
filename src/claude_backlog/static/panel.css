@@ -154,15 +154,16 @@ details[open] > summary { margin-bottom: 10px; }
 .edit-group > legend { float: left; width: 100%; font-size: var(--t3); font-weight: 600; }
 .edit textarea { min-height: 260px; font-family: var(--mono); font-size: var(--t1); line-height: 1.6; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; align-items: end; }
+/* The columns of two rows under each other are the same, also when one has fewer fields. */
+.fields.even { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .form-error { padding: 8px 12px; border: 1px solid var(--rose-line); border-radius: var(--r2); background: var(--rose-soft); color: var(--rose); font-size: var(--t2); overflow-wrap: anywhere; white-space: pre-line; }
-.model-select + input:not([hidden]) { margin-top: 6px; }
 
 /* --- Log --------------------------------------------------------------------------------- */
 
 .panel-body:has(> .log-tab) { display: flex; padding-block: 12px; overflow: hidden; }
 .log-tab { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .log-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.log-bar select { width: auto; max-width: 260px; min-height: 28px; padding-block: 3px; font-size: var(--t1); }
+.log-bar .select { width: auto; max-width: 260px; min-height: 28px; padding-block: 3px; font-size: var(--t1); }
 .log-bar .quiet { margin-left: auto; }
 .group-buttons { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--canvas); }
 .group-buttons button { padding: 3px 10px; border: 0; border-radius: 5px; background: none; color: var(--text-2); font-size: var(--t1); font-weight: 500; }

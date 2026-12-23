@@ -202,15 +202,15 @@
         <fieldset class="card-box">
           <legend>New tasks</legend>
           <div class="fields">
-            <label>Model <input name="model"></label>
-            <label>Effort
-              <select name="effort"><option value="">Default</option><option>low</option>
-                <option>medium</option><option>high</option><option>xhigh</option>
-                <option>max</option></select></label>
             <label>Agent
               <select name="default_agent" title="The agent of a task that does not name one">
                 <option value="claude">Claude</option><option value="codex">Codex</option>
                 <option value="either">Either</option></select></label>
+            <label>Model <select name="model"></select></label>
+            <label>Effort
+              <select name="effort"><option value="">Default</option><option>low</option>
+                <option>medium</option><option>high</option><option>xhigh</option>
+                <option>max</option></select></label>
           </div>
           <p class="hint">For tasks that do not say it themselves. "Default" is what Claude
             Code's own settings say. A task for "Either" moves to the
@@ -229,9 +229,7 @@
           <legend>Prompts</legend>
           <div class="fields">
             <label>Model for writing prompts
-              <select name="draft_model"><option value="sonnet">Sonnet</option>
-                <option value="haiku">Haiku</option><option value="opus">Opus</option>
-                <option value="">Claude Code's default</option></select></label>
+              <select name="draft_model"></select></label>
             <label>Effort for writing prompts
               <select name="draft_effort"><option value="">Claude Code's default</option>
                 <option>low</option><option>medium</option><option>high</option>
@@ -356,17 +354,17 @@
         </div>
       </div>
       <div class="fields">
-        <label>Model <input name="model"></label>
+        <label>Agent
+          <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left; Default is what Settings say">
+            <option value="">Default</option><option value="claude">Claude</option>
+            <option value="codex">Codex</option><option value="either">Either</option></select></label>
+        <label>Model <select name="model"></select></label>
         <label>Effort
           <select name="effort"><option value="">Default</option><option>low</option>
             <option>medium</option><option>high</option><option>xhigh</option>
             <option>max</option></select></label>
         <label>Weekly budget, % <input name="budget" type="number" min="0.1" max="100" step="any"
           placeholder="Default" title="How much of the week the task may spend, over all its attempts"></label>
-        <label>Agent
-          <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left; Default is what Settings say">
-            <option value="">Default</option><option value="claude">Claude</option>
-            <option value="codex">Codex</option><option value="either">Either</option></select></label>
       </div>
       <label class="inline"><input name="use_leftover" type="checkbox" checked> Use what I leave unused</label>
       <details>
@@ -433,6 +431,7 @@
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 <noscript>The board needs JavaScript.</noscript>
 <script src="/static/core.js"></script>
+<script src="/static/select.js"></script>
 <script src="/static/frame.js"></script>
 <script src="/static/board.js"></script>
 <script src="/static/panel.js"></script>

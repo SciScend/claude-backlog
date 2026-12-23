@@ -156,7 +156,7 @@ function statusSelectHtml(task) {
   const moves = statusMoves(task);
   const css = `status-select is-${task.status}`;
   if (!moves.length) return `<span class="${css}">${STATUS_NAMES[task.status]}</span>`;
-  return `<select class="${css}" data-status aria-label="State" title="The state of the task; choose another one to change it">
+  return `<select class="${css}" data-key="state" data-status aria-label="State" title="The state of the task; choose another one to change it">
     <option value="">${STATUS_NAMES[task.status]}</option>${moves.map(([name, label]) => `<option value="${name}">${label}</option>`).join("")}</select>`;
 }
 
@@ -679,11 +679,11 @@ function renderEdit(body) {
     ${EDIT_TABS[openTab](detail.task)}
     <p class="form-error" id="edit-error" role="alert" hidden></p></form>`;
   const form = $("#edit-form", body);
-  if (!form || form.dataset.id !== detail.task.id || form.dataset.tab !== openTab || (form.drawn !== html && !editDirty())) {
+  if (!form || form.dataset.id !== detail.task.id || form.dataset.tab !== openTab || (form.drawn !== html && !editDirty() && !menuHolds(body))) {
     body.innerHTML = html;
     body.drawn = null;
     $("#edit-form").drawn = html;
-    if (openTab === "settings") modelPicker($("#edit-form").model);
+    dressSelects(body);
   }
   nameTaskDefaults();
 }
@@ -693,6 +693,7 @@ function nameTaskDefaults() {
   const form = $("#edit-form");
   if (!form || !form.model) return;
   const { task } = detail;
+  fillModels(form.model, form.agent.value || state.settings.default_agent, form.model.dataset.stored);
   nameDefaults(form, state.settings, claudeDefaults(task.project_dir), agentNow(form.agent.value, form.agent.value === (task.agent || "") ? task.current_agent : null));
 }
 
@@ -724,11 +725,13 @@ function settingsFieldsHtml(t) {
       ${opt("", t.in_git ? `No, start from ${esc(t.base_branch || "the current branch")}` : "No", t.after_task)}
       ${afterChoices(t.repo_root || t.project_dir, t.id, t.after_task).map((o) => opt(esc(o.id), esc(o.label), t.after_task)).join("")}
     </select></label>
-    <div class="fields">
-      <label>Priority <select name="priority" ${off}>${opt("1", "High", t.priority)}${opt("2", "Normal", t.priority)}${opt("3", "Low", t.priority)}</select></label>
-      <label>Model <input name="model" value="${esc(t.model || "")}" ${off}></label>
-      <label>Effort <select name="effort" ${off}>${opt("", "Default", t.effort)}${["low", "medium", "high", "xhigh", "max"].map((e) => opt(e, e, t.effort)).join("")}</select></label>
+    <div class="fields even">
       <label>Agent <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left. Another agent starts a new session." ${off}>${opt("", `Default (${esc(AGENT_NAMES[s.default_agent] || "Claude")})`, t.agent)}${Object.entries(AGENT_NAMES).map(([v, l]) => opt(v, l, t.agent)).join("")}</select></label>
+      <label>Model <select name="model" data-stored="${esc(t.model || "")}" ${off}></select></label>
+      <label>Effort <select name="effort" ${off}>${opt("", "Default", t.effort)}${["low", "medium", "high", "xhigh", "max"].map((e) => opt(e, e, t.effort)).join("")}</select></label>
+    </div>
+    <div class="fields even">
+      <label>Priority <select name="priority" ${off}>${opt("1", "High", t.priority)}${opt("2", "Normal", t.priority)}${opt("3", "Low", t.priority)}</select></label>
       <label>Continue the previous session <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is what Settings say" ${off}>${opt("", `Default (${s.resume_session ? "yes" : "no"})`, t.resume_session)}${opt("1", "Yes", t.resume_session)}${opt("0", "No", t.resume_session)}</select></label>
     </div></fieldset>
     <fieldset class="edit-group" id="edit-limits"><legend>Limits</legend>

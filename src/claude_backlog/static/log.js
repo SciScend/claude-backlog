@@ -133,7 +133,7 @@ function renderLog(body) {
   const full = showsFull();
   const none = logTab.activity && logTab.activity.read && !logTab.activity.known;
   const pressed = (on) => `aria-pressed="${on}"`;
-  setHtml($("#log-bar"), `${runs.length > 1 ? `<select id="log-run" aria-label="Attempt">${runs.map((r) => `<option value="${r.id}"${r === run ? " selected" : ""}>${esc(when(r.started_at))}, ${esc(resultOf(r))}</option>`).join("")}</select>`
+  setHtml($("#log-bar"), `${runs.length > 1 ? `<select id="log-run" data-key="log-run" aria-label="Attempt">${runs.map((r) => `<option value="${r.id}"${r === run ? " selected" : ""}>${esc(when(r.started_at))}, ${esc(resultOf(r))}</option>`).join("")}</select>`
     : `<span class="hint">Started ${esc(when(run.started_at))}, ${esc(resultOf(run))}</span>`}
     <div class="group-buttons" role="group" aria-label="What to show">
       <button type="button" data-key="log-activity" data-log-full="" ${pressed(!full)}${none ? ' disabled title="This attempt ran before its actions were recorded"' : ""}>Activity</button>

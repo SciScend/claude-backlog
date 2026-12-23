@@ -8,11 +8,11 @@
   border: 1px solid var(--line-strong); border-radius: var(--r2); background: var(--raised); box-shadow: var(--shadow-high); font-size: var(--t2);
 }
 .bulk strong { margin-right: auto; font-weight: 600; }
-.bulk .btn, .bulk select { border-color: var(--line-strong); background-color: var(--card); }
+.bulk .btn, .bulk .select { border-color: var(--line-strong); background-color: var(--card); }
 .bulk .btn.good { background: var(--sage-soft); }
 .bulk .btn.ghost { border-color: transparent; background: none; }
 .bulk .n { color: var(--muted); font-family: var(--mono); font-size: var(--t0); }
-.bulk select { width: auto; min-height: 26px; padding-block: 2px; font-size: var(--t1); font-weight: 500; }
+.bulk .select { width: auto; min-height: 26px; padding-block: 2px; font-size: var(--t1); font-weight: 500; }
 .list-sort { display: none; }
 
 .list-table { width: 100%; border: 1px solid var(--line); border-collapse: separate; border-spacing: 0; border-radius: var(--r3); background: var(--surface); font-size: var(--t2); }
@@ -240,7 +240,7 @@ i.is-unknown { background: repeating-linear-gradient(135deg, var(--line-strong) 
   .list-sort { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
   .list-sort[hidden] { display: none; }
   .list-sort label { white-space: nowrap; }
-  .list-sort select { flex: 1; }
+  .list-sort .select { flex: 1; }
   .bulk { top: -12px; }
   .bulk strong { flex-basis: 100%; }
   .list-table, .list-table tbody { display: block; border: 0; background: none; }

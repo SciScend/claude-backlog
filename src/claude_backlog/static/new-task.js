@@ -6,7 +6,6 @@
 
 // The aliases `claude --model` takes; each one means the latest version.
 const MODEL_ALIASES = ["opus", "sonnet", "haiku", "fable"];
-const MODEL_NOTES = { fable: " (some plans need usage credits for it)" };
 
 // An alias in lower case, as the service stores it; tasks from before may differ.
 const modelName = (name) => (MODEL_ALIASES.includes(name.toLowerCase()) ? name.toLowerCase() : name);
@@ -27,41 +26,53 @@ const defaultLabel = (value) => (value ? `Default (${value})` : "Default");
 // Says in the fields for model and effort of a form what "Default" is there.
 function nameDefaults(form, settings, claude, agent) {
   const defaults = defaultsOf(settings, claude, agent, form.model.value.trim());
-  for (const [select, value] of [[form.model.previousElementSibling, defaults.model], [form.effort, defaults.effort]]) {
-    const option = select.options[0];
-    if (option.textContent !== defaultLabel(value)) option.textContent = defaultLabel(value);
+  for (const [select, value] of [[form.model, defaults.model], [form.effort, defaults.effort]]) {
+    nameDefault(select, value);
   }
 }
 
-// Puts a list of models in front of a model input; "Other" shows the input
-// for a full model name. Call again after changing the input's value, and
-// nameDefaults after it.
-function modelPicker(input) {
-  let select = input.previousElementSibling;
-  if (!select || !select.classList.contains("model-select")) {
-    select = document.createElement("select");
-    select.className = "model-select";
-    input.before(select);
-    select.addEventListener("change", () => {
-      const other = select.value === "other";
-      input.hidden = !other;
-      if (!other) return void (input.value = select.value);
-      if (MODEL_ALIASES.includes(input.value)) input.value = "";
-      input.focus();
-    });
-  }
-  const value = modelName(input.value.trim());
-  const known = !value || MODEL_ALIASES.includes(value);
-  select.innerHTML = [
-    `<option value="">Default</option>`,
-    ...MODEL_ALIASES.map((a) => `<option value="${a}">${a[0].toUpperCase()}${a.slice(1)}, latest${MODEL_NOTES[a] || ""}</option>`),
-    '<option value="other">Other: type a full model name</option>',
-  ].join("");
-  select.value = known ? value : "other";
-  select.disabled = input.disabled;
-  input.hidden = known;
-  input.placeholder = "Full model name";
+function nameDefault(select, value) {
+  const option = select.options[0];
+  if (option.textContent !== defaultLabel(value)) option.textContent = defaultLabel(value);
 }
+
+// The options of a model field: Default, the current models, and the older ones under
+// "More models". `kept` are names that stay although they are not in the list; `stored`
+// is what is saved, in its own spelling.
+function modelOptions(models, stored, kept) {
+  const option = (value, name, note = "") => `<option value="${esc(value)}"${note ? ` data-note="${esc(note)}"` : ""}${value === stored ? " selected" : ""}>${esc(name)}</option>`;
+  const listed = (more) => models.filter((m) => m.more === more)
+    .map((m) => option(m.value === modelName(stored) ? stored : m.value, m.name, m.note)).join("");
+  const older = listed(true);
+  return option("", "Default") + kept.map((name) => option(name, `${name} (not in the list)`)).join("")
+    + listed(false) + (older ? `<optgroup label="More models" data-more>${older}</optgroup>` : "");
+}
+
+// Puts the models of `agent` in a model field (for "either" those of Claude), with
+// `stored`, the saved model, chosen at first. Call it at every drawing: it does something
+// only when the agent or the lists changed. What is chosen stays, but a model that the
+// new agent does not have becomes Default, until the first agent is chosen again.
+function fillModels(select, agent, stored = "") {
+  const kind = agent === "codex" ? "codex" : "claude";
+  const models = state.models[kind];
+  const key = JSON.stringify([kind, models, stored]);
+  const last = select.filled;
+  if (last && last.key === key) return;
+  const listed = (name) => models.some((m) => m.value === modelName(name));
+  const filled = { key, kind, first: last ? last.first : kind, dropped: last ? last.dropped : "" };
+  let value = last ? select.value : stored;
+  if (last && last.kind !== kind) {
+    const wanted = value || last.dropped;
+    value = listed(wanted) || (kind === filled.first && wanted === stored) ? wanted : "";
+    filled.dropped = value ? "" : wanted;
+  }
+  select.innerHTML = modelOptions(models, stored, [...new Set([stored, value])].filter((name) => name && !listed(name)));
+  select.value = value;
+  select.filled = filled;
+}
+
+// The next fillModels starts anew, with what is saved.
+function forgetModels(select) { select.filled = null; }
 
 // --- resizing the form --------------------------------------------------------
 
@@ -132,7 +143,7 @@ async function openNewTask(status) {
   newTask.project = null;
   newTask.claude = null;
   form.status.value = status || "queued";
-  modelPicker(form.model);
+  forgetModels(form.model);
   nameNewDefaults();
   const s = state.settings;
   form.budget.placeholder = defaultLabel(pct1(s.budget));
@@ -160,6 +171,7 @@ async function openNewTask(status) {
 // What "Default" is in the form, for the chosen project, agent and model.
 function nameNewDefaults() {
   const form = $("#new-form");
+  fillModels(form.model, form.agent.value || state.settings.default_agent);
   nameDefaults(form, state.settings, newTask.claude || state.claude[""], agentNow(form.agent.value));
 }
 
@@ -623,7 +635,7 @@ function setupNewTask() {
   for (const radio of form.querySelectorAll('input[name="status"]')) radio.addEventListener("change", updateSubmitLabel);
   for (const event of ["input", "change"]) {
     form.addEventListener(event, (e) => {
-      if ([form.model, form.model.previousElementSibling, form.agent].includes(e.target)) nameNewDefaults();
+      if ([form.model, form.agent].includes(e.target)) nameNewDefaults();
     });
   }
   form.addEventListener("keydown", (e) => {

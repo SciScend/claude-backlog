@@ -265,8 +265,11 @@ function keepFocus(root, draw) {
 
 // Sets the content of a box when it is another one than the last time.
 function setHtml(box, html) {
-  if (box.drawn === html) return false;
-  keepFocus(box, () => { box.innerHTML = html; });
+  if (box.drawn === html || menuHolds(box)) return false;
+  keepFocus(box, () => {
+    box.innerHTML = html;
+    dressSelects(box);
+  });
   box.drawn = html;
   return true;
 }

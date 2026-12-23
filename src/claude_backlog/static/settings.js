@@ -18,13 +18,22 @@ function slideParallel(value) {
 function fillSettings() {
   const form = $("#settings-form");
   const s = state.settings;
+  for (const field of [form.model, form.draft_model]) forgetModels(field);
+  fillSettingsModels(s);
   for (const name of [...TEXT_SETTINGS, ...NUMBER_SETTINGS]) form[name].value = s[name];
   for (const name of SWITCH_SETTINGS) form[name].checked = s[name];
   form.project_roots.value = s.project_roots.join("\n");
-  modelPicker(form.model);
   slideParallel(s.parallel);
   $("#settings-error").hidden = true;
   filledWith = s;
+}
+
+// The lists of models; `s` are the settings that are saved. The prompts are always
+// written by Claude.
+function fillSettingsModels(s) {
+  const form = $("#settings-form");
+  fillModels(form.model, form.default_agent.value, s.model);
+  fillModels(form.draft_model, "claude", s.draft_model);
 }
 
 // The settings as they are in the form.
@@ -58,7 +67,6 @@ function renderSettings() {
       if (SWITCH_SETTINGS.includes(name)) form[name].checked = value;
       else form[name].value = name === "project_roots" ? value.join("\n") : value ?? "";
     }
-    if ("model" in mine) modelPicker(form.model);
     if ("parallel" in mine) slideParallel(mine.parallel);
   }
   const p = state.presence;
@@ -71,7 +79,9 @@ function renderSettings() {
 function showSettingsChanges() {
   const count = Object.keys(settingsChanges()).length;
   const form = $("#settings-form");
+  fillSettingsModels(filledWith);
   nameDefaults(form, {}, state.claude[""], agentNow(form.default_agent.value));
+  nameDefault(form.draft_model, state.claude[""].model);
   $("#save-bar").hidden = !count;
   $("#save-what").textContent = `${plural(count, "setting")} changed`;
   $("#settings-limit-warning").hidden = form.keep.value === "" || !littleRoom(form.keep.value);

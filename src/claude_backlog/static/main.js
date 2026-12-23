@@ -120,7 +120,7 @@ function listen() {
 
 // --- the keys ------------------------------------------------------------------------------------
 
-const inField = (el) => el.closest && el.closest("input, textarea, select, [contenteditable]");
+const inField = (el) => el.closest && el.closest("input, textarea, .select, [contenteditable]");
 
 const KEYS = [["N", "New task"], ["1 - 6", "Board, List, Inbox, Live runs, Statistics, Settings"],
   ["/", "Search"], ["Ctrl K", "Find a task or an action"], ["Arrow keys", "From card to card, from item to item"],
@@ -165,6 +165,7 @@ function setupKeys() {
 
 project = memory.get("project");
 placeIcons();
+dressSelects();
 setupFrame();
 setupPanel();
 setupNewTask();

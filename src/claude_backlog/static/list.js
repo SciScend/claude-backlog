@@ -83,6 +83,7 @@ function renderList() {
       <table class="list-table"><thead><tr><th class="c-box"><input type="checkbox" id="list-all" aria-label="Select all shown tasks"></th>
         ${LIST_COLUMNS.map(([key, name]) => `<th class="c-${key}" data-sort="${key}"><button type="button">${name}<span class="sort-mark"></span></button></th>`).join("")}<th class="c-next"><span class="visually-hidden">Next step</span></th></tr></thead><tbody></tbody></table>
       <div class="list-empty" hidden></div>`;
+    dressSelects(view_);
   }
   if (filter === "archived" && !list.archived) readArchived();
   const rows = listRows();
@@ -148,7 +149,7 @@ function renderBulk(rows) {
   const buttons = BULK.map(([name, label, mark, test]) => [name, label, mark, chosen.filter(test).length]).filter(([, , , n]) => n)
     .map(([name, label, mark, n]) => `<button type="button" class="btn small${name === "run" ? " good" : name === "delete" ? " danger" : ""}" data-key="bulk-${name}" data-bulk="${name}">${icon(mark)}${label}${count(n)}</button>`);
   const ranked = chosen.filter(canRank).length;
-  const priority = ranked ? `<select data-key="bulk-priority" data-bulk-priority aria-label="Priority of the selected tasks"><option value="">Priority${ranked === chosen.length ? "" : ` (${ranked})`}</option>${Object.entries(PRIORITY_NAMES).map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>` : "";
+  const priority = ranked ? `<select data-key="bulk-priority" data-bulk-priority aria-label="Priority of the selected tasks"><option value="" disabled selected>Priority${ranked === chosen.length ? "" : ` (${ranked})`}</option>${Object.entries(PRIORITY_NAMES).map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>` : "";
   setHtml(bar, `<strong>${chosen.length} selected</strong>${buttons.slice(0, -2).join("")}${priority}${buttons.slice(-2).join("")}<button type="button" class="btn small ghost" data-key="bulk-clear" data-bulk="clear">Clear</button>`);
 }
 
@@ -256,6 +257,7 @@ function setupList() {
     }
     if (e.target.matches("[data-bulk-priority]") && e.target.value) {
       const priority = Number(e.target.value);
+      e.target.value = ""; // what I chose is an action
       withEach(listRows().filter((t) => list.chosen.has(t.id) && canRank(t)), (t) => api("PATCH", taskPath(t.id), { priority }),
         (n) => `${n} set to ${PRIORITY_NAMES[priority]} priority.`);
     }
