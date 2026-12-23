@@ -61,7 +61,7 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 | Worktree slots, one segment each | Adapted | Parallel tasks: a segment for each task that may run at once, filled when one does, dashed while it waits for a limit. |
 | Daily spend against a cap | Adapted | There is no cap in dollars. The 5-hour window and the week lead, with their bars, marks and "Keep for me"; under them what the tasks cost today and in 7 days, which opens Statistics. |
 | Light/Dark button | Taken | The first choice is the one of the system. |
-| Button for Cmd/Ctrl+K | Taken | It names the key of the computer it runs on. |
+| Button for Cmd/Ctrl+K | Taken | It names the key of the computer it runs on; on a phone it says Find. |
 | Header: title of the view | Taken | |
 | Header: counts of running, waiting, queued | Taken | A click goes to Live runs, the Inbox or the queue. "Waiting" is the count of the Inbox. |
 | Header: search by id, title, branch | Taken | Also by project, model and note. On the phone it opens from an icon. "/" goes to it. |
@@ -102,7 +102,7 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 | In the prototype | Here | How and why |
 |---|---|---|
 | Table of all tasks, a click opens the drawer | Taken | |
-| Sorting by id, status, priority, ctx, cost | Taken | By every column, both ways, also with the keyboard; "ctx" is the steps. |
+| Sorting by id, status, priority, ctx, cost | Taken | By every column, both ways, also with the keyboard; "ctx" is the steps. The priority is shown as bars, as on the cards. |
 | Column Title & Branch | Taken | With the project, in its colour. |
 | Column Agent / Mode | Adapted | Agent, model and effort. |
 | Button in each row: Review Gate, Run, Merge PR, Open | Adapted | The next step of that task: Answer, Decide, Run now, Pause, Resume, Merge, Run again, or Open. |
@@ -136,7 +136,7 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 | Worktree, time, cost, ctx | Adapted | Branch, time, cost, part of the week, steps. |
 | Bar with the auto-compact line | Adapted | The segments of the steps, with the name of the current one. |
 | Rows "hour, action, file" | Taken | From nightshift's events; what the agent says is between them. |
-| Idle slot: a click starts the next task | Adapted | Starts the queue when a task can start; otherwise it says why not, or offers New task. |
+| Idle slot: a click starts the next task | Adapted | One place for all that are free. Starts the queue when a task can start; otherwise it says why not, or offers New task. |
 
 ### Task drawer
 
@@ -150,7 +150,7 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 | Overview: specification prompt | Adapted | In the tab Prompt, where it can be changed; Overview shows its first lines with a link. |
 | Overview: acceptance criteria with ticks | Adapted | The task's own steps. The task ticks them, not the person. |
 | Overview: add a criterion | Adapted | A note to a running task, or a change of the prompt. |
-| Overview: context files loaded | Adapted | The files the attempt read and changed, from the events. |
+| Overview: context files loaded | Adapted | The files the last attempt changed and read, from the events. |
 | Overview: per-task budget | Adapted | The weekly budget of the task, in the tab Usage, with its forecast. |
 | Live Trace: blocks with tool, time, duration, result | Adapted | Rows of time, action, target and duration; a failed action is marked. The output is not copied into the events: it is in the full log, one click away. |
 | Steer agent mid-session | Adapted | **Note to the task**: the task reads it when it finishes the step it is at. |
@@ -218,15 +218,15 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 | New task | Header; on the phone the button at the bottom; the key N; Cmd/Ctrl+K; the empty queue; an idle place in Live runs |
 | Bar "5 hours": usage, reset | Side menu, bottom; on the phone the line under the header |
 | Handle on the 5-hour bar, dragged or moved with the arrow keys, with Save and Cancel | The same bar in the side menu |
-| Bar "This week" with the mark where the tasks stop, its tooltip with the split | Side menu |
+| Bar "This week", now "Week", with the mark where the tasks stop, its tooltip with the split | Side menu |
 | Keep for me: value, what is left of it, change in place, warning when little is left | Side menu, under the week |
 | Codex usage, when it is known or used | Side menu, under "Keep for me" |
 | "Usage unknown" and its reason | In the place of the bars |
 | Run now | Header |
 | Run until a time | The arrow beside Run now |
 | Stop after this task, Stop now | In the place of Run now while the queue runs |
-| Keep running when I am back | The same place, when the run started because I was away |
-| Start when I am away, with its minutes or "not available on this desktop" | "Away start" in the header; the details in its tooltip and in Settings |
+| Keep running when I am back | The same place, when the run started because I was away; in a narrow window and on the phone in the menu of Stop |
+| Start when I am away, with its minutes or "not available on this desktop" | "Away start" in the header, on the phone in the menu; the details in its tooltip and in Settings |
 | Status line: idle or working, on what, why it stopped, until when | The strip under the header of Board and List; in the menu on the phone |
 | Warnings (battery, suspend, versions) | A bar above every view; can be folded to one line |
 | Connection lost, error of the board | The same bar |
@@ -240,7 +240,7 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 | Name of the first group on the line of the column's name | The same |
 | Empty groups as drop zones while dragging | The same |
 | Dragging: order, priority, On hold, Run again | The same, and to Running and from it |
-| Top, Up, Down, Hold on a card | On the phone always; on the computer when the mouse or the focus is on the card |
+| Top, Up, Down, Hold on a card | On the phone always; on the computer in the head of the card when the mouse or the focus is on it |
 | Queue it, Run again, Answer, Write it myself, Retry the draft | The same |
 | Pause, Resume | Always visible |
 | Number and title | The same |
@@ -275,14 +275,14 @@ it is there with the board's own data or rules; "dropped" that it is not there.
 | Opens beside the board, dragged at its left edge, one scrollbar at the right | The same |
 | Escape or Close | The same, and Back on the phone |
 | Overview: status, priority, folder, agent, starts after | Head of the panel, and a table of facts in Overview |
-| All actions: Run now (with the reason when it cannot), Run next, Put on hold, Add to the queue, Pause, Resume, Run again, Start fresh, Retry the draft, Write it myself, Merge, Archive, Delete, Delete the branch | A row of actions in Overview; the rarer ones under "More" |
-| Limits and notes | Banner in the panel |
+| All actions: Run now (with the reason when it cannot), Run next, Put on hold, Add to the queue, Pause, Resume, Run again, Start fresh, Retry the draft, Write it myself, Merge, Archive, Delete, Delete the branch | At the bottom of the panel, in every tab; the rarer ones under "More" |
+| Limits and notes | Banner in the panel, or the first lines of Overview |
 | Claude's questions with answers, kept while typing | Overview, and the Inbox |
 | Same files as other tasks, Start after it | Overview |
 | Your description, while the draft is not there | Overview |
 | SUMMARY.md, formatted | Overview |
 | Branch, base commit, commits, worktree | Head of the panel and Overview |
-| Merge hint, merge command with Copy, merge check, Update or Combine with Claude | Overview |
+| Merge hint, merge command with Copy, merge check, Update or Combine with Claude | Overview; a conflict also has a banner that leads there |
 | Steps, with the hint when the list is not kept | Overview |
 | Progress notes, task folder | Overview, folded |
 | Decisions: open, settled, choices made | The same tab |

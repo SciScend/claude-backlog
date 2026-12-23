@@ -275,7 +275,7 @@ Changes backlog needed from nightshift so far, all made in nightshift:
 |                  | |opus    | | |2 after 53|  | |### 3of6 | | |             |   | |$1.20 ||
 | Parallel   2 / 3 | '--------' | '----------'  | |12m $0.48| | '-------------'   | '------'|
 | 5 hours      62% |            |  Normal       | '---------' |                   |         |
-| This week    38% |            |  ...          |             |                   |         |
+| Week         38% |            |  ...          |             |                   |         |
 | Keep for me  50% |            |               |             |                   |         |
 | Today      $4.10 |            |               |             |                   |         |
 | [Light] [Ctrl K] |            |               |             |                   |         |
@@ -366,7 +366,7 @@ Which cards belong together must be visible at a look, across the columns.
 - **Parallel**: "2 / 3", one segment for each task that may run at once (the
   setting "Parallel tasks"); a filled one works, a dashed one waits for a limit.
   Tasks started by hand above that number have a segment too.
-- **Two usage bars**, "5 hours" and "This week": the percentage, the bar with a
+- **Two usage bars**, "5 hours" and "Week": the percentage, the bar with a
   mark, and when the window resets. The two marks look different, because only
   one is a handle. Hovering the week says how it is split and, when time leaves
   less than the rest of the week, what can still be used: "You ~52%, tasks ~28%.
@@ -384,7 +384,7 @@ Which cards belong together must be visible at a look, across the columns.
   keys move it by 1, with the same confirmation. At 100 (no ceiling) it stays
   visible at the end of the bar, so it can be dragged back. On the phone the
   rows are higher, so a finger can take it.
-- **The mark on "This week"** is a thin line that shows where the tasks stop
+- **The mark on "Week"** is a thin line that shows where the tasks stop
   now: 100 less what is kept for me at the moment, less the margin. It moves by
   itself as the kept part shrinks and cannot be dragged. Hovering it says so in
   one sentence: "The tasks stop at ~54% now, because ~45% is kept for you."
@@ -425,8 +425,12 @@ and have none.
   menu, **Stop now** (the running task goes back to the queue; its `STATE.md`
   and its branch keep its progress). With several tasks running, both apply to
   all of them. When the run started because I was away, there is also **Keep
-  running**, so it does not stop when I come back.
+  running**, so it does not stop when I come back; in a window without room for
+  it, it is in the menu of Stop.
 - **New task**.
+
+With less room the header first gives up the words of the counts, then the
+counts, then "after this task" on the button Stop.
 
 Under the header, in Board and List, a strip: at the left the filters, at the
 right the **status line**: idle, running (started by me or because I was away),
@@ -511,9 +515,10 @@ and goes on when the wait ends. The **cost** is only a sum ("$1.20"): what all
 attempts of the task cost at the prices of the API. Its tooltip says that it is
 not a bill and when it is not exact; Statistics explains it once.
 
-Buttons: Pause and Resume are always there. The others (Top, Up, Down, Hold;
-Queue it, Run again, Answer, Retry the draft, Write it myself) show when the
-mouse or the focus is on the card, and always on a touch screen.
+Buttons: Pause and Resume are always there. Top, Up, Down and Hold appear in the
+head of the card, and Queue it, Run again, Answer, Retry the draft and Write it
+myself in its foot, when the mouse or the focus is on the card. On a touch screen
+all of them are always there, large, at the bottom of the card.
 
 ### The task's panel
 
@@ -527,18 +532,22 @@ Its head has the project, the number, the state, the title, the branch and the
 worktree (a click copies them), the agent with model and effort, the time and
 the cost. The **state** is a menu with the changes that are possible now: a
 queued task can go on hold, a paused one can resume, a finished one can run
-again. Under the head an amber banner says what the task needs from me, with the
-button that solves it.
+again. Under the head a banner says what the task needs from me, or that merging
+it conflicts with something, with the button that solves it or leads there.
+
+The **actions** are at the bottom of the panel, in every tab: Run now (in the
+queue; section 4, "Run now on a task"), Run next, Put on hold, Add to the queue,
+Pause, Resume, Run again with or without a note, Merge into <base branch>, as far
+as the state allows them. Under **More** are the rarer ones: Start fresh next
+time (section 6, "Continuing the session"), Archive, Delete the branch, Delete the
+task. What the banner offers already is not repeated. While the prompt or a
+setting is being changed, Save and Discard are in their place.
 
 Below are up to six tabs: **Overview**, **Decisions** (only when there are any),
 **Prompt**, **Log**, **Changes** and **Usage**. Each fact has one place in it; a
 tab that needs a fact of another one links to it.
 
 - **Overview**:
-  - the actions: Run now (in the queue; section 4, "Run now on a task"), Run
-    next, Pause, Resume, Run again, Merge into <base branch>, and under **More**
-    the rarer ones: Put on hold, Start fresh (section 6, "Continuing the
-    session"), Archive, Delete the branch, Delete;
   - after a draft, Claude's questions with their assumptions and an answer field
     each; what is typed survives a redraw;
   - for a task that has not started, the files it shares with other unmerged
@@ -554,9 +563,12 @@ tab that needs a fact of another one links to it.
     branches it conflicts with, and in which files) with "Update with Claude" or
     "Combine with Claude", and the command to merge by hand (section 6, "After a
     task");
+  - the notes the task got while it ran, and whether it has read them;
+  - the files that the last attempt changed and read, from nightshift's events;
   - the first lines of the prompt, with a link to its tab;
-  - the progress notes (`STATE.md`) without the steps, and the task's folder,
-    folded;
+  - "About the task": the folder, priority, agent, what it starts after, its
+    files and when it was added;
+  - the progress notes (`STATE.md`) without the steps, folded;
   - no usage figures. When a task waits, rests or stopped because of a limit, it
     shows the same text as the card and a link **Usage**, which opens that tab.
 - **Prompt**: title, prompt, folder, "start after", priority, model, effort,
@@ -859,6 +871,9 @@ task as a button (Answer, Decide, Run now, Pause, Resume, Merge, Run again or
 Open). A click on a column's name sorts by it, a second one the other way round;
 the choice is kept. A click on a row opens the task.
 
+In a narrower window the columns that matter less give way: agent, last change,
+steps, priority and at last the button; a title takes two lines.
+
 Archived tasks are here too, under the filter Archived, with Run again and
 Delete. They are read when the filter is chosen, not with every refresh.
 
@@ -883,9 +898,9 @@ actions at the right. In this order:
    tab"), each with "Mark as settled", and Merge when it is possible.
 
 These are counted in the menu and the header. Below them, without a count, are
-the drafts whose questions have an assumption that is good enough, and
-"Recently settled": the decisions settled in the last 14 days, with "Open
-again".
+"Can also be answered": the drafts whose questions have an assumption that is
+good enough; and "Recently settled": the decisions settled in the last 14 days,
+with "Open again".
 
 After an action the next item is chosen. The arrow keys go through the list. A
 report from before the two sections existed has nothing to settle, so it is not
@@ -899,9 +914,9 @@ part of its weekly budget; the steps with the name of the current one; and the
 last actions, as in the tab Log, live. When it waits for a limit it says for
 which and counts down.
 
-For every parallel task that could run and does not there is an empty place. It
-starts the queue when there is a task that can start; otherwise it says why
-nothing starts, or offers New task.
+While fewer tasks run than may, one empty place says how many are free. It starts
+the queue when there is a task that can start; otherwise it says why nothing
+starts, or offers New task.
 
 ### Statistics
 
@@ -913,8 +928,8 @@ or 90 days or all of it, and for all projects or the chosen one.
 - **By day** (by week above 90 days): a bar for each, of the cost, the time or
   the finished tasks. The value is in the tooltip and in a table that can be
   opened.
-- **Where it went**: by project, by model, by agent and by result of the
-  attempt, each with cost, time and attempts.
+- **Where it went**: by project, by model (with a sum for each agent when there
+  are two) and by result of the attempt, each with cost, time and attempts.
 - **The most expensive tasks**, ten of them; a click opens one.
 - **5-hour windows**: for each recorded window how much of it was used at its
   reset, and how its 300 minutes were spent (worked, waited, idle, not known);
@@ -985,8 +1000,8 @@ New task; Run now, or Stop after this task; Away start on or off; the first item
 of the Inbox; the six views; a project; the theme; and tasks by number, title,
 project or branch, archived ones too. The arrow keys choose, Enter does it.
 
-Outside of a field, N opens New task, 1 to 6 the views, "/" the search, and "?"
-the list of these keys. Every action of the board can be reached with Tab and
+Outside of a field, N opens New task, 1 to 6 the views, "/" the search (in a view
+without one, Cmd/Ctrl+K), and "?" the list of these keys. Every action of the board can be reached with Tab and
 Enter; the focus is always visible.
 
 ### On the phone
@@ -995,14 +1010,16 @@ The same page below a width of 860 px:
 
 - The menu is hidden behind a button, and slides in over the page. The two usage
   bars stay visible as a thin line under the header; a tap on it opens the menu,
-  where they can be changed.
+  where they can be changed. The status line, "Start when I am away" and the
+  button Find, for Cmd/Ctrl+K, are in the menu too.
 - The board shows one column at a time. The columns slide sideways under a
   finger and snap; above them stand their names with the counts, which can be
   tapped. The last one is remembered.
 - Every card in the queue has large "Top", "Up", "Down" and "Hold" buttons,
   because dragging on a phone is fiddly.
-- New task is a button at the bottom, and its form fills the screen. So does the
-  panel; its tabs fit in one line.
+- New task is a button at the bottom, except in the Inbox and Settings, where the
+  answers and Save are there. Its form fills the screen. So does the panel; its
+  tabs fit in one line.
 - List shows each task as a small card, the Inbox its list first and the chosen
   item after it, Live runs and Statistics one part under the other.
 - The page never scrolls sideways.

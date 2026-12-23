@@ -275,7 +275,7 @@ i.is-unknown { background: repeating-linear-gradient(135deg, var(--line-strong) 
   .live-view { padding: 12px 12px calc(84px + env(safe-area-inset-bottom)); }
   .tiles { grid-auto-rows: auto; min-height: 0; }
   .tile { max-height: none; }
-  .tile-log { flex: none; height: 230px; }
+  .tile-log { flex: none; height: 230px; overscroll-behavior: auto; }
   .tile-title h2 { white-space: normal; overflow-wrap: anywhere; }
   .tile-facts { flex-wrap: wrap; gap: 4px 14px; }
   .tile-facts .truncate { flex-basis: 100%; }
