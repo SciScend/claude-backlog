@@ -17,7 +17,7 @@ from claude_backlog import paths
 
 __all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 19
 
 
 def _one_limit(conn) -> None:
@@ -46,6 +46,75 @@ def _one_limit(conn) -> None:
     if saved and both:
         conn.execute("INSERT INTO settings (key, value) VALUES ('max_windows', ?)",
                      (json.dumps(both),))
+
+
+def _history(conn) -> None:
+    """Schema 18: the history of the usage (design section 5). An older attempt
+    whose waits were recorded gets its working time; the others, and those cut
+    short (no exit code, so their end is not known), have none."""
+    for column in ("weight REAL", "window_spent REAL", "worked REAL", "model TEXT",
+                   "effort TEXT"):
+        conn.execute(f"ALTER TABLE runs ADD COLUMN {column}")
+    conn.execute("UPDATE runs SET worked = MAX(0, ended_at - started_at - waited) "
+                 "WHERE waited IS NOT NULL AND ended_at IS NOT NULL "
+                 "AND exit_code IS NOT NULL")
+    conn.execute("""
+    CREATE TABLE windows (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        agent TEXT NOT NULL,
+        resets_at REAL NOT NULL,
+        five_hour_pct REAL,
+        read_at REAL,
+        weekly_pct REAL,
+        weekly_read_at REAL,
+        weekly_resets REAL,
+        weekly_line REAL,
+        window_cost REAL,
+        window_limit REAL,
+        window_margin REAL,
+        could_start INTEGER,
+        could_start_code TEXT,
+        minutes_worked REAL,
+        minutes_waited REAL,
+        minutes_idle REAL,
+        minutes_unknown REAL,
+        asked_at REAL,
+        closed_at REAL,
+        UNIQUE (agent, resets_at)
+    )""")
+    conn.execute("""
+    CREATE TABLE activity (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        agent TEXT NOT NULL,
+        started_at REAL NOT NULL,
+        ended_at REAL NOT NULL,
+        state TEXT NOT NULL
+    )""")
+    conn.execute("CREATE INDEX activity_agent ON activity (agent, ended_at)")
+
+
+def _extra_tasks(conn) -> None:
+    """Schema 19: the log of the rule for extra tasks (design section 5, "Extra
+    tasks near the end of a window"), and since when it is kept."""
+    conn.execute("""
+    CREATE TABLE extra_tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        window_id INTEGER NOT NULL REFERENCES windows (id),
+        agent TEXT NOT NULL,
+        at REAL NOT NULL,
+        code TEXT,
+        code_loose TEXT,
+        five_hour_pct REAL,
+        rate REAL,
+        spare REAL,
+        minutes_left REAL,
+        loose INTEGER,
+        task_id TEXT,
+        running INTEGER NOT NULL
+    )""")
+    conn.execute("CREATE INDEX extra_tasks_window ON extra_tasks (window_id)")
+    conn.execute("ALTER TABLE meta ADD COLUMN extra_since REAL")
+    conn.execute("UPDATE meta SET extra_since = ?", (time.time(),))
 
 
 MIGRATIONS = {
@@ -197,6 +266,8 @@ MIGRATIONS = {
         WHERE note LIKE '5-hour budget spent%';
     """,
     17: _one_limit,
+    18: _history,
+    19: _extra_tasks,
 }
 
 

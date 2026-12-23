@@ -90,12 +90,14 @@ IDENTITY_HELP = (
 )
 
 
-def changed_files(folder) -> list[dict]:
+def changed_files(folder, *options) -> list[dict]:
     """The uncommitted changes of the repository, as ``git status --porcelain``.
 
     Each item has the two-letter status and the path from the repository root.
+    Takes no optional lock, as a task may use git in the folder.
     """
-    result = subprocess.run(["git", "status", "--porcelain", "-z"], cwd=folder,
+    result = subprocess.run(["git", "--no-optional-locks", "status", "--porcelain", "-z",
+                             *options], cwd=folder,
                             capture_output=True, text=True, errors="replace")
     if result.returncode != 0:
         raise GitError(f"git status: {result.stderr.strip()}")
@@ -112,6 +114,17 @@ def changed_files(folder) -> list[dict]:
             i += 1  # the path it was renamed or copied from
         files.append({"status": status, "path": path})
     return files
+
+
+def uncommitted_names(folder) -> list[str]:
+    """The files with uncommitted changes, both names of a renamed one, without
+    new scratch files. Empty when git cannot tell."""
+    try:
+        files = changed_files(folder, "--no-renames", "--untracked-files=all")
+    except GitError:
+        return []
+    return [f["path"] for f in files
+            if f["status"] != "??" or not is_scratch(f["path"])]
 
 
 def _has_user_identity(folder) -> bool:

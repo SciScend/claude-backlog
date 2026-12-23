@@ -12,7 +12,9 @@ shared ledger file:
 - its *spent* share of the weekly pool, in weekly percent, and the part of
   it spent since the last weekly reset (*week_spent*), and
 - its *window_spent* share of the current 5-hour window, in percent of the
-  window, split the same way and counted from 0 after every reset, and
+  window, split the same way and counted from 0 after every reset, with
+  *window_total*, the same added up over all the windows it worked in, and
+- the *model* its sessions reported, and
 - the 5-hour *windows* it counted against ``-w``, with the state of the one
   it is in (:mod:`claude_nightshift.windows`).
 
@@ -24,6 +26,10 @@ Whenever a run sees the weekly figure rise, the rise is split between the
 runs by how much weight each gained since the last split. When no run
 gained any weight, the rise goes in equal parts to the runs that are in a
 session; with none in a session it is nobody's (the user's own use).
+
+The ledger also keeps the 5-hour readings of the last 20 minutes and since
+when sessions have been going on, for the rate at which the window fills
+(:mod:`claude_nightshift.extra`).
 
 All of this is an estimate: usage readings come in whole percent, and use
 outside nightshift during a session is charged to the runs in it.
@@ -42,6 +48,7 @@ try:
 except ImportError:  # pragma: no cover - not on POSIX
     fcntl = None
 
+from claude_nightshift.extra import RATE_SECONDS
 from claude_nightshift.logsetup import get_logger
 
 __all__ = [
@@ -70,6 +77,9 @@ RESET_DROP = 5.0
 # two windows are hours apart.
 SAME_WINDOW_SECONDS = 1800
 SAME_WEEK_SECONDS = 3600
+
+# From one session to the next within this long the runs count as working on.
+BREAK_SECONDS = 120
 
 # Weight is written to the ledger at most this often while tokens stream in.
 FLUSH_SECONDS = 20
@@ -184,6 +194,39 @@ def _start_over(data, spent, attributed) -> None:
         run[spent] = 0.0
 
 
+def _keep_reading(data, pct, now, new_window) -> None:
+    """Add to the 5-hour readings of the current window: those of the last 20
+    minutes and the one before them. Of equal ones in a row the first and the
+    last are enough."""
+    kept = [] if new_window else data.get("window_readings") or []
+    if len(kept) > 1 and kept[-2][1] == kept[-1][1] == pct:
+        kept.pop()
+    kept.append([now, pct])
+    start = now - RATE_SECONDS
+    while len(kept) > 1 and kept[1][0] <= start:
+        kept.pop(0)
+    data["window_readings"] = kept
+
+
+def _others_working(data, run_id) -> bool:
+    return any(r.get("active") and not r.get("finished") and _pid_alive(r.get("pid"))
+               for rid, r in data["runs"].items() if rid != run_id)
+
+
+def _session_begins(data, run_id, now) -> None:
+    """Note since when sessions have been going on, of any run."""
+    if _others_working(data, run_id):
+        return
+    ended = data.pop("idle_since", None)
+    if ended is None or now - ended > BREAK_SECONDS:
+        data["busy_since"] = now
+
+
+def _session_ends(data, run_id, now) -> None:
+    if not _others_working(data, run_id):
+        data["idle_since"] = now
+
+
 def _attribute_window(data, five, resets, now) -> None:
     """Take a 5-hour figure into account: keep it with the last reading and
     split its rise between the runs (``--window-budget``).
@@ -205,6 +248,7 @@ def _attribute_window(data, five, resets, now) -> None:
     else:
         new_window = old - five > RESET_DROP
     last["five_hour_at"] = now
+    _keep_reading(data, five if new_window else max(old, five), now, new_window)
     if new_window:
         last["five_hour_pct"], last["five_hour_resets"] = five, resets
         _start_over(data, "window_spent", "window_attributed_weight")
@@ -216,6 +260,8 @@ def _attribute_window(data, five, resets, now) -> None:
     for rid, part in _split_rise(data, "window_attributed_weight").items():
         run = data["runs"][rid]
         run["window_spent"] = run.get("window_spent", 0.0) + (five - old) * part
+        if "window_total" in run:  # not in a run from before it was kept
+            run["window_total"] += (five - old) * part
 
 
 def _attribute(data, pct, resets, now, five=None, five_resets=None, run_id=None,
@@ -286,9 +332,11 @@ def week_summary(data, now=None) -> dict:
 
 def read_runs(path=None, agent=None) -> dict:
     """The runs in the ledger: ``{run_id: {spent, week_spent, window_spent,
-    windows, cap, key, budget, window_budget, use_leftover, retry_at, active,
-    finished, agent}}``; ``windows`` are the 5-hour windows the run counted
-    (None for a run from before they were recorded).
+    window_total, weight, model, windows, cap, key, budget, window_budget,
+    use_leftover, retry_at, active, finished, agent}}``; ``windows`` are the
+    5-hour windows the run counted and ``window_total`` the percent it spent
+    in all of them (None for a run from before they were recorded), ``model``
+    is what its sessions reported, or None.
 
     Without ``path`` or ``agent``: the runs of every agent's pool together;
     ``agent`` says which pool a run's figures belong to (runs from before
@@ -312,6 +360,10 @@ def read_runs(path=None, agent=None) -> dict:
             "week_spent": round(run.get("week_spent", 0.0), 2),
             "window_spent": (round(run.get("window_spent", 0.0), 2) if window_open
                              else 0.0),
+            "window_total": (None if run.get("window_total") is None
+                             else round(run["window_total"], 2)),
+            "weight": round(run.get("weight", 0.0), 4),
+            "model": run.get("model"),
             "windows": run.get("windows"),
             "cap": run.get("cap"),
             "key": run.get("key") or rid,
@@ -353,10 +405,12 @@ def reading_as_usage(last, now, max_age, with_window=False):
 
 
 class Ledger:
-    """This run's entry in the shared ledger."""
+    """This run's entry in the shared ledger. With ``entry=False`` nothing is
+    kept about it: it only reads, asks and records readings for the runs."""
 
-    def __init__(self, run_id, path=None, clock=time.time, key=None):
+    def __init__(self, run_id, path=None, clock=time.time, key=None, entry=True):
         self.run_id = run_id
+        self.entry = entry
         self.key = key or run_id
         self.budget = None  # the key's weekly budget, in weekly percent
         self.window_budget = None  # its 5-hour budget, in percent of the window
@@ -373,6 +427,7 @@ class Ledger:
         self._messages = {}  # message id -> cost, for the session running now
         self._flushed_at = 0.0
         self.cap = None
+        self.model = None  # what the sessions reported
         self.spent = 0.0
 
     @property
@@ -384,7 +439,13 @@ class Ledger:
         with self._lock, _locked(self.path):
             data = _load(self.path)
             now = self.clock()
+            if not self.entry:
+                change(data, {})
+                _prune(data, now)
+                _save(self.path, data)
+                return
             run = data["runs"].setdefault(self.run_id, {"spent": 0.0, "weight": 0.0,
+                                                        "window_total": 0.0,
                                                         "attributed_weight": 0.0,
                                                         "window_attributed_weight": 0.0})
             run["pid"] = os.getpid()
@@ -396,6 +457,7 @@ class Ledger:
             run["window_budget"] = self.window_budget
             run["use_leftover"] = self.use_leftover
             run["retry_at"] = self.retry_at
+            run["model"] = self.model or run.get("model")
             run["windows"] = self.windows
             run["window_state"] = self.window_state
             change(data, run)
@@ -463,9 +525,18 @@ class Ledger:
             self._messages = {}
 
         def change(data, run):
+            if active and not run.get("active"):
+                _session_begins(data, self.run_id, self.clock())
+            elif run.get("active") and not active:
+                _session_ends(data, self.run_id, self.clock())
             run["active"] = active
 
         self._safe_update(change)
+
+    def set_model(self, model) -> None:
+        """The model a session says it runs on; written with the next update."""
+        if isinstance(model, str) and model:
+            self.model = model
 
     def message(self, message) -> None:
         """Count one stream-json assistant message (repeats of an id replace it)."""
@@ -518,6 +589,13 @@ class Ledger:
         five_hour_resets, five_hour_at``; or None."""
         return _load(self.path).get("last")
 
+    def window_readings(self) -> tuple:
+        """The 5-hour readings of the last 20 minutes in the current window,
+        ``[[at, percent], ...]``, and since when sessions have been going on
+        (or None)."""
+        data = _load(self.path)
+        return data.get("window_readings") or [], data.get("busy_since")
+
     def claim_request(self, interval) -> bool:
         """May this run ask for the usage now? Only one run does per
         ``interval`` seconds, and only when none got an answer since: more
@@ -551,6 +629,8 @@ class Ledger:
 
     def finish(self) -> None:
         def change(data, run):
+            if run.get("active"):
+                _session_ends(data, self.run_id, self.clock())
             run["active"] = False
             run["finished"] = True
 

@@ -887,7 +887,7 @@ def test_run_now_starts_an_idle_queue_with_this_task(live, conn, make_task, call
     assert live.runner.last_stop["trigger"] == "run-now"
 
 
-def test_run_now_waits_for_a_slot_when_the_queue_is_busy(live, conn, make_task, calls,
+def test_run_now_starts_at_once_when_every_slot_is_taken(live, conn, make_task, calls,
                                                          task_plans):
     first = make_task("first", priority="high")
     high = make_task("high", priority="high")
@@ -897,10 +897,12 @@ def test_run_now_waits_for_a_slot_when_the_queue_is_busy(live, conn, make_task, 
     assert live.runner.start("away")
     wait_for(lambda: tasks.get(conn, first)["status"] == "running")
     data = run_now(live, last).json()
-    assert not data["started"]
-    assert "starts when a running task makes room" in data["message"]
+    assert not data["started"]  # the queue ran already
+    assert data["message"] == ('The task starts in a moment, next to "first". They share '
+                               "the same 5-hour window, so it fills faster.")
     assert live.runner.trigger == "run-now"
-    assert tasks.get(conn, last)["status"] == "queued"
+    wait_for(lambda: last in ran(calls))
+    assert tasks.get(conn, first)["status"] == "running"
     live.runner.wait(30)
     assert ran(calls) == [first, last, high]
     assert tasks.get(conn, first)["status"] == "done"  # not interrupted

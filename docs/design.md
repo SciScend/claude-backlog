@@ -150,10 +150,12 @@ files, never in its log text:
   (`--limits-file`, read again during the run), the status file
   (`--status-file`), the session file (`--session-file`) and the events
   file (`--events-file`, below).
-- JSON on stdout: `--usage-json` (the usage bars), `--runs-json` (what each
-  run spent of the week and, `window_spent`, of the current 5-hour window,
-  and `windows`, the 5-hour windows it counted, from the ledger) and
-  `--capabilities`.
+- JSON on stdout: `--usage-json` (the usage bars, the last reading of a
+  5-hour window, and the figures of the rule for extra tasks, section 5), `--runs-json` (what each run spent of the
+  week and, `window_spent`, of the current 5-hour window, `window_total`,
+  the same over all its windows, `weight`, its tokens priced in US dollars,
+  `model`, the model its sessions reported, and `windows`, the 5-hour
+  windows it counted, from the ledger) and `--capabilities`.
 - The events file: one JSON object per line, appended as things happen,
   each with `time` (epoch seconds) and `event`:
   - `wait`: nightshift sleeps; `reason` is `5-hour`, `window-limit`,
@@ -233,6 +235,19 @@ Changes backlog needed from nightshift so far, all made in nightshift:
    When the last one is used up the run exits `4` at once, without waiting
    for the reset, and with `-w N` a wait for a reset uses up none of
    `--max-retries`.
+11. What the history needs (protocol 5; section 5, "The history of the
+   usage"): `weight`, `window_total` and `model` per run in `--runs-json`;
+   `five_hour_at` and `weekly_at` (when each figure was read) and
+   `requested` (whether this call asked for the usage) in `--usage-json`;
+   and `--usage-request`, which says whether `--usage-json` may ask:
+   `always` as before, `never` (only the ledger's last reading), or
+   `shared`, which follows the rule of the runs: a recent reading of a run
+   will do, only one process asks per interval, and the answer goes into
+   the ledger for the runs.
+12. The figures of the rule for extra tasks (protocol 6; section 5, "Extra
+   tasks near the end of a window"): `extra_task` in `--usage-json`, and in
+   the ledger the 5-hour readings of the last 20 minutes and since when
+   sessions have been going on.
 
 ## 3. The board
 
@@ -274,12 +289,14 @@ time and keeps every group's label above its cards.
   task form can put a task here.
 - **Queue**: what will run, in the order shown, top first. A task marked
   "waits for ..." is skipped until the task it starts after is done
-  (section 6, "Tasks on the same project"). It has three priority groups:
+  (section 6, "Tasks on the same project"). One marked "waits for ... (same
+  files)" or "(files unknown)" was left out because of a running task of its
+  repository (section 4, "Several tasks at once"). It has three priority groups:
   High, Normal, Low. Dragging a card moves it within a group or into
   another group; that is how priority is changed. Arrows on the card ("to
   top", "up", "down") do the same without dragging.
 - **Running**: the tasks being worked on (up to the "Parallel tasks"
-  setting): the time it has worked so far, which 5-hour window, how much of the week the
+  setting, and up to 2 more started by hand): the time it has worked so far, which 5-hour window, how much of the week the
   task has spent against its weekly budget, and the last lines of its
   log, updated live. While nightshift waits out a limit (a 5-hour reset,
   the common 5-hour ceiling, the tasks' weekly line, a busy usage
@@ -621,6 +638,14 @@ saves all tabs; a field that is not valid opens its tab.
   points early the tasks stop in each window (`window_margin` 3,
   `week_margin` 1); and the weekly budget of a task that has none of its own, % (`budget`,
   default 25): section 4, "Ceilings and budgets".
+- Extra tasks near the end of a window (Usage, not a setting): one line for
+  Claude, and one for Codex if it has windows, for the last 28 days or since
+  the log began (section 5, "Extra tasks near the end of a window"): "Last 14
+  days: 41 windows with tasks. Extra tasks would have started in 3 and saved
+  ~2% of the week (~4% more only moved forward)." It names windows whose
+  result is not known, and says so when nothing has been recorded so far. A
+  click opens the list of the windows with a start: date, usage at the first
+  start, what was left at the reset, and saved or moved forward.
 - Start when away: on/off (default on), and after how many minutes of
   screensaver (default 15).
 - When I come back to a run that started by itself: stop now (default) or
@@ -720,13 +745,48 @@ the top of the queue with High priority, as with Run next, and:
 
 - when the queue is idle, the queue starts with it, and goes on with the
   other tasks after it, as after Run now in the header;
-- when the queue runs, nothing is stopped. The task starts at once if a
-  slot is free, or else at the next free slot. A run that started because I was away
-  becomes mine, as with Run now in the header.
+- when the queue runs, nothing is stopped, and the task starts at once,
+  next to the tasks that run, also when every slot of "Parallel tasks" is
+  taken. At most 2 tasks run above that setting this way. A run that
+  started because I was away becomes mine, as with Run now in the header.
 
-The message after the click says which of these happened. It also says when
-the task will not start in this run: the queue is stopping, or the pool of
-the task's agent has no room. The task then stays at the top of the queue.
+A task started this way is an ordinary running task: it goes on after a
+5-hour reset, and Pause, Stop now, Stop after this task, "until" and
+coming back apply to it as to every other. When a task ends, the queue
+starts no new one until fewer than "Parallel tasks" run.
+
+The task does not start, and stays at the top of the queue, when:
+
+- the queue is stopping, or the "until" time has passed;
+- the pool of its agent has no room in this run;
+- a running task of the same agent waits at a limit that all tasks share
+  (`5-hour`, `window-limit`, `weekly` or `reserve` in its events file,
+  section 2): a second task would only wait as well;
+- 2 tasks above "Parallel tasks" run already;
+- it works in a folder outside git that a running task works in. This one
+  starts as soon as the folder is free, also when another task still holds
+  the normal slot.
+
+Before a start next to a task of the same repository, the server compares
+the files of the two (section 6, "Tasks on the same project", rule 4). When
+they share files, or when it cannot tell, nothing starts and nothing moves:
+the answer to the request holds the running tasks and the files, and the
+board asks with a dialog:
+
+- **Start now** sends the request again with `confirmed`, the ids of the
+  tasks that the dialog named. The server decides again; an overlap with a
+  task that is not among them is a new question. So a page that knows
+  nothing of the question cannot skip it.
+- **Start after it** sets "start after" to that task. A task that has run
+  before has a fixed "start after", so the dialog leaves this out.
+- **Cancel** changes nothing.
+
+The message after the click says which of these happened. After a start
+next to a task of the same agent it also says that the tasks share the
+5-hour window, so it fills faster.
+
+Only the runner's loop starts tasks. Run now records the wish under the
+runner's lock and wakes the loop, so two quick clicks start a task once.
 
 A task that waits for another task, or rests until its budget allows it
 again, cannot start now. Its button is disabled, with the reason as the
@@ -1006,7 +1066,9 @@ same time. The runner keeps that many going: when one ends, the next
 runnable task starts. Running in parallel does not buy more usage: all
 tasks draw on the same 5-hour window and the same weekly pool, so the
 window just runs out sooner. What it buys is that a long task no longer
-holds up the short ones behind it.
+holds up the short ones behind it. **Run now** on a task can start up to 2
+more by hand (above, "Run now on a task"); the queue itself never goes
+above the setting.
 
 Each task has its own weekly budget (above), so parallel tasks do not
 take each other's share. The budget is enforced during a session too: a
@@ -1023,8 +1085,15 @@ Which tasks may run together:
   has its own worktree and branch. Git commands on one repository (making
   a worktree, committing leftovers) are serialized, so they do not
   collide on the repository's locks.
-- Two tasks in the same folder that is not a git repository never run
-  together; the second waits for a free slot after the first.
+- In the same repository the queue leaves out a task that will probably
+  change the same files as a running one, or when it cannot tell (section
+  6, "Tasks on the same project", rule 4), and looks at the next one. The
+  task keeps its place, its card says for whom it waits, and it starts when
+  the other task has ended. When nothing else can run, the slot stays
+  empty; the run goes on, since a task still runs. Run now asks me instead.
+- Two tasks in the same folder that is not a git repository, or in a folder
+  and one inside it, never run together, not by hand either; the second
+  waits for the first.
 - A task that starts after another one waits until that one is done, as
   before.
 
@@ -1080,7 +1149,9 @@ be changed by dragging without rewriting files.
 `exit_code`, `result`, `log_path`, `trigger` (`run-now` or `away`),
 `spent` (weekly percent the attempt spent, from nightshift's ledger),
 `session` (`continued` or `fresh`) and `session_note` (the session id it
-continued, or why it started fresh), section 6, "Continuing the session".
+continued, or why it started fresh), section 6, "Continuing the session";
+`agent`; `waited` (seconds nightshift waited out limits); and, for the
+history (below), `weight`, `window_spent`, `worked`, `model` and `effort`.
 
 An attempt from when a task could have a 5-hour budget may have the result
 `window-budget` (exit `8`); it is still shown, and the next attempt still
@@ -1098,6 +1169,169 @@ unfinished task keeps its place, so a high-priority one is picked up again
 first, in the same run too (when its rest is over, for example). There are
 no turns: a task works until it is done or its windows are used up (section
 4, "How long a task may work").
+
+### The history of the usage
+
+Backlog keeps for good what each attempt used and how each 5-hour window
+ended. It is only recorded: nothing starts because of it, and the board uses
+it only for the line of the next part. It is there because two things are planned that need a history
+which nothing else keeps: extra tasks near the end of a 5-hour window whose
+usage would be lost, and perhaps forecasts on the cards. nightshift's ledger
+forgets a run 7 days after it ended, and nobody recorded how a window ended.
+All values are numbers, ids and codes.
+
+**Per attempt**, in `runs`, when it ends, whatever its result:
+
+| Column | Meaning |
+|---|---|
+| `weight` | its tokens priced in US dollars; Claude's exact cost for every session that ended by itself |
+| `spent` | weekly percent (as before) |
+| `window_spent` | 5-hour percent, summed over all windows it worked in, so it can be above 100 |
+| `worked` | seconds it worked, without the waits. Empty when that is not known: no events were recorded, or the computer slept during the attempt. An attempt from before waits were recorded has none |
+| `agent`, `model`, `effort` | what they were for this attempt, since the task's settings can change later. `model` is the one the session reported, else the one that was asked for; `effort` the one that was asked for. Empty: the agent's own default, which is not known |
+
+An attempt that was running when the service died is recorded at the next
+start; it worked until the service last saw it (`activity`, below). Deleting
+a task still deletes its attempts; the windows stay.
+
+**Per 5-hour window and agent**, in `windows`, one row for each window in
+which the queue ran for that agent: a task of the agent ran, or the queue
+was on and held one.
+
+| Column | Meaning |
+|---|---|
+| `agent`, `resets_at` | which window; reset times that differ by less than 30 minutes are the same window |
+| `five_hour_pct`, `read_at` | the last 5-hour percent before the reset, and when it was read |
+| `weekly_pct`, `weekly_read_at`, `weekly_resets`, `weekly_line`, `window_cost` | the week with that reading: usage, when it was read, reset, where the tasks' weekly line was (100 less what is kept, before the margin), and what a full window costs in weekly percent |
+| `window_limit`, `window_margin` | the 5-hour ceiling and margin in the last 5 minutes |
+| `could_start`, `could_start_code` | 1 when, at the last reading, a queued task could have run next to the running ones; else 0 and why (below) |
+| `minutes_worked`, `minutes_waited`, `minutes_idle`, `minutes_unknown` | of the 300 minutes: at least one task worked; tasks ran but all waited; none ran; the computer slept while the queue was on |
+| `asked_at` | when the service asked for the usage itself, or empty |
+| `closed_at` | when the row was completed, after the reset |
+
+The check behind `could_start` is the one of "Run now on a task" (section
+4). The codes: `queue-empty` (no task of this agent in the queue),
+`not-running` (there are, but the queue is off), `resting` (they all wait for
+another task or rest), `stopping`, `no-pool`, `folder`, `same-files`,
+`files-unknown`, `limit-wait` (a running task waits at a limit that all
+share) and `too-many` (2 above "Parallel tasks" run). With several tasks that
+could not start, it is the code of the first in the queue.
+
+**The last reading** must be from the last 5 minutes before the reset. The
+service looks at the ledger during those minutes (`--usage-request never`)
+and at what the board has read. If there is no such reading 90 seconds
+before the reset, it asks itself, once per window and agent
+(`--usage-request shared`). `asked_at` is stored before the request, so a
+restart does not lead to a second one. When the request fails, the computer
+slept or the service was off, the row stays without the figures: nothing is
+estimated. A window that is not known (no run and no board read its reset
+time while the queue ran) gets no row, and a pool without a 5-hour window has
+none.
+
+**The minutes** come from the table `activity`: per agent the intervals in
+which the queue was on, with `state` `work`, `wait`, `none` or `slept`. The
+service extends the current interval every 30 seconds and when the runner
+changes, so a restart, a crash or a deleted task loses at most that much, and
+a window that spans a restart adds up. `minutes_idle` is the rest of the
+window.
+
+This runs in a thread of the service (`history.Recorder`), apart from the
+runner. An error in it is logged and never reaches a task. With the queue off
+and no window open it starts no process and makes no request.
+
+### Extra tasks near the end of a window
+
+Near the end of a 5-hour window usage can be lost although tasks wait. A rule
+says when one extra task could start then. **It starts nothing yet**: it is
+evaluated and logged, and Settings, Usage sums up what it would have saved.
+
+Why log first: one task after the other normally fills a window, and with a
+full queue the week runs out before the windows do. An extra task then only
+uses the same usage earlier. It really saves usage only when the week is
+behind near its end, or when the tasks work slowly. How often that happens is
+not known.
+
+**The rule**, per agent:
+
+```
+T     = minutes until the 5-hour reset
+rate  = rise of the 5-hour percent over the last 20 minutes / 20
+        (1.2 per minute until a task has worked for 20 minutes)
+spare = 5-hour ceiling - margin - usage now - rate x T
+loose = weekly line less its margin - weekly usage now
+        > windows after this one until the weekly reset
+          x window_cost x (ceiling - margin) / 100
+
+one extra task may start if
+  10 <= T <= 45, spare >= 10, loose,
+  the last reading is under 5 minutes old,
+  no running task waits at a limit,
+  the user did not come back in the last 30 minutes,
+  a task that may run next to the others is in the queue,
+  the last extra task was 10 minutes ago or more,
+  fewer than 3 tasks run
+```
+
+- "Windows after this one" is a fraction, (weekly reset - 5-hour reset) / 5
+  hours, at least 0. A 5-hour ceiling of 100 means that no margin applies.
+- `loose` says that the week will not run out anyway: more is left of it than
+  the windows after this one can use. Only then is usage saved that would
+  otherwise be lost for good. When the week's figures are not known it is not
+  loose.
+- "The last extra task" is the last logged start, and logged starts of the
+  windows still open count as running tasks: the next one must also fit next
+  to them.
+
+**Who does what.** nightshift calculates: `extra_task` in `--usage-json` has
+`minutes_left`, `rate`, `rate_measured`, `spare`, `loose`, `allowed` and
+`code`, the first condition on the figures that fails, or null. The same
+without `loose` is in `allowed_any_week` and `code_any_week`. Its codes, in
+the order of the rule: `no-window`, `too-early`, `too-late`, `no-spare`,
+`not-loose`, `old-reading`. For the rate the ledger keeps the readings of the
+current window from the last 20 minutes (a new window begins with none), and
+since when sessions have been going on; a break of up to 2 minutes, from one
+task to the next, does not count as one. Backlog adds what only it knows:
+`limit-wait`, `came-back` (the screensaver went off), the codes of
+`could_start` (above) and `queue-starts` when no task can run next to the
+others as an extra one, `recent-start` and `too-many`. `queue-starts`: fewer
+tasks than "Parallel tasks" run, so the queue starts the task itself.
+
+**When.** In the thread of the history, at each new reading in the ledger
+while at least one task of the agent runs (with none the queue starts one
+anyway). It looks once a minute (`--usage-request never`, no request), and
+only between 45 and 10 minutes before the reset: outside them the answer is
+known.
+
+**The log** is the table `extra_tasks`: `window_id`, `agent`, `at`, `code`
+(null: it would have started a task), `code_loose` (the same with `loose`
+required), `five_hour_pct`, `rate`, `spare`, `minutes_left`, `loose`,
+`task_id` and `running` (how many tasks of the agent ran). There is one row
+for each start, and at most one per window for "would not start", with the
+last evaluation. Starts follow the rule without `loose`, so the log also says
+what extra tasks would do in a week that is not loose; `loose` tells them
+apart.
+
+**What a window would have gained**, once it is over:
+
+- gain = the smaller of what was left (ceiling - margin - last percent before
+  the reset) and what the extra tasks could have used (for each: rate per
+  running task at its start x minutes left), at least 0;
+- in percent of the week: gain x window_cost / 100;
+- *saved* if the week was loose at the first start, otherwise *moved
+  forward*: the same usage, only earlier.
+
+A window whose last percent is not known is counted as unknown, not as 0.
+This is worked out from the log when it is shown and stored nowhere.
+
+**How to decide after 4 weeks** (from the line in Settings, Usage; its
+percentages are the sum of all its weeks, so divide by 4):
+
+- 3% of a week or more saved per week on average, in at least 3 windows:
+  build the automatic start;
+- under 1%: drop the rule;
+- between: log for 4 more weeks.
+
+What only moved forward does not count.
 
 ### Task files (import and export)
 
@@ -1307,7 +1541,21 @@ branches can conflict when both are merged. Five rules handle that:
    has run, the ones its prompt names. A task that already starts after
    another one gets no hint, and neither does one whose prompt names no
    files. It is only a hint: tasks stay independent unless I choose
-   otherwise. Before a prompt exists, the new task form lists the
+   otherwise.
+
+   **To run at the same time** the same files decide, with no model
+   (section 4, "Several tasks at once" and "Run now on a task"). A task's
+   files are those its prompt names and those its branch changed, for a
+   running task also the uncommitted changes in its worktree (without new
+   temporary files, which are never committed). A new file of one task that
+   the other one's prompt names counts too. Two tasks *overlap* when they
+   have a file in common; it is *unknown* when no files are known for one of
+   them. The queue starts neither kind next to the other task; Run now asks.
+   Tasks of different repositories need no check. Every file counts the same,
+   also one that nearly every task changes, such as a changelog. A guess it
+   stays: a task may change files that nothing named.
+
+   Before a prompt exists, the new task form lists the
    unmerged tasks of the repository (section 3), and the `/backlog` skill
    checks `claude-backlog list -C <folder>` (section 7).
 5. **Resolving a conflict with Claude.** For a done task, each conflict
@@ -1737,6 +1985,30 @@ Decided in review (2026-10-18):
     effect and are not turned into another one, since no value of "keep for
     me" means the same. nightshift keeps `--threshold` for use on its own, so
     the protocol stays the same.
+20. **Run now starts at once; tasks of one repository run together with
+    care** (2026-12-23). A long task can hold the only slot for hours, and
+    Run now on a second one only put it first in line. Now it starts next to
+    the running tasks, at most 2 above "Parallel tasks": a fixed number, not
+    a setting, since more tasks only fill the same 5-hour window faster. The
+    queue itself still never goes above the setting. Nothing can break in
+    the base branch, as each task has its own branch and I merge, but every
+    merge conflict costs another task or my time. So the files that rule 4
+    of section 6 already found for the hint now also decide what runs
+    together: the queue leaves a task out, Run now asks. "Unknown" counts as
+    an overlap for the queue, because a wait costs less than a conflict.
+    This replaces what item 8 says of tasks of the same repository.
+    Rejected: starting extra tasks automatically, and forecasts of how long
+    the window lasts.
+21. **A history first, before any rule for extra tasks** (2026-12-23). Item
+    20 rejected starting tasks automatically and forecasts, because nothing
+    says how often usage is lost at a reset or how much a task uses. Now that
+    is recorded (section 5, "The history of the usage"), with no effect on
+    the queue or the board. A rule can be judged against it later.
+22. **A rule for extra tasks that only logs** (2026-12-23). Item 20 rejected
+    starting tasks automatically. Whether that is worth building is measured
+    first: the rule is evaluated and logged for about 4 weeks (section 5,
+    "Extra tasks near the end of a window", with the numbers to decide by).
+    There is no setting to switch it on.
 
 ## 15. Other agents (Codex)
 

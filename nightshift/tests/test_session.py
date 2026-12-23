@@ -3,6 +3,7 @@ import sys
 
 import pytest
 
+from claude_nightshift.ledger import Ledger, read_runs
 from claude_nightshift.session import (
     SessionResult,
     classify,
@@ -165,3 +166,16 @@ def test_claude_writing_about_limits_is_not_a_limit():
 def test_the_limit_notice_is_recognised_by_its_text_too():
     notice = {"type": "assistant", "message": LIMIT_NOTICE["message"]}
     assert is_limit_message(notice)
+
+
+def test_the_model_a_session_reports_goes_into_the_ledger():
+    ledger = Ledger("t-1")
+    ledger.start()
+    init = {"type": "system", "subtype": "init", "model": "claude-opus-5-6",
+            "session_id": "s"}
+    # A sub-agent may use another model; the session's own is the one to keep.
+    other = {"type": "assistant", "message": {
+        "id": "m", "model": "claude-haiku-5-5", "usage": {"output_tokens": 10}}}
+    run_session(stream(init, other, result(1)), ledger=ledger)
+    ledger.finish()
+    assert read_runs()["t-1"]["model"] == "claude-opus-5-6"

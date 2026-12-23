@@ -9,8 +9,9 @@ import pytest
 from claude_nightshift import agents, budget, cli, events, ledger
 from claude_nightshift.usage import Usage
 
-from claude_backlog import runner, settings, tasks, usage
+from claude_backlog import extra, runner, settings, tasks, usage
 from claude_backlog.runner import Runner
+from claude_backlog.server import Service
 from test_runner import FakeInhibitor
 
 
@@ -52,6 +53,100 @@ def test_the_board_reads_the_windows_a_run_counted(monkeypatch, tmp_path):
     run.start()
     run.set_windows(2, {"parts": 0.4})
     assert usage.read_runs()["t-1"]["windows"] == 2
+
+
+def test_the_board_reads_what_a_run_used(monkeypatch, tmp_path):
+    """--runs-json of the real nightshift gives what the history keeps, and
+    --usage-request never its last reading, with the time it was read."""
+    monkeypatch.setenv("NIGHTSHIFT_LEDGER_PATH", str(tmp_path / "ledger.json"))
+    monkeypatch.setenv("CLAUDE_BACKLOG_NIGHTSHIFT",
+                       f"{sys.executable} -m claude_nightshift")
+    now = time.time()
+    clock = [now - 4000]
+    run = ledger.Ledger("t-1", key="t", clock=lambda: clock[0])
+    run.start()
+    run.set_model("claude-x")
+    run.session(True)
+
+    def read(five, resets):
+        run.observe(Usage(weekly_pct=20.0, weekly_resets=now + 86400,
+                          five_hour_pct=five, five_hour_resets=resets, source="test"))
+
+    read(40, now - 3000)
+    read(60, now - 3000)
+    clock[0] = now - 100
+    read(1, now + 200)
+    read(16, now + 200)
+    run.result({"total_cost_usd": 2.5})
+    run.session(False)
+    run.finish()
+    used = usage.read_runs()["t-1"]
+    assert (used["weight"], used["window_total"], used["model"]) == (2.5, 35.0, "claude-x")
+    last = usage.ask_usage(["-t", "100", "--reserve", "50", "--usage-request", "never"])
+    assert last["requested"] is False
+    assert last["five_hour_pct"] == 16 and last["five_hour_resets"] == now + 200
+    assert last["five_hour_at"] == last["weekly_at"] == pytest.approx(now - 100)
+    assert last["shares"]["ceiling"] < 100 and last["window_cost"] > 0
+
+
+def test_the_figures_for_an_extra_task_come_from_the_real_nightshift(
+        conn, tmp_path, monkeypatch):
+    """With the options the service passes, and with every field that the log
+    of extra tasks keeps (design section 5)."""
+    monkeypatch.setenv("NIGHTSHIFT_LEDGER_PATH", str(tmp_path / "ledger.json"))
+    monkeypatch.setenv("NIGHTSHIFT_STATE_PATH", str(tmp_path / "state.json"))
+    monkeypatch.setenv("CLAUDE_BACKLOG_NIGHTSHIFT",
+                       f"{sys.executable} -m claude_nightshift")
+    now = time.time()
+    clock, resets = [now], now + 30 * 60
+    run = ledger.Ledger("t-1", key="t", clock=lambda: clock[0])
+    clock[0] = now - 1500
+    run.start()
+    run.session(True)
+    for back, five in ((1500, 20), (1260, 20), (60, 30)):
+        clock[0] = now - back
+        run.observe(Usage(weekly_pct=20.0, weekly_resets=resets + 3600, five_hour_pct=five,
+                          five_hour_resets=resets, source="test"))
+    settings.update(conn, {"window_limit": 70, "window_margin": 5, "week_margin": 2})
+    service = Service(usage=object())
+    try:
+        args = service._recorder_args("claude")
+        codex = service._recorder_args("codex")
+    finally:
+        service.close()
+    assert codex[:2] == ["--agent", "codex"] and codex[-6:] == args[-6:]
+    data = usage.ask_usage([*args, "--usage-request", "never"])
+    figures = data["extra_task"]
+    assert set(figures) == {"minutes_left", "rate", "rate_measured", "spare", "loose",
+                            "allowed", "code", "allowed_any_week", "code_any_week"}
+    assert figures["rate"] == pytest.approx(0.5) and figures["rate_measured"]
+    assert figures["spare"] == pytest.approx(70 - 5 - 30 - 15, abs=0.2)
+    assert figures["allowed"] and figures["loose"] is True and figures["code"] is None
+
+    class Queue:
+        running_of = staticmethod(lambda agent: 1)
+        waits_at_limit = staticmethod(lambda agent: False)
+        busy_ids = staticmethod(lambda: ["t"])
+        extra_task = staticmethod(lambda conn, agent, logged: ({"id": "next"}, None))
+
+    conn.execute("INSERT INTO windows (id, agent, resets_at) VALUES (1, 'claude', ?)",
+                 (resets,))
+    window = conn.execute("SELECT * FROM windows").fetchone()
+    extra.evaluate(conn, Queue(), window, data, None, now)
+    row = conn.execute("SELECT * FROM extra_tasks").fetchone()
+    assert (row["code"], row["code_loose"], row["task_id"]) == (None, None, "next")
+    assert (row["five_hour_pct"], row["loose"], row["running"]) == (30, 1, 1)
+
+
+def test_the_codes_outside_the_time_of_the_rule_are_nightshifts():
+    from claude_nightshift.extra import LEAST_MINUTES, MOST_MINUTES, figures
+    given = {"readings": [], "busy_since": None, "ceiling": 80, "margin": 3,
+             "week_stop": 99, "window_cost": 8}
+    codes = [figures(Usage(weekly_pct=5, weekly_resets=1e6, five_hour_pct=5,
+                           five_hour_resets=resets, source="test"), 0, 0, **given)["code"]
+             for resets in (None, (MOST_MINUTES + 1) * 60, (LEAST_MINUTES - 1) * 60)]
+    assert tuple(codes) == extra.OUTSIDE
+    assert (LEAST_MINUTES, MOST_MINUTES) == extra.MINUTES
 
 
 def test_the_real_nightshift_reads_every_limit(conn, plain_dir, tmp_path):

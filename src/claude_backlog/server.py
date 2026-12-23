@@ -34,6 +34,7 @@ from claude_backlog import (
     conflicts,
     db,
     draft,
+    extra,
     gitops,
     merging,
     paths,
@@ -42,6 +43,7 @@ from claude_backlog import (
     settings,
     tasks,
 )
+from claude_backlog.history import Recorder
 from claude_backlog.presence import Watcher
 from claude_backlog.prompt import decisions_count
 from claude_backlog.runner import WEEK_LIMIT, Runner, write_limits
@@ -87,6 +89,7 @@ class Service:
         self._drafts: list[threading.Thread] = []
         self._closing = threading.Event()
         self._retries = None
+        self._recorder = None
 
     def _share_args(self) -> list[str]:
         conf = settings.get_all(self.conn())
@@ -96,6 +99,15 @@ class Service:
         conf = settings.get_all(self.conn())
         return ["--agent", "codex", "-t", f"{WEEK_LIMIT:g}",
                 "--reserve", f"{conf['codex_reserve']:g}"]
+
+    def _recorder_args(self, agent) -> list[str]:
+        """The same with the limits at which the tasks stop: nightshift's
+        figures for extra tasks need them."""
+        conf = settings.get_all(self.conn())
+        share = self._share_args if agent == "claude" else self._codex_share_args
+        return [*share(), "--window-threshold", f"{conf['window_limit']:g}",
+                "--window-margin", f"{conf['window_margin']:g}",
+                "--week-margin", f"{conf['week_margin']:g}"]
 
     def codex_usage_state(self, force=False) -> dict | None:
         """Codex's usage for the board, or None when Codex is not installed."""
@@ -152,6 +164,17 @@ class Service:
         self._retries = threading.Thread(target=loop, name="draft-retries", daemon=True)
         self._retries.start()
 
+    def start_recorder(self) -> None:
+        """Keep the history of the usage (design section 5) in the background,
+        until close()."""
+        read = {"claude": self.usage, "codex": self.codex_usage}
+        self._recorder = Recorder(
+            self.conn, self.runner, self._recorder_args,
+            lambda agent: getattr(read[agent], "value", None),
+            came_back_at=lambda: getattr(self.watcher, "came_back_at", None))
+        self.runner.on_change = self._recorder.wake
+        self._recorder.start()
+
     def wait_drafts(self, timeout=60) -> None:
         with self._conns_lock:
             threads = list(self._drafts)
@@ -183,6 +206,8 @@ class Service:
         self._closing.set()
         if self._retries:
             self._retries.join(5)
+        if self._recorder:
+            self._recorder.stop()
         with self._conns_lock:
             for conn in self._conns:
                 conn.close()
@@ -506,14 +531,17 @@ def task_action(request, data):
     if action == "run-next":
         tasks.move(conn, task_id, "queued", 1, 0)
     elif action == "run-now":
-        # Like Run next, and the queue starts with it, or it gets the next slot.
+        # Like Run next, and the queue starts with it, or it starts next to the
+        # running tasks. "confirmed": the ids of the running tasks that I agreed
+        # to run it next to, although they may change the same files.
         problem = tasks.run_now_problem(conn, task) or protocol_problem()
         if problem:
             raise tasks.TaskError(problem)
-        tasks.move(conn, task_id, "queued", 1, 0)
-        started, message = svc.runner.run_now(conn, task_id)
-        return {"task": tasks.get(conn, task_id), "started": started,
-                "message": message}
+        confirmed = data.get("confirmed") or []
+        if not isinstance(confirmed, list):
+            raise tasks.TaskError("confirmed must be a list of task ids")
+        result = svc.runner.run_now(conn, task_id, [str(c) for c in confirmed])
+        return {"task": tasks.get(conn, task_id), **result}
     elif action == "hold":
         tasks.move(conn, task_id, "hold")
     elif action == "pause":
@@ -654,6 +682,11 @@ def put_settings(request, data):
     if result["budget"] != before["budget"]:
         tasks.wake_resting(conn)
     return {"settings": result}
+
+
+def extra_tasks(request, _):
+    """What the rule for extra tasks would have saved (Settings, Usage)."""
+    return {"agents": extra.summary(_svc(request).conn(), time.time())}
 
 
 def refresh_usage(request, _):
@@ -955,6 +988,7 @@ def create_app(service: Service, on_shutdown=None) -> Starlette:
         Route("/api/stop", h(stop_run), methods=["POST"]),
         Route("/api/settings", h(put_settings), methods=["PUT"]),
         Route("/api/usage", h(refresh_usage), methods=["POST"]),
+        Route("/api/extra-tasks", h(extra_tasks)),
         Route("/api/projects", h(list_projects)),
         Route("/api/folders", h(list_folders)),
         Route("/api/project-info", h(project_info)),
@@ -1005,6 +1039,7 @@ def serve(port=None, db_path=None) -> None:
     service.resume_drafts()
     service.retry_drafts()
     service.start_draft_retries()
+    service.start_recorder()
     service.watcher = Watcher(service.runner, db_path)
     service.watcher.start()
     def shutdown():

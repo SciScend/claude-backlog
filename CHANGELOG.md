@@ -4,6 +4,38 @@
 
 First version.
 
+- Settings, Usage says what extra tasks near the end of a 5-hour window would
+  have saved in the last 28 days (design section 5, "Extra tasks near the end
+  of a window"). A rule is evaluated at each new usage reading while a task
+  runs, and only logged: it starts nothing and there is no setting to switch it
+  on. A click on the line lists the windows. "Saved" is usage that would have
+  been lost for good; "moved forward" would only have been used earlier.
+  - Database schema 19, nightshift protocol 6.
+- The database keeps a history of the usage (design section 5, "The history of
+  the usage"). Nothing is decided from it.
+  - Per attempt: its weight (tokens in US dollars), its percent of all the
+    5-hour windows it worked in, its working time without waits, and the model
+    and effort it had. Older attempts get a working time only when their waits
+    were recorded.
+  - Per 5-hour window in which the queue ran, for Claude and Codex apart: the
+    last usage before the reset with the week's figures and the limits that
+    held, the minutes in which tasks worked, waited or did not run, and whether
+    one more task could have run. When no run read the usage in the last 5
+    minutes, the service asks once.
+  - Database schema 18, nightshift protocol 5.
+- **Run now** on a task starts it at once, next to the running tasks, also when
+  all "Parallel tasks" places are taken: at most 2 above that setting (design
+  section 14, item 20). Before, it only went to the top of the queue. The queue
+  itself does not go above the setting. The task stays at the top of the queue,
+  and the message says why, when the queue is stopping, its agent has no room in
+  this run, or a running task waits at a limit that all tasks share.
+- With "Parallel tasks" above 1, the queue no longer runs two tasks of one
+  repository together when they share a file, or when no files are known for one
+  of them. It looks at the files their prompts name and their branches changed,
+  also uncommitted ones. The task left out keeps its place, its card says for
+  whom it waits, and a later task that fits starts instead.
+- Run now asks before it starts a task that may change the same files as a
+  running one: "Start now", "Start after it" or Cancel.
 - The week has one common setting, "Keep for me" (design section 14, item
   19). The weekly "never above" is gone, for Claude and for Codex: the tasks
   may use everything that is not kept for you at the moment. Before, what is

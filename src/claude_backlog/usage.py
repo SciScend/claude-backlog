@@ -17,8 +17,8 @@ from pathlib import Path
 
 __all__ = ["NIGHTSHIFT_ENV", "PROTOCOL", "agent_available", "nightshift_command",
            "protocol_problem",
-           "events_path", "read_events", "read_runs", "read_wait", "resume_failed",
-           "worked_seconds", "RunsCache", "UsageCache"]
+           "ask_usage", "events_path", "read_events", "read_runs", "read_wait",
+           "resume_failed", "worked_seconds", "RunsCache", "UsageCache"]
 
 NIGHTSHIFT_ENV = "CLAUDE_BACKLOG_NIGHTSHIFT"
 
@@ -34,7 +34,7 @@ def nightshift_command() -> list[str]:
 # The protocol of nightshift's options, exit codes, files and JSON output
 # that this board is written for (claude_nightshift.events.PROTOCOL). Both
 # packages raise it together (design section 2, "The contract").
-PROTOCOL = 4
+PROTOCOL = 6
 
 
 @functools.cache
@@ -85,6 +85,18 @@ def read_runs(timeout=20) -> dict:
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return {}
     return data if result.returncode == 0 and isinstance(data, dict) else {}
+
+
+def ask_usage(args, timeout=30) -> dict | None:
+    """What ``--usage-json`` with ``args`` prints, also when it says that there
+    is no figure (``error``), or None when it could not be run."""
+    try:
+        result = subprocess.run([*nightshift_command(), "--usage-json", *args],
+                                capture_output=True, text=True, timeout=timeout)
+        data = json.loads(result.stdout or "null")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 # The reasons nightshift gives for a wait (claude_nightshift.events).

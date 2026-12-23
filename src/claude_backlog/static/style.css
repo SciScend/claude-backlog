@@ -895,6 +895,14 @@ details > summary:hover { color: var(--ink); }
 details .row { margin-top: var(--s3); }
 .actions { display: flex; justify-content: flex-end; gap: var(--s2); }
 .form-error { margin: 0; color: var(--alert); font-size: var(--t-sm); font-weight: 600; }
+.extra-tasks { display: grid; gap: var(--s2); font-size: var(--t-ui); }
+.extra-tasks p { margin: 0; }
+.extra-tasks summary { align-items: baseline; font-size: inherit; font-weight: 400; line-height: 1.45; }
+.extra-tasks summary::before { flex: none; }
+.extra-tasks table { border-collapse: collapse; width: 100%; margin: var(--s2) 0; font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+.extra-tasks th, .extra-tasks td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.extra-tasks tr:last-child td { border-bottom: 0; }
+.extra-tasks th { color: var(--muted); font-size: var(--t-xs); font-weight: 700; }
 .phone-info { display: grid; gap: var(--s2); font-size: var(--t-ui); }
 .phone-info p { margin: 0; }
 .phone-info a { color: var(--accent); }
@@ -1197,6 +1205,20 @@ dialog.sheet form {
   .sheet-foot .actions .btn:not(.primary) { flex: 1; }
   .commit-box .actions .btn { flex: 1; }
   fieldset { padding: 14px; }
+}
+
+/* --- a question with a few answers (askOverlap in app.js) ------------------ */
+
+dialog.ask { width: min(540px, calc(100% - 32px)); overflow: auto; }
+.ask h2 { font-size: var(--t-lg); line-height: 1.3; }
+.ask p, .ask ul { margin: 0; }
+#overlap-body { display: grid; gap: var(--s3); font-size: var(--t-ui); overflow-wrap: anywhere; }
+#overlap-body ul { padding-left: 1.3em; }
+.ask .actions { flex-wrap: wrap; }
+#overlap-after { display: contents; }
+@media (max-width: 860px) {
+  .ask .actions { flex-direction: column-reverse; }
+  .ask .actions .btn { min-height: 44px; white-space: normal; }
 }
 
 /* --- resizing by the edges (setupResizing in app.js) ---------------------- */

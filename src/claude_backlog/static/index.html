@@ -299,6 +299,13 @@
         budget counts in the pool of the agent that does it. A task
         for "Either" moves to the other agent when its agent's week is used up.</small>
     </fieldset>
+    <fieldset data-stab-page="usage">
+      <legend>Extra tasks near the end of a 5-hour window</legend>
+      <div id="extra-tasks" class="extra-tasks"></div>
+      <small class="hint">Usage that is left when a window resets is lost, although tasks
+        may wait. This only records when one more task could have started then, to see
+        whether that would be worth it. Nothing is started.</small>
+    </fieldset>
     <fieldset data-stab-page="queue" hidden>
       <legend>Running the queue</legend>
       <div class="row">
@@ -306,7 +313,10 @@
       </div>
       <small class="hint">How many tasks run at the same time. Parallel tasks share the
         same 5-hour window and weekly pool; they do not get more usage, but a long task
-        no longer holds up the others. Each keeps to its own weekly budget.</small>
+        no longer holds up the others. Each keeps to its own weekly budget. The
+        queue does not run two tasks of one repository together when they may change
+        the same files. Run now on a task starts it at once, up to 2 above this
+        number.</small>
     </fieldset>
     <fieldset data-stab-page="queue" hidden>
       <legend>Unfinished tasks</legend>
@@ -377,6 +387,18 @@
         <button class="btn primary" id="settings-save" type="button">Save settings</button>
       </div>
     </footer>
+  </form>
+</dialog>
+
+<dialog id="overlap-dialog" class="ask" aria-labelledby="overlap-title">
+  <form method="dialog">
+    <h2 id="overlap-title"></h2>
+    <div id="overlap-body"></div>
+    <div class="actions">
+      <button class="btn ghost" value="" type="submit">Cancel</button>
+      <span id="overlap-after"></span>
+      <button class="btn work" value="now" type="submit">Start now</button>
+    </div>
   </form>
 </dialog>
 

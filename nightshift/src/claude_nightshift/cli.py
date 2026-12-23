@@ -22,7 +22,7 @@ from claude_nightshift.budget import (
     window_threshold_arg,
     windows_used_arg,
 )
-from claude_nightshift.ledger import Ledger, read_runs
+from claude_nightshift.ledger import Ledger, read_runs, reading_as_usage
 from claude_nightshift.logsetup import get_logger, setup_logging
 from claude_nightshift.runner import (
     Outcome,
@@ -35,7 +35,7 @@ from claude_nightshift.runner import (
 from claude_nightshift.session import set_session_file
 from claude_nightshift.status import set_status_file
 from claude_nightshift.timeutil import fmt_epoch, parse_duration
-from claude_nightshift.usage import fetch_usage
+from claude_nightshift.usage import Usage, fetch_usage
 
 __all__ = [
     "build_claude_command",
@@ -291,6 +291,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--usage-json", action="store_true",
                         help="Print the current 5-hour and 7-day usage as JSON and "
                              "exit (exit 5 if it cannot be read). Costs no tokens")
+    parser.add_argument("--usage-request", choices=["always", "shared", "never"],
+                        default="always",
+                        help="With --usage-json: may it ask for the usage? always "
+                             "(default): yes, unless a run read it within "
+                             "--usage-max-age. shared: like a run, only when nobody "
+                             "asked within --spend-interval, and the answer goes into "
+                             "the ledger for the runs. never: only the ledger's last "
+                             "reading, however old, while its windows are open")
     parser.add_argument("--runs-json", action="store_true",
                         help="Print the runs in the shared ledger (what each spent of "
                              "the weekly pool and its --spend budget) as JSON and "
@@ -348,9 +356,14 @@ def capabilities() -> dict:
             "protocol": events.PROTOCOL, "agents": agents.agent_status()}
 
 
-def usage_as_json(usage, runs=None, shares=None, window_cost=None):
+def usage_as_json(usage, runs=None, shares=None, window_cost=None, requested=False,
+                  read_at=None, extra_task=None):
     """The ``--usage-json`` document for a Usage snapshot, the ledger's runs
-    and, with ``--reserve``, the shares of the week."""
+    and, with ``--reserve``, the shares of the week. ``requested``: this call
+    asked for the usage. ``read_at``: when the weekly and the 5-hour figure
+    were read, when not together. ``extra_task``: whether the figures allow one
+    more task near the end of the window (:mod:`claude_nightshift.extra`)."""
+    weekly_at, five_hour_at = read_at or (usage.observed_at, usage.observed_at)
     return json.dumps({
         "weekly_pct": usage.weekly_pct,
         "weekly_resets": usage.weekly_resets,
@@ -358,30 +371,81 @@ def usage_as_json(usage, runs=None, shares=None, window_cost=None):
         "five_hour_resets": usage.five_hour_resets,
         "source": usage.source,
         "observed_at": usage.observed_at,
+        "weekly_at": weekly_at if usage.weekly_pct is not None else None,
+        "five_hour_at": five_hour_at if usage.five_hour_pct is not None else None,
+        "requested": requested,
         "runs": runs or {},
         "shares": shares.as_dict() if shares else None,
         "window_cost": window_cost,
+        "extra_task": extra_task,
         "agent": agents.current_name(),
     })
 
 
+def _last_reading(ledger):
+    """The ledger's last reading as ``(usage, (weekly_at, five_hour_at))``,
+    each figure only while its week or window is open; ``(None, None)`` when
+    there is none."""
+    last, now = ledger.last_reading() or {}, ledger.clock()
+
+    def figure(name):
+        pct, resets = last.get(f"{name}_pct"), last.get(f"{name}_resets")
+        return (None, None) if resets and resets <= now else (pct, resets)
+
+    weekly, five = figure("weekly"), figure("five_hour")
+    if weekly[0] is None and five[0] is None:
+        return None, None
+    read_at = (last["at"], last.get("five_hour_at"))
+    known = [at for at, (pct, _) in zip(read_at, (weekly, five), strict=True)
+             if pct is not None]
+    return Usage(*weekly, *five, source="ledger",
+                 observed_at=min(at or 0.0 for at in known)), read_at
+
+
 def print_usage_json(args) -> int:
-    ledger = Ledger("usage-json")
-    # Runs that are going have just asked: no second request.
-    usage = ledger.recent_reading(args.usage_max_age, with_window=True)
-    if usage is None:
-        usage = fetch_usage(attempts=1)
-    if usage is None or usage.weekly_pct is None:
+    # Not a run of its own: it only shares its reading with the runs.
+    ledger = Ledger("usage-json", entry=False)
+    requested, read_at = False, None
+    if args.usage_request == "never":
+        usage, read_at = _last_reading(ledger)
+    elif args.usage_request == "shared":
+        def recent():
+            return reading_as_usage(ledger.last_reading(), ledger.clock(),
+                                    args.usage_max_age, with_window=True)
+
+        usage = recent()
+        if usage is None and ledger.claim_request(args.spend_interval):
+            requested = True
+            usage = fetch_usage(attempts=1)
+            ledger.observe(usage)
+    else:
+        # Runs that are going have just asked: no second request.
+        usage = ledger.recent_reading(args.usage_max_age, with_window=True)
+        if usage is None:
+            requested = True
+            usage = fetch_usage(attempts=1)
+    # The last reading may be of the 5-hour window alone.
+    if usage is None or (usage.weekly_pct is None and args.usage_request != "never"):
         error = "usage could not be read"
-        if agents.current_name() == "codex":
+        if args.usage_request == "never":
+            error = "the ledger has no reading of the current windows"
+        elif not requested:
+            error = "the usage was asked for a moment ago"
+        elif agents.current_name() == "codex":
             error = ("Codex usage could not be read (is cclimits installed and "
                      "Codex logged in?)")
-        print(json.dumps({"error": error, "agent": agents.current_name()}))
+        print(json.dumps({"error": error, "agent": agents.current_name(),
+                          "requested": requested}))
         return int(Outcome.USAGE_UNKNOWN)
-    budget = Budget(args.threshold, reserve=args.reserve, ledger=ledger)
-    shares = budget.compute_shares(usage.weekly_pct, usage.weekly_resets)
+    budget = Budget(args.threshold, reserve=args.reserve, ledger=ledger,
+                    window_threshold=args.window_threshold,
+                    window_margin=args.window_margin, week_margin=args.week_margin)
+    shares = (None if usage.weekly_pct is None else
+              budget.compute_shares(usage.weekly_pct, usage.weekly_resets))
+    five_hour_at = read_at[1] if read_at else usage.observed_at
     print(usage_as_json(usage, read_runs(agent=agents.current_name()), shares,
-                        budget.window_cost))
+                        budget.window_cost, requested, read_at,
+                        budget.extra_task(usage, five_hour_at, shares)))
     return 0
 
 

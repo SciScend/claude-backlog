@@ -2,6 +2,24 @@
 
 ## 1.1.0 - unreleased
 
+- Protocol 6: `extra_task` in `--usage-json` says whether the usage figures
+  allow one more task near the end of the 5-hour window, whose usage would be
+  lost at the reset: how fast the window fills, what would be left, whether
+  the week has more room than the windows after this one can use, and a code
+  when the answer is no. It follows `--window-threshold`, `--window-margin`,
+  `--threshold`, `--reserve` and `--week-margin`. nightshift does nothing with
+  it. For the rate, the ledger keeps the 5-hour readings of the last 20
+  minutes.
+- Protocol 5: figures for a wrapper that keeps a history.
+  - `--runs-json` gives per run `weight` (its tokens priced in US dollars),
+    `window_total` (its percent of all the 5-hour windows it worked in;
+    `window_spent` is the current one only) and `model` (what its sessions
+    reported).
+  - `--usage-json` gives `weekly_at` and `five_hour_at` (when each figure was
+    read) and `requested` (whether this call asked for the usage).
+  - `--usage-request never|shared|always`: `never` prints only the ledger's
+    last reading, `shared` asks at most as often as the runs do and leaves the
+    answer in the ledger for them. The default is as before.
 - Protocol 4: a fair count of 5-hour windows for `-w`, also over several
   runs of one task.
   - A window counts when the run got at least half of it: of the usage the
