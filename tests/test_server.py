@@ -1050,6 +1050,15 @@ def test_the_forms_have_one_field_for_a_tasks_length():
         assert "max_attempts" not in text and "windows per attempt" not in text
 
 
+def test_the_forms_have_a_field_for_who_decides():
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    panel = (STATIC / "panel.js").read_text(encoding="utf-8")
+    assert page.count('name="decision_mode"') == 2  # New task and Settings
+    assert panel.count('name="decision_mode"') == 1  # the tab Settings of a task
+    for name in ("Decide itself", "Stop and ask me"):
+        assert page.count(f">{name}</option>") == 2
+
+
 def test_a_changed_number_of_windows_reaches_the_running_task(client, repo):
     task = client.post("/api/tasks", json={"prompt": "x", "project_dir": str(repo)}
                        ).json()["task"]

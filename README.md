@@ -19,8 +19,10 @@ the share of your weekly limit that you choose.
   Normal, Low), Running, Needs attention and Done. Drag a card to change its
   priority; click it to read the prompt, the log, the result and the diff. The
   cards of a project have the same color in every column.
-- **One place for what waits for you**: questions about a task, decisions that a
-  finished one leaves you, and tasks that failed. Nothing of it stops the others.
+- **One place for what waits for you**: questions of a task and tasks that failed.
+  Nothing of it stops the others.
+- **You choose who decides**, for each task: it decides everything itself and reports
+  it, or it stops at an important decision and asks you, with answers to click.
 - **Live runs and statistics**: what the running tasks do at this moment, and
   what all of them cost, by day, project and model.
 - **Runs while you are away.** Press **Run now** before you leave, or just
@@ -188,21 +190,35 @@ The prompt template asks for what guides on unattended coding agents agree
 on: **Goal** (and why), **Context** (where to start, how to run it),
 **Constraints** (what must not change), **Done when** (observable results,
 each with the command that checks it), **Milestones** for long tasks, and
-**When unsure** (which choices Claude may make alone and which to leave for
-you). You can change it in Settings; `claude-backlog template` prints it.
+**When unsure** (which choices Claude may make alone and which to ask you
+about, if the task may ask). You can change it in Settings; `claude-backlog template` prints it.
 
-claude-backlog adds its own rules to every prompt: work without asking,
+claude-backlog adds its own rules to every prompt: who decides (below),
 keep progress notes in `STATE.md` so the work can be resumed, work in small
 checked steps and commit them on the task's branch only, do not weaken
-tests to make them pass, and finish with a `SUMMARY.md` that keeps the
-decisions left for you apart from the choices the task made itself.
+tests to make them pass, and finish with a `SUMMARY.md` that ends with the
+choices the task made itself. What only you can do, such as a login, is at its top.
 
-The board shows these two in the tab **Decisions** of the task's panel, when
-there are any. The card says "2 decisions for you"; a click on that opens the
-tab. **Mark as settled** takes a question out of the number, and **Open again**
-puts it back; neither starts or changes a task. After **Run again**, a question
-with the same text stays settled. Reports from before this tab, without a
-section "Choices made", are shown whole in **Overview**.
+### Who decides
+
+**Decisions** in the new task form, in the task's Settings tab, in `add --decisions` and
+in a task file says what happens at a decision. The default is in Settings, "New tasks".
+
+- **Decide itself** (`auto`, the default): the task takes the best option, goes on and
+  reports it with the reason. It leaves nothing for you to decide. Where data could be
+  lost or a step cannot be undone, it takes the safe way.
+- **Stop and ask me** (`ask`): at an important decision the task finishes what does not
+  depend on it, then goes On hold with its questions, and the next task starts. The card
+  and the **Inbox** show them. Each has 2 to 4 answers to click, with the recommended one
+  marked, and a field for your own. When all are answered the task goes back to the top of
+  its priority group and continues the same session.
+
+This is about decisions, not permissions: in both, a task changes only its own worktree
+and never pushes or merges. The tab **Choices** of the task's panel keeps your answers
+and the choices the task made. Reports from before this had "Decisions for me"; for those
+the tab is named **Decisions**, and **Mark as settled** works as before.
+
+### Steps
 
 Every task also keeps a list of its steps in `STATE.md` (a section `## Steps`
 with `- [x]` and `- [ ]` lines), and the board shows it. The card of a running
@@ -509,6 +525,7 @@ claude-backlog open                  open the board in the browser
 claude-backlog add [-C DIR] [-p high|normal|low] [-t TITLE] [--hold] [--after ID]
                    [-m MODEL] [-e EFFORT] [-w N] [-b PCT] [--agent claude|codex|either]
                    [--use-leftover | --no-use-leftover] [--resume-session yes|no]
+                   [--decisions auto|ask]
                    PROMPT | FILE | -
 claude-backlog list [-a] [-C DIR]    the queue, what runs, what needs attention;
                                      -C: the tasks of DIR's repository not merged yet
@@ -539,7 +556,7 @@ Migrate every call in src/api/ from the v1 client to the v2 client. ...
 ```
 
 Other fields: `status: hold`, `budget` (weekly %), `use-leftover: yes|no`,
-`resume-session: yes|no`, `agent: claude|codex|either`,
+`resume-session: yes|no`, `agent: claude|codex|either`, `decisions: auto|ask`,
 `base-branch`, `after` (the id of a task to start after). `max-windows` is the
 total for the task; in an older file with `max-attempts` too, the product of
 the two is. Without `project`, `add` uses the git root of the

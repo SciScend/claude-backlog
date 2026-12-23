@@ -900,7 +900,7 @@ Devin's and GitHub Copilot's task guides):
 | Milestones | for long tasks, steps that can each be checked on their own, so work across sessions stays incremental |
 | When unsure | which choices Claude may make alone, which to leave for me, and what to do when something blocks the task |
 
-Rules that hold for every task (no questions, STATE.md, small checked
+Rules that hold for every task (who decides, STATE.md, small checked
 steps, not weakening tests, SUMMARY.md) are in the preamble (section 6),
 not in the template.
 

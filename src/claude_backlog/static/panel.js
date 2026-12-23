@@ -590,7 +590,7 @@ function overlapsHtml(task) {
 function askedHtml(task, asked) {
   return `<div class="questions" data-questions="${esc(task.id)}"><h3>The task asks you</h3>
     <p class="hint">It did what does not depend on the answers. Once every question is answered, it goes back to the queue and goes on from there.</p>
-    ${asked.map(([q, i]) => `<div class="question ask"><span>${esc(q.question)}</span>
+    ${asked.map(([q, i]) => `<div class="question asked"><span>${esc(q.question)}</span>
       <div class="ask-answers" role="group" aria-label="${esc(q.question)}">${q.answers.map((a, n) => `<button type="button" class="ask-answer" data-choose="${i}" data-answer="${esc(a)}" data-key="choose-${i}-${n}" aria-pressed="${a === q.answer}"><span>${esc(a)}</span>${n + 1 === q.recommended ? '<span class="tag tone-sage">recommended</span>' : ""}</button>`).join("")}</div>
       <small class="hint">Why it recommends that: ${esc(q.why)}</small>
       <label>Your answer <input data-q="${i}" data-key="q-${i}" value="${esc(q.answer || "")}" placeholder="Choose one above, or write your own" autocomplete="off"></label></div>`).join("")}
@@ -650,6 +650,8 @@ async function saveAnswers(task, root, queue) {
     if (some) {
       now = (await api("POST", taskPath(task.id, "/answers"), { answers })).task;
       for (const el of $$("[data-q]", root)) el.defaultValue = el.value; // it is saved now
+      // The questions go from above what is in sight.
+      if (now.status !== task.status) root.closest("#panel-body, #inbox-detail").scrollTop = 0;
     }
     if (queue) await taskAction(task.id, { action: "queue" });
     if (asked && some) toast(now.status !== "queued" ? "Saved. The task goes on when every question is answered."
@@ -778,7 +780,7 @@ function settingsFieldsHtml(t) {
       <label>Model <input name="model" value="${esc(t.model || "")}" ${off}></label>
       <label>Effort <select name="effort" ${off}>${opt("", "Default", t.effort)}${["low", "medium", "high", "xhigh", "max"].map((e) => opt(e, e, t.effort)).join("")}</select></label>
       <label>Agent <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left. Another agent starts a new session." ${off}>${opt("", `Default (${esc(AGENT_NAMES[s.default_agent] || "Claude")})`, t.agent)}${Object.entries(AGENT_NAMES).map(([v, l]) => opt(v, l, t.agent)).join("")}</select></label>
-      <label>Decisions <select name="decision_mode" ${off}>${opt("", `Default (${DECISION_NAMES[s.decision_mode]})`, t.decision_mode)}${Object.entries(DECISION_NAMES).map(([v, l]) => opt(v, l, t.decision_mode)).join("")}</select></label>
+      <label class="two">Decisions <select name="decision_mode" ${off}>${opt("", `Default (${DECISION_NAMES[s.decision_mode]})`, t.decision_mode)}${Object.entries(DECISION_NAMES).map(([v, l]) => opt(v, l, t.decision_mode)).join("")}</select></label>
       <label>Continue the previous session <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is what Settings say" ${off}>${opt("", `Default (${s.resume_session ? "yes" : "no"})`, t.resume_session)}${opt("1", "Yes", t.resume_session)}${opt("0", "No", t.resume_session)}</select></label>
     </div>
     <p class="hint">${DECISION_HINT}</p></fieldset>

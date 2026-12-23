@@ -139,8 +139,8 @@ details[open] > summary { margin-bottom: 10px; }
 .question > span { color: var(--text); font-size: var(--t2); font-weight: 500; line-height: 1.45; }
 .question .hint { font-weight: 400; }
 
-.ask { display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
-.ask + .ask { padding-top: 16px; border-top: 1px solid var(--line); }
+.asked { display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+.asked + .asked { padding-top: 16px; border-top: 1px solid var(--line); }
 .ask-answers { display: flex; flex-direction: column; gap: 6px; }
 .ask-answer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; min-width: 0; min-height: 44px; padding: 9px 13px; border: 1px solid var(--line-strong); border-radius: var(--r2); background: var(--card); color: var(--text); font: inherit; font-size: var(--t2); line-height: 1.45; text-align: left; cursor: pointer; }
 .ask-answer:hover { background: var(--hover); }
@@ -165,6 +165,7 @@ details[open] > summary { margin-bottom: 10px; }
 .edit-group + .edit-group { margin-top: 6px; padding-top: 18px; border-top: 1px solid var(--line); }
 .edit-group > legend { float: left; width: 100%; font-size: var(--t3); font-weight: 600; }
 .edit textarea { min-height: 260px; font-family: var(--mono); font-size: var(--t1); line-height: 1.6; }
+.fields > .two { grid-column: span 2; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; align-items: end; }
 .form-error { padding: 8px 12px; border: 1px solid var(--rose-line); border-radius: var(--r2); background: var(--rose-soft); color: var(--rose); font-size: var(--t2); overflow-wrap: anywhere; white-space: pre-line; }
 .model-select + input:not([hidden]) { margin-top: 6px; }

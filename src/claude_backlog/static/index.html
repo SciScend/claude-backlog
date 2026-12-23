@@ -216,11 +216,11 @@
                 <option value="auto">Decide itself</option>
                 <option value="ask">Stop and ask me</option></select></label>
           </div>
-          <p class="hint">Decide itself: the task makes every choice alone and reports it. Stop and
-            ask me: at an important decision it waits on hold for your answer, then goes on.</p>
           <p class="hint">For tasks that do not say it themselves. "Default" is what Claude
             Code's own settings say. A task for "Either" moves to the
             other agent when its agent's week is used up.</p>
+          <p class="hint">Decide itself: the task makes every choice alone and reports it. Stop and
+            ask me: at an important decision it waits on hold for your answer, then goes on.</p>
         </fieldset>
         <fieldset class="card-box">
           <legend>Codex</legend>
@@ -373,7 +373,7 @@
           <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left; Default is what Settings say">
             <option value="">Default</option><option value="claude">Claude</option>
             <option value="codex">Codex</option><option value="either">Either</option></select></label>
-        <label>Decisions
+        <label class="two">Decisions
           <select name="decision_mode"><option value="">Default</option>
             <option value="auto">Decide itself</option>
             <option value="ask">Stop and ask me</option></select></label>
