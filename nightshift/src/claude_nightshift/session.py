@@ -8,7 +8,7 @@ import signal
 import subprocess
 import time
 
-from claude_nightshift import agents
+from claude_nightshift import activity, agents
 from claude_nightshift.control import set_current_process
 from claude_nightshift.limits import looks_like_limit
 from claude_nightshift.logsetup import get_logger, log_output
@@ -96,6 +96,7 @@ class SessionResult:
         # turn.failed or error event.
         self.turn_completed = False
         self.error_message = None
+        self.open_items = set()  # the ids of its actions that have not ended
 
 
 def _render_stream_event(event):
@@ -244,6 +245,7 @@ def codex_event(event, session, ledger=None):
         return None
     if etype.startswith("item."):
         session.assistant_seen = True
+        activity.codex_activity(event, session.open_items)
         if etype == "item.completed":
             return _codex_item_line(event.get("item") or {})
         return None
@@ -366,6 +368,7 @@ def run_session(cmd, structured=True, ledger=None) -> SessionResult:
             if ledger:
                 ledger.message(event.get("message") or {})
 
+        activity.claude_activity(event)
         rendered = _render_stream_event(event)
         if rendered:
             out = rendered + "\n"

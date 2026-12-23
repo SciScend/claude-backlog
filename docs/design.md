@@ -1642,11 +1642,10 @@ the cost and time nightshift reports for it now. An attempt whose `weight` or
 ### What an attempt did
 
 The tab Log and Live runs show the actions of an attempt (section 3) from the
-events that nightshift writes to `runs/<attempt>-events.jsonl`, next to its log.
+events that nightshift writes next to the attempt's log.
 `GET /api/tasks/{id}/activity?run=...&offset=...` gives them from a place in the
 file on, so a page that follows an attempt reads only what is new. Paths inside
-the worktree are shown relative to it. Nothing of it goes into the database, and
-it is deleted with the task.
+the worktree are shown relative to it. Nothing of it goes into the database.
 
 ### The forecast
 

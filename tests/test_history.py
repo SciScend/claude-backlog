@@ -135,7 +135,7 @@ def test_a_database_of_the_previous_version_keeps_its_runs(tmp_path):
     old.commit()
     old.close()
     conn = db.connect(path)
-    assert db.SCHEMA_VERSION == 22
+    assert db.SCHEMA_VERSION == 23
     rows = conn.execute("SELECT * FROM runs ORDER BY id").fetchall()
     # From before waits were recorded, or cut short: no working time.
     assert [r["worked"] for r in rows] == [600, None, None, None]

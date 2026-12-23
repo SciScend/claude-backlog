@@ -422,8 +422,12 @@ claude-backlog) reads these instead:
   | `wait-end` | | The sleep is over (time up, or a changed `--limits-file`). |
   | `session` | | A Claude session starts. |
   | `resume-failed` | `session` | The `--resume-session` session could not be continued; the task starts afresh. |
+  | `action` | `id`, `tool`, `target`, `agent` | The agent starts a tool. `target` is what it works on, in one line of at most 300 characters (a file, a command, a pattern); `agent` is true for an agent that the session started. |
+  | `action-end` | `id`, `failed` | That action is over. An action without an end ended with its session. |
+  | `say` | `text`, `agent` | What the agent writes between its actions, at most 600 characters. |
 
-  The run is waiting when its last event is a `wait`.
+  The run is waiting when its last event is a `wait`. What a tool gave back and
+  the content of files are never in it.
 - **`--capabilities`**: prints `{"name": "claude-nightshift", "version": ...,
   "protocol": N}` and exits. `protocol` is raised whenever an option, an exit
   code, a file or a JSON output changes in a way a wrapper relies on, so a

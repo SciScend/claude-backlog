@@ -14,6 +14,13 @@ instead of the log, whose wording is for people and may change:
 - ``session``: a session of the agent starts.
 - ``resume-failed``: the session given with ``--resume-session`` could not be
   continued; ``session`` is its id.
+- ``action``: the agent starts a tool. ``id``, ``tool`` (its name) and
+  ``target``, what it works on in one line of at most 300 characters (a file, a
+  command, a pattern); ``agent`` is true when an agent that the session started
+  does it. An action whose end is not written ended with its session.
+- ``action-end``: the action ``id`` is over; ``failed`` says how.
+- ``say``: ``text`` that the agent writes between its actions, at most 600
+  characters; ``agent`` as above.
 
 ``PROTOCOL`` (also in ``--capabilities``) is raised whenever this file, an
 option, an exit code or a JSON output changes in a way a wrapper relies on.
@@ -32,7 +39,7 @@ logger = get_logger(__name__)
 
 # The version of what a wrapper relies on: options, exit codes, the files and
 # the JSON outputs. claude-backlog checks it through --capabilities.
-PROTOCOL = 6
+PROTOCOL = 7
 
 WAIT_REASONS = ("5-hour", "window-limit", "weekly", "reserve", "usage-endpoint")
 
