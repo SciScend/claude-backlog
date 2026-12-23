@@ -489,11 +489,13 @@ def move(conn, task_id, status, priority=None, index=None) -> dict:
               "updated_at": db.now()}
     if task["status"] in ("done", "attention", "archived"):
         fields["windows_used"] = None  # Run again: a new count
-    if task["status"] in ("done", "attention") and status == "queued":
+    if task["status"] in ("done", "attention", "archived") and status == "queued":
         # Running a finished task again: a fresh round of attempts.
         fields["attempts"] = 0
         fields["finished_at"] = None
         fields["note"] = None
+    if task["note"] == PAUSED_NOTE and status == "queued":
+        fields["note"] = None  # it is not paused any more
     sets = ", ".join(f"{k} = ?" for k in fields)
     with db.transaction(conn):
         conn.execute(f"UPDATE tasks SET {sets} WHERE id = ?", (*fields.values(), task_id))

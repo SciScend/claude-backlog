@@ -598,6 +598,8 @@ def _detail(svc: Service, task_id) -> dict:
         # Why Run now cannot start the task (its button is disabled), or None.
         "run_now_problem": tasks.run_now_problem(conn, task),
         "notes": _notes(task_id, runs),
+        # What the last attempt read and changed, from its events.
+        "files_used": activity.files(runs[0]["log_path"] if runs else None, _folders(task)),
     }
     if task["status"] == "running" and runs and runs[0]["ended_at"] is None:
         detail["waiting"] = read_wait(runs[0]["log_path"])
@@ -762,8 +764,6 @@ def task_action(request, data):
     elif action == "resume":
         # Back to the top of its priority group; the queue starts if it is idle.
         tasks.move(conn, task_id, "queued", None, 0)
-        if task["note"] == tasks.PAUSED_NOTE:
-            tasks.set_status(conn, task_id, "queued", note=None)
         started = svc.runner.resume(task_id)
         return {"task": tasks.get(conn, task_id), "started": started}
     elif action == "fresh":
@@ -1138,11 +1138,11 @@ async def events(request: Request):
 
 
 def _versioned(html: str) -> str:
-    """Add a content hash to the script and style links, so a browser that cached
-    the old files loads the new ones after an update."""
-    for name in ("app.js", "style.css"):
-        digest = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
-        html = html.replace(f'"/static/{name}"', f'"/static/{name}?v={digest}"')
+    """Add a content hash to the links to scripts and style sheets, so a browser that
+    cached the old files loads the new ones after an update."""
+    for path in (*STATIC.glob("*.js"), *STATIC.glob("*.css")):
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+        html = html.replace(f'"/static/{path.name}"', f'"/static/{path.name}?v={digest}"')
     return html
 
 

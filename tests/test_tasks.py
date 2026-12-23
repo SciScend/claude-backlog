@@ -110,6 +110,24 @@ def test_a_finished_task_put_on_hold_starts_a_new_count_too(conn, plain_dir):
     assert tasks.move(conn, t["id"], "queued")["windows_used"] == 2
 
 
+@pytest.mark.parametrize("status", ["done", "attention", "archived"])
+def test_a_finished_task_runs_again_with_a_fresh_count(conn, plain_dir, status):
+    task_id = tasks.create(conn, "x", plain_dir)["id"]
+    tasks.set_status(conn, task_id, status, attempts=3, windows_used=6, finished_at=5.0,
+                     note="Not finished after 6 five-hour windows. Run again to continue.")
+    task = tasks.move(conn, task_id, "queued")
+    assert (task["status"], task["attempts"], task["note"]) == ("queued", 0, None)
+    assert task["windows_used"] is None and task["finished_at"] is None
+
+
+def test_a_paused_task_in_the_queue_is_not_paused(conn, plain_dir):
+    task_id = tasks.create(conn, "x", plain_dir)["id"]
+    tasks.set_status(conn, task_id, "hold", note=tasks.PAUSED_NOTE, attempts=1)
+    assert tasks.move(conn, task_id, "hold", 1)["note"] == tasks.PAUSED_NOTE
+    task = tasks.move(conn, task_id, "queued")
+    assert (task["note"], task["attempts"]) == (None, 1)
+
+
 def test_cannot_move_or_edit_a_running_task(conn, plain_dir):
     t = tasks.create(conn, "a", plain_dir)
     tasks.set_status(conn, t["id"], "running")

@@ -8,12 +8,15 @@ from pathlib import Path
 
 from claude_backlog.usage import events_path, tail_events
 
-__all__ = ["KINDS", "last_action", "opened_at", "read", "shorten"]
+__all__ = ["KINDS", "files", "last_action", "opened_at", "read", "shorten"]
 
 # The events that the page shows.
 KINDS = ("action", "action-end", "say", "session", "resume-failed", "wait", "wait-end")
 # How much of the file one answer reads, and where it begins in a long file.
 CHUNK = 400_000
+# The tools that work on a file which their target names.
+READS = frozenset({"Read", "NotebookRead"})
+CHANGES = frozenset({"Edit", "MultiEdit", "NotebookEdit", "Write"})
 
 
 def shorten(target, folders) -> str:
@@ -93,19 +96,40 @@ def last_action(log_path, folders=()) -> dict | None:
     return None
 
 
-def opened_at(log_path, name) -> float | None:
-    """When the attempt last did something with the file ``name``."""
+def _actions(log_path):
+    """All actions of the attempt."""
     if not log_path or not Path(events_path(log_path)).exists():
-        return None
-    found = None
+        return
     with open(events_path(log_path), encoding="utf-8", errors="replace") as f:
         for line in f:
-            if name not in line or '"action"' not in line:
+            if '"action"' not in line:
                 continue
             try:
                 event = json.loads(line)
             except ValueError:
                 continue
-            if event.get("event") == "action" and name in str(event.get("target")):
-                found = event.get("time")
+            if event.get("event") == "action":
+                yield event
+
+
+def opened_at(log_path, name) -> float | None:
+    """When the attempt last did something with the file ``name``."""
+    found = None
+    for event in _actions(log_path):
+        if name in str(event.get("target")):
+            found = event.get("time")
     return found
+
+
+def files(log_path, folders=()) -> dict[str, list[str]]:
+    """The files that the attempt read and those it changed with its tools, in the
+    order of the first time. What its commands did with files is not known."""
+    changed, read_ = {}, {}
+    for event in _actions(log_path):
+        found = changed if event.get("tool") in CHANGES else read_
+        if event.get("tool") not in READS | CHANGES or not event.get("target"):
+            continue
+        # Codex changes several files in one action.
+        for name in str(event["target"]).split(", "):
+            found[shorten(name, folders)] = True
+    return {"changed": list(changed), "read": [f for f in read_ if f not in changed]}

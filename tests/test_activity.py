@@ -51,6 +51,16 @@ def test_paths_are_relative_to_the_folders_of_the_task():
                                     "grep -r x .", "/etc/hosts"]
 
 
+def test_the_files_an_attempt_read_and_changed(write, tmp_path):
+    log = write(action("a", "Read", "/w/x/a.py"), action("b", "Read", "/w/x/b.py"),
+                action("c", "Edit", "/w/x/b.py"), action("d", "Bash", "cat /w/x/c.py"),
+                action("e", "Edit", "src/d.py, src/e.py"), action("f", "Read", "/w/x/a.py"))
+    assert activity.files(log, ("/w/x",)) == {
+        "changed": ["b.py", "src/d.py", "src/e.py"], "read": ["a.py"]}
+    assert activity.files(None) == {"changed": [], "read": []}
+    assert activity.files(tmp_path / "none.log") == {"changed": [], "read": []}
+
+
 def test_a_page_reads_only_what_is_new(write):
     log = write({"event": "session"}, action("a", target="/w/x/a.py"), ended("a"))
     first = activity.read(log, 0, ("/w/x",))
