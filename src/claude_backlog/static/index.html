@@ -58,19 +58,20 @@
         </div>
         <div class="meter-row" data-bar="week">
           <div class="meter-head"><span>Week</span><span class="meter-reset"></span><strong class="meter-pct">-</strong></div>
-          <div class="meter-track"><div class="meter-fill"></div><span class="meter-stop" role="img" hidden></span></div>
+          <div class="meter-track"><div class="meter-fill"></div><span class="kept" hidden></span><span class="meter-mark" data-mark="reserve"
+            role="slider" tabindex="0" aria-label="Week, keep for me" aria-valuemin="0" aria-valuemax="100" hidden></span><span class="meter-value" aria-hidden="true" hidden></span></div>
         </div>
         <p class="meter-problem" id="meter-problem" hidden></p>
       </div>
       <div class="limits-place">
         <div class="limits">
-          <button class="limit-open" type="button" data-limit-open="reserve" title="The part of the week that the tasks leave for you">Keep for me <strong></strong><span id="reserve-left"></span></button>
+          <button class="limit-open" type="button" data-limit-open="reserve" title="The part of the week that the tasks leave for you"><i class="kept-sign" aria-hidden="true" hidden></i>Keep for me <strong></strong><span id="reserve-left"></span></button>
           <form class="limit-form" data-limit="reserve" novalidate hidden>
             <label>Keep for me <input name="value" type="number" inputmode="decimal" min="0" max="100" step="any" required> %</label>
             <button class="btn small primary" type="submit">Save</button>
           </form>
         </div>
-        <form class="limit-form" id="marks-form" aria-label="Change the ceiling" hidden>
+        <form class="limit-form" id="marks-form" aria-label="Change a limit" hidden>
           <span></span>
           <button class="btn small primary" type="submit">Save</button>
           <button class="btn small ghost" type="button">Cancel</button>

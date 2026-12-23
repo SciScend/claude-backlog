@@ -367,11 +367,11 @@ Which cards belong together must be visible at a look, across the columns.
   setting "Parallel tasks"); a filled one works, a dashed one waits for a limit.
   Tasks started by hand above that number have a segment too.
 - **Two usage bars**, "5 hours" and "Week": the percentage, the bar with a
-  mark, and when the window resets. The two marks look different, because only
-  one is a handle. Hovering the week says how it is split and, when time leaves
-  less than the rest of the week, what can still be used: "You ~52%, tasks ~28%.
-  At most ~6% more can be used before the reset."
-- **The mark on "5 hours"** is a handle at the common ceiling (the setting
+  handle for its common limit, and when the window resets. Hovering the week
+  says how it is split and, when time leaves less than the rest of the week,
+  what can still be used: "You ~52%, tasks ~28%. At most ~6% more can be used
+  before the reset."
+- **The handle on "5 hours"** stands at the common ceiling (the setting
   `window_limit`); hovering it says where the tasks begin to stop, a little
   before it. Dragging it changes the ceiling, in whole percents from 1 to 100;
   the filled part, the usage, does not move, and a click elsewhere on the bar
@@ -384,16 +384,39 @@ Which cards belong together must be visible at a look, across the columns.
   keys move it by 1, with the same confirmation. At 100 (no ceiling) it stays
   visible at the end of the bar, so it can be dragged back. On the phone the
   rows are higher, so a finger can take it.
-- **The mark on "Week"** is a thin line that shows where the tasks stop
-  now: 100 less what is kept for me at the moment, less the margin. It moves by
-  itself as the kept part shrinks and cannot be dragged. Hovering it says so in
-  one sentence: "The tasks stop at ~54% now, because ~45% is kept for you."
-  While something is kept the value is an estimate, with a tilde. Without a
-  reading of the usage there is no mark.
+- **The handle on "Week"** is "keep for me" (the setting `reserve`), measured
+  from the right end of the bar: it stands at 100 less the setting, so dragging
+  it left keeps more. It works as the one above, with values from 0 to 100; the
+  value next to it and the proposal say "Keep for me 50%". Left and Right move
+  it in the direction of the arrow, Up and Down raise and lower the value. It
+  stays where I put it and is there also without a reading of the usage. While
+  the proposal leaves the tasks under 10 points of the week, the warning below
+  appears too, after the release.
+- **The stripes at the end of "Week"** are what is still kept for me now: from
+  100 less the kept part to the end of the bar.
+
+  ```
+  [##############..........|.....////////////////////]
+    used                   ^       still kept (~40%)
+                           handle: keep for me 50%
+  ```
+
+  They begin at the handle at the start of the week and shrink to the right by
+  themselves. The gap between the handle and the stripes is the part of my share
+  that I used or no longer need. It does not hold the tasks back, so the usage
+  may pass the handle; hovering the handle says it: "Keep for me 50%. The tasks
+  stop at ~59% now, because ~40% is still kept for you. Drag it to change your
+  share." The stripes are no control: no edge line, no grip, and the mouse goes
+  through them. They lie over the filled part, so usage that has gone into them
+  can be seen, and have two colours, one of which stands out from the empty
+  track and from every fill. Without a reading, or when nothing is kept, there
+  are none. The colour of the filled part depends on where the tasks stop now:
+  100 less what is kept, less the margin.
 - **Keep for me 50%, ~20% left** ("used up" when nothing is left), the one
-  setting for the week: a click opens an input in place (Enter saves, Esc leaves
-  it), and a new value leads to a new reading, so the mark follows. The 5-hour
-  ceiling has no such button: it is changed with its mark or in Settings. While
+  setting for the week, with a small striped square before it as the legend of
+  the stripes: a click opens an input in place (Enter saves, Esc leaves
+  it), and a new value leads to a new reading, so the stripes follow. The 5-hour
+  ceiling has no such button: it is changed with its handle or in Settings. While
   "keep for me" is changed, here or in Settings, a warning appears under the
   field when it leaves under 10 points of the week: "Tasks get almost no room at
   the start of the week. They get more as your share shrinks." It does not block
@@ -966,7 +989,7 @@ leave the statistics too; archiving keeps them.
 
 One page of cards, and beside them **In effect now**: what the settings mean at
 this moment, in words ("The tasks begin to stop at 77% of the 5 hours", "They
-stop at ~54% of the week now, because ~45% is kept for you", "A new task: Opus,
+stop at ~54% of the week now, because ~45% is still kept for you", "A new task: Opus,
 up to 6 windows and 25% of a week"), with **Copy as JSON** for the settings
 themselves. When something was changed, a bar with Save and Discard appears at
 the bottom; leaving the page with changes asks first. A field that is not valid
@@ -1020,7 +1043,8 @@ Enter; the focus is always visible.
 The same page below a width of 860 px:
 
 - The menu is hidden behind a button, and slides in over the page. The two usage
-  bars stay visible as a thin line under the header; a tap on it opens the menu,
+  bars stay visible as a thin line under the header, with a mark at the 5-hour
+  ceiling and the stripes on the week but no handles; a tap on it opens the menu,
   where they can be changed. The status line, "Start when I am away" and the
   button Find, for Cmd/Ctrl+K, are in the menu too.
 - The board shows one column at a time. The columns slide sideways under a
@@ -2617,6 +2641,16 @@ Decided in review (2026-10-18):
     is in, and an edge is too thin to group five columns at a look. The service
     gives the colours, not a hash of the name: with a hash, two of five projects
     get the same hue too often.
+27. **"Keep for me" has a handle, and what is kept now has stripes**
+    (2026-12-23), replacing what items 17 and 19 say about the week's mark. The
+    thin line where the tasks stop looked like the handle above it but could not
+    be moved. Now the week's bar has a handle for its one common setting, "keep
+    for me", which works as the 5-hour one, and what is kept at the moment is a
+    striped zone at the end of the bar (section 3, "The menu"). The handle is at
+    the setting and not at the edge of what is kept: that edge moves by itself,
+    and a handle has to stay where it was put. How the kept part is worked out
+    does not change, no weekly "never above" comes back, and the margins and
+    Codex's limits still have no handle.
 
 ## 15. Other agents (Codex)
 

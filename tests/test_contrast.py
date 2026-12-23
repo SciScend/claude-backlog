@@ -58,6 +58,19 @@ def test_texts_can_be_read(theme):
     assert not low
 
 
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_stripes_of_the_week_can_be_seen(theme):
+    """What is kept for the user lies over the empty track and over each fill: one of
+    the two colors of the stripes stands out from it, 3:1 as for all graphics."""
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    rule = re.search(r"^\.kept, \.kept-sign {(.*?)}", css, re.M).group(1)
+    colors = variables(theme)
+    stripes = [colors[name] for name in re.findall(r"var\(--([\w-]+)\)", rule)]
+    assert len(stripes) == 2
+    for back in ("track", "fill-ok", "fill-high", "fill-over"):
+        assert max(contrast(stripe, colors[back]) for stripe in stripes) >= 3, back
+
+
 def test_both_themes_have_the_same_colors():
     dark, light = variables("dark"), variables("light")
     assert dark.keys() == light.keys()
