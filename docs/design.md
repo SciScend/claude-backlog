@@ -309,10 +309,10 @@ time and keeps every group's label above its cards.
   header says "waiting until <time>, <left> left" after the task's name.
   The time worked stands still while nightshift waits ("worked 1h12m" on
   the card) and goes on when the wait ends: it is the attempt's time
-  without its waits, from the same events. The Attempts table in the
-  detail panel and the report give each attempt's time the same way;
-  backlog records what an attempt waited when it ends (attempts from
-  before that was recorded keep their whole time).
+  without its waits, from the same events. The task's Usage tab
+  and the report give each attempt's time the same way; backlog records
+  it when the attempt ends (for attempts from before that was recorded
+  it is not known, and the tab says "-").
   Each running card has **Pause** (section 4, "Pausing one task").
   A queued card that waits for a limit says which one it is and when it
   tries again: "Weekly budget spent; tries again Mon 09:00", or "Weekly
@@ -1590,8 +1590,8 @@ Otherwise (the first attempt, after done, after other attention, ...) the attemp
 starts fresh, and `session-id` is deleted first, so an attempt that ends
 before its first session cannot hand an older session on. Each attempt
 records in `runs.session` and `runs.session_note` whether it continued a
-session (and which) or started fresh (and why); the Attempts table in
-the task's panel shows it. When nightshift could not resume the session
+session (and which) or started fresh (and why); the attempts in
+the task's Usage tab show it. When nightshift could not resume the session
 and started afresh (a `resume-failed` event), the attempt is recorded as fresh,
 "the session could not be continued".
 
