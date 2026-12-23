@@ -6,7 +6,47 @@ const TEXT_SETTINGS = ["default_agent", "decision_mode", "on_return", "model", "
 const NUMBER_SETTINGS = ["keep", "budget", "window_limit", "window_margin", "week_margin", "codex_reserve", "away_minutes", "max_windows", "parallel"];
 const SWITCH_SETTINGS = ["away_enabled", "resume_session"];
 
+// Here "" is a value (Claude Code's own default), and in the form "" is always "Default".
+const EMPTY_IS_VALUE = { draft_model: "claude-code", draft_effort: "claude-code" };
+
 let filledWith = null; // the settings that the form was filled with
+let filledOwn = {}; // and of them the values of their own, as in settingsInForm()
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// The value of its own that a setting has, or null: it follows the default in the code.
+// The template always has its text: an empty one means no template.
+function ownSetting(name) {
+  const value = state.settings[name];
+  if (name === "prompt_template") return value;
+  const own = !state.settings_saved || state.settings_saved.includes(name);
+  if (!own || value == null || (Array.isArray(value) && !value.length)) return null;
+  return value === "" && !EMPTY_IS_VALUE[name] ? null : value;
+}
+
+function fillField(name, value) {
+  const form = $("#settings-form");
+  if (value === null) form[name].value = "";
+  else if (value === "" && EMPTY_IS_VALUE[name]) form[name].value = EMPTY_IS_VALUE[name];
+  else form[name].value = name === "project_roots" ? value.join("\n") : String(value);
+  if (name === "model") modelPicker(form.model);
+}
+
+// What an empty field stands for, in the field itself. nameDefaults() does it for model
+// and effort, whose default is that of Claude Code.
+function nameSettingDefaults() {
+  const form = $("#settings-form");
+  for (const [name, value] of Object.entries(state.setting_defaults || {})) {
+    const field = form[name];
+    if (!field || ["keep", "model", "effort", "prompt_template", "tailscale_login"].includes(name)) continue;
+    if (field.options) {
+      const option = [...field.options].find((o) => o.value === String(value));
+      field.options[0].textContent = `Default (${option ? option.textContent : value})`;
+    } else {
+      field.placeholder = `Default (${Array.isArray(value) ? value.join(", ") : value})`;
+    }
+  }
+}
 
 // The slider goes to 8; the field beside it takes more.
 function slideParallel(value) {
@@ -16,33 +56,45 @@ function slideParallel(value) {
 }
 
 function fillSettings() {
-  const form = $("#settings-form");
   const s = state.settings;
-  for (const name of [...TEXT_SETTINGS, ...NUMBER_SETTINGS]) form[name].value = s[name];
-  for (const name of SWITCH_SETTINGS) form[name].checked = s[name];
-  form.project_roots.value = s.project_roots.join("\n");
-  modelPicker(form.model);
-  slideParallel(s.parallel);
+  filledOwn = {};
+  for (const name of [...TEXT_SETTINGS, ...NUMBER_SETTINGS, ...SWITCH_SETTINGS, "project_roots"]) {
+    filledOwn[name] = ownSetting(name);
+    fillField(name, filledOwn[name]);
+  }
+  nameSettingDefaults();
   $("#settings-error").hidden = true;
   filledWith = s;
 }
 
-// The settings as they are in the form.
+// The settings as they are in the form; null is an empty field: the default.
 function settingsInForm() {
   const form = $("#settings-form");
   const values = {};
-  for (const name of TEXT_SETTINGS) values[name] = form[name].value.replace(/\r\n/g, "\n");
+  for (const name of TEXT_SETTINGS) {
+    const value = form[name].value.replace(/\r\n/g, "\n");
+    values[name] = name === "prompt_template" ? value : value === "" ? null : value === EMPTY_IS_VALUE[name] ? "" : value;
+  }
   for (const name of NUMBER_SETTINGS) values[name] = form[name].value === "" ? null : Number(form[name].value);
-  for (const name of SWITCH_SETTINGS) values[name] = form[name].checked;
-  values.project_roots = form.project_roots.value.split("\n").map((s) => s.trim()).filter(Boolean);
+  for (const name of SWITCH_SETTINGS) values[name] = form[name].value === "" ? null : form[name].value === "true";
+  const roots = form.project_roots.value.split("\n").map((s) => s.trim()).filter(Boolean);
+  values.project_roots = roots.length ? roots : null;
   return values;
+}
+
+// The same with the defaults in place of the empty fields. "Keep for me" stays null:
+// its default is automatic.
+function settingsAfterSave() {
+  const defaults = state.setting_defaults || state.settings;
+  const values = settingsInForm();
+  return Object.fromEntries(Object.entries(values).map(([name, value]) => [name, value ?? defaults[name] ?? null]));
 }
 
 // What was changed here and is not saved.
 function settingsChanges() {
   if (!filledWith) return {};
   const values = settingsInForm();
-  return Object.fromEntries(Object.entries(values).filter(([name, value]) => JSON.stringify(value) !== JSON.stringify(filledWith[name])));
+  return Object.fromEntries(Object.entries(values).filter(([name, value]) => !same(value, filledOwn[name])));
 }
 
 const settingsDirty = () => Object.keys(settingsChanges()).length > 0;
@@ -53,13 +105,7 @@ function renderSettings() {
   if (filledWith !== state.settings) {
     const mine = settingsChanges();
     fillSettings();
-    const form = $("#settings-form");
-    for (const [name, value] of Object.entries(mine)) {
-      if (SWITCH_SETTINGS.includes(name)) form[name].checked = value;
-      else form[name].value = name === "project_roots" ? value.join("\n") : value ?? "";
-    }
-    if ("model" in mine) modelPicker(form.model);
-    if ("parallel" in mine) slideParallel(mine.parallel);
+    for (const [name, value] of Object.entries(mine)) fillField(name, value);
   }
   const p = state.presence;
   $("#presence-info").textContent = !p ? "" : p.detector
@@ -71,7 +117,9 @@ function renderSettings() {
 function showSettingsChanges() {
   const count = Object.keys(settingsChanges()).length;
   const form = $("#settings-form");
-  nameDefaults(form, {}, state.claude[""], agentNow(form.default_agent.value));
+  const after = settingsAfterSave();
+  slideParallel(after.parallel);
+  nameDefaults(form, {}, state.claude[""], agentNow(after.default_agent));
   $("#save-bar").hidden = !count;
   $("#save-what").textContent = `${plural(count, "setting")} changed`;
   $("#settings-limit-warning").hidden = form.keep.value === "" || !littleRoom(form.keep.value);
@@ -95,7 +143,7 @@ function weekInWords(s) {
 // What the settings mean now, in words. With changes in the form: what they would
 // mean after Save.
 function inEffectHtml(dirty) {
-  const s = { ...state.settings, ...settingsInForm() };
+  const s = { ...state.settings, ...settingsAfterSave() };
   const rows = [];
   const stop = Math.max(0, s.window_limit - s.window_margin);
   rows.push(["5 hours", s.window_limit >= 100 ? "The tasks may use a window to its end: there is no ceiling."
@@ -140,7 +188,8 @@ async function saveSettings() {
   if (!form.reportValidity()) return; // it goes to the field and says why
   const changes = settingsChanges();
   if (!Object.keys(changes).length) return;
-  const hint = runNowHint(changes);
+  const after = settingsAfterSave();
+  const hint = runNowHint(Object.fromEntries(Object.keys(changes).map((name) => [name, after[name]])));
   try {
     await api("PUT", "/api/settings", changes);
     filledWith = null; // the form takes what is saved, also when the service tidied it
@@ -162,7 +211,6 @@ function setupSettings() {
   const form = $("#settings-form");
   form.addEventListener("input", (e) => {
     if (e.target.id === "parallel-range") form.parallel.value = e.target.value;
-    if (["parallel", "parallel-range"].includes(e.target.id)) slideParallel(e.target.value);
     showSettingsChanges();
   });
   form.addEventListener("change", showSettingsChanges);

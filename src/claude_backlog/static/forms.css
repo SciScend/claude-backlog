@@ -124,7 +124,7 @@ dialog.palette { width: min(600px, calc(100% - 24px)); margin-top: min(14vh, 120
 .settings label:not(.inline) { justify-content: flex-end; }
 .settings .fields { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
 .settings .fields input, .settings .fields select { max-width: 220px; }
-.slider { display: grid; grid-template-columns: 1fr 72px; align-items: center; gap: 14px; margin-top: -8px; }
+.slider { display: grid; grid-template-columns: 1fr 124px; align-items: center; gap: 14px; margin-top: -8px; }
 #settings-form [name="prompt_template"] { font-family: var(--mono); font-size: var(--t1); line-height: 1.6; }
 #in-effect dl { display: flex; flex-direction: column; margin: 0; font-size: var(--t2); }
 #in-effect dt { color: var(--muted); font-size: var(--t1); }

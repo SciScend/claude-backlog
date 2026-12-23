@@ -1079,6 +1079,16 @@ themselves. When something was changed, a bar with Save settings and Discard app
 at the bottom; leaving the page with changes asks first. A field that is not valid
 is scrolled to.
 
+**The defaults are in the code, and the database has only values of my own.** A setting
+without one shows an empty field that names the default ("Default (25)"), a list its
+first choice ("Default (On)"). Only what I change is sent. An empty field is sent as
+`null` (`PUT /api/settings`), which removes the saved value, so the setting follows the
+code again, also when a new version changes the default. A number equal to the default is
+a value of its own and stays. The template of a prompt shows its text, because an empty
+one means no template; the text of the default is not stored. Until 2026-12-23 Save stored
+the whole form, defaults too: schema 26 removes the saved values that equal the default.
+Older defaults among them cannot be told from chosen values, and stay.
+
 - **All tasks together**: 5 hours, never above, % (setting `window_limit`,
   default 80); week, keep for me, % (`keep`): empty is automatic, a number is set by hand until
   the weekly reset. The line under it says which one holds, and "Back to automatic"

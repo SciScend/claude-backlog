@@ -515,6 +515,8 @@ def _state(svc: Service) -> dict:
         "codex_usage": svc.codex_usage_state(),
         "presence": svc.watcher.status() if svc.watcher else None,
         "settings": conf,
+        "settings_saved": settings.saved(conn),
+        "setting_defaults": settings.DEFAULTS,
         "claude": _claude_defaults(conf, cards),
         "default_prompt_template": settings.PROMPT_TEMPLATE,
         "warnings": warnings,

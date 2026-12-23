@@ -31,6 +31,8 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   (design section 3, "Model and effort").
   Its width can be changed by its left edge, and the size of the New task form by any
   edge or corner.
+- An empty field in Settings means the default, and names it. The database stores only
+  values of your own, so a new default in an update reaches every setting you left alone.
 - On a phone: one column at a time, large buttons in place of dragging, and access
   through `tailscale serve`, limited to one Tailscale login.
 - Plain HTML, CSS and JavaScript without a build step, with one script for each view.
