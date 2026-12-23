@@ -350,6 +350,23 @@ it shows the error (and, after a usage limit, when Claude tries again by
 itself), and when Claude asked questions it shows how many and whether
 one blocks the task.
 
+**The steps of a running task.** Its card shows how far it is: a thin bar with
+one segment for each step of its list (section 5, "The list of steps"), and
+"3 of 6" beside it, between the time and the project.
+
+- Finished steps are filled, the current one (the first that is open) is taller
+  and pulses gently, later ones are only a thin line. When all are done every segment is
+  filled and nothing pulses. When the task goes back to an earlier step, so
+  does the bar.
+- The number is the position of the current step. Its name is in the bar's
+  tooltip and accessible text ("Step 3 of 6: Tests"), not on the card.
+- While the task waits at a limit nothing pulses; the card already says that it
+  waits. With reduced motion nothing pulses either, and the height still marks
+  the current step.
+- Only a running card has the bar, and only when its list is known. The other
+  columns say enough with their status.
+- It shows steps, not time: no percentage, and no estimate of the time left.
+
 The dialogs (New task, Settings) are resized by dragging any edge or
 corner; the pointer shows the direction, and only the bottom right corner
 has a visible grip. The side panel is resized (width only) by its left
@@ -365,8 +382,15 @@ one place in it; a tab that needs a fact of another one links to it.
   - after a draft, Claude's questions with their assumptions and an answer
     field each; after a failed draft, the error with "Retry the draft" and
     "Write it myself";
-  - `SUMMARY.md` rendered, when there is one, and the progress notes
-    (`STATE.md`);
+  - `SUMMARY.md` rendered, when there is one;
+  - **Steps**, above the progress notes and in every status: the list of the
+    task's steps, with ticks at the finished ones and a mark at the current one
+    while the task runs. Steps that are open after the end stay open. While a
+    task runs without a list it says "No steps yet". Below it, when it applies,
+    one hint that the list was not kept as it should be (section 5, "The list
+    of steps");
+  - the progress notes (`STATE.md`), without the steps when they are shown as a
+    list, otherwise whole;
   - the branch: name, base commit, number of commits, and the merge check
     (which branches it conflicts with, and in which files), with "Update with
     Claude" or "Combine with Claude";
@@ -1212,7 +1236,8 @@ be changed by dragging without rewriting files.
 `session` (`continued` or `fresh`) and `session_note` (the session id it
 continued, or why it started fresh), section 6, "Continuing the session";
 `agent`; `waited` (seconds nightshift waited out limits); and, for the
-history (below), `weight`, `window_spent`, `worked`, `model` and `effort`.
+history (below), `weight`, `window_spent`, `worked`, `model` and `effort`;
+`steps_log` ("The list of steps", below).
 
 **forecasts**: what a task was expected to use when it first started ("The
 forecast", below).
@@ -1233,6 +1258,54 @@ unfinished task keeps its place, so a high-priority one is picked up again
 first, in the same run too (when its rest is over, for example). There are
 no turns: a task works until it is done or its windows are used up (section
 4, "How long a task may work").
+
+### The list of steps
+
+Every task keeps the list of its steps in its `STATE.md`, in a section
+"## Steps" (section 6, "The unattended preamble"). It is the only source of the
+bar on the card and of the list in Overview. The board does not read the
+prompt's milestones, which are free text in any language.
+
+How it is read:
+
+- The first heading "Steps" (any level, any case) up to the next heading. A
+  step is a line that starts with `- [ ]`, `- [x]` or `- [X]` (`*` also works);
+  any other single mark, such as `[~]`, counts as open. Other lines are ignored,
+  also indented ones, and stay in the notes. Names are plain text, cut to 200
+  characters.
+- No list is known when the section is missing, has fewer than 2 or more than
+  20 steps, or has a line with several boxes, or when the file is over 256 KB.
+  This is no error: the card looks as it does without a bar.
+- While a task runs, the last good list stays for 10 seconds after the file
+  became bad, since it may be half written.
+- Later attempts, Run again and Start fresh keep the list. When every step is
+  ticked and the file is older than the running attempt, the list is from an
+  earlier round: it is not known until the file changes.
+- The page is told of a changed list by the events it listens to, like of any
+  other change.
+
+The rule is only text to a model, so the board also checks from outside whether
+the list is kept. That costs no tokens: the task is not reminded, stopped or
+restarted, and its result stays the same. The service looks at the list of each
+running task every 15 seconds, also when no page is open, and once more when the
+attempt ends. `runs.steps_log` keeps `[[time, ticked steps], ...]`: the first
+entry is when a valid list was first seen, the next ones when the number of
+ticked steps changed (the time is that of the file). It is `[]` while no list
+was seen, and empty for an attempt from before this rule.
+
+From the last attempt, Overview shows the first of these that applies, as a
+hint, never as a warning:
+
+| When | Text |
+|---|---|
+| it runs or ended, worked 10 minutes or more, and no valid list was seen | "This task has not written its list of steps." |
+| done, but steps are open | "The task is done, but 2 of 6 steps are not ticked." |
+| done after 10 minutes of work or more, 3 steps or more, and nothing was ticked before the last minute | "The steps were ticked only at the end, so the progress was not shown while it worked." |
+
+Work is time without the waits; when it is not known, the first and the last
+one are left out. With the first text no list is shown, also when an old
+finished one is still in the file. An attempt from before the rule has no hint,
+and nothing of this is on the card, in a notification or in the status.
 
 ### The history of the usage
 
@@ -1748,6 +1821,20 @@ This is an unattended run. Nobody will answer questions or approve anything.
 - Keep {task-dir}/STATE.md current as you work. If you hit a session or
   usage limit, or are about to, first record the exact progress there: what
   is done, what is half done, and the next step, so the work can be resumed.
+- Near the top of {task-dir}/STATE.md keep the list of your steps; the board
+  shows it to the user. Write it before you change anything else:
+
+  ## Steps
+  - [x] Design
+  - [ ] Tests
+
+  Use this heading and these marks exactly, one short step on each line: the
+  task's milestones if it has them, otherwise your own plan of 2 to 8 steps.
+  The last step is the final checks and the summary. Tick a step only when
+  it is really done, untick it if it must be done again, and change the list
+  when the plan changes. Never use a turn only for the list: write it
+  together with your first notes, and chain each tick with && to the command
+  that checks or commits the step. Later sessions go on with this list.
 - You are working in a separate git worktree on the branch {branch}, started
   from {base_ref} at {base_commit}. It is a fresh checkout: install
   dependencies if the task needs them, and expect files that are not in git
@@ -1782,9 +1869,9 @@ This is an unattended run. Nobody will answer questions or approve anything.
   "Done when" section, if it has one) and run the checks one last time.
 - When the task is done, write {task-dir}/SUMMARY.md: what was done, the
   checks you ran and their results, problems left open, and a section
-  "Decisions for me". Mark everything done in STATE.md. Write SUMMARY.md
-  only when the task is really finished; it is the signal that the task is
-  complete.
+  "Decisions for me". In the same command, tick the finished steps in
+  STATE.md; keep the list. Write SUMMARY.md only when the task is really
+  finished; it is the signal that the task is complete.
 
 The task:
 ```
@@ -1792,6 +1879,10 @@ The task:
 - `STATE.md` carries progress across attempts; nightshift's status file
   carries it across 5-hour windows within one attempt.
 - The "Decisions for me" section is what the Done card counts.
+- The list of steps is what the board shows as progress (section 5, "The list
+  of steps"). "Never use a turn only for the list" matters: every turn reads
+  the whole conversation again, so ticks in turns of their own would make a
+  short task noticeably more expensive.
 
 ## 7. Adding tasks
 
@@ -2133,6 +2224,16 @@ Decided in review (2026-10-18):
     (section 5, "The forecast"). It is a range and not one number, because
     tasks differ by a factor of several, and it is kept from the first start,
     since a forecast made afterwards would always look good.
+24. **Progress in steps, from the task's own notes** (2026-12-23). The card of
+    a running task said how long it had worked, not how far it was; for that I
+    had to open it and read the notes. Now every task keeps one list of steps in
+    `STATE.md`, and the card and Overview show it (sections 3 and 5). It is in
+    the notes and not in a second file, because the task needs the list there
+    anyway and two copies would differ. There is no time left and no percentage:
+    how long similar tasks take differs too much for an honest estimate, and
+    steps are not equally long. The rule is only text to a model, so the board
+    looks from outside whether the list is kept and says so in Overview; it does
+    not remind the task, which would cost tokens.
 
 ## 15. Other agents (Codex)
 

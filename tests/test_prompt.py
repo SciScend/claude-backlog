@@ -70,3 +70,24 @@ def test_prompt_keeps_scratch_files_in_the_task_folder(tmp_path):
     from claude_backlog.prompt import build_prompt
     text = build_prompt({"prompt": "Do it.", "project_dir": "/p"}, tmp_path / "t")
     assert f"{tmp_path / 't'}/tmp" in text
+
+
+def test_every_task_keeps_a_list_of_its_steps():
+    for t in (task(), task(worktree="/w/x", branch="backlog/x-1", base_branch="main")):
+        text = build_prompt(t, "/data/tasks/x-1")
+        assert "top of /data/tasks/x-1/STATE.md keep the list of your steps" in text
+        assert "\n  ## Steps\n  - [x] Design\n  - [ ] Tests\n" in text
+        assert "Never use a turn only for the list" in text
+        assert "tick the finished steps in\n  STATE.md; keep the list." in text
+        assert text.index("STATE.md current") < text.index("keep the list of your steps")
+        assert "Mark everything done" not in text
+
+
+def test_the_example_in_the_rule_is_read_as_a_list():
+    from textwrap import dedent
+
+    from claude_backlog import steps
+    text = build_prompt(task(), "/data/tasks/x-1")
+    example = dedent(text[text.index("  ## Steps"):text.index("  Use this heading")])
+    assert steps.parse(example) == [{"name": "Design", "done": True},
+                                    {"name": "Tests", "done": False}]

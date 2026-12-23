@@ -21,6 +21,20 @@ This is an unattended run. Nobody will answer questions or approve anything.
 - Keep {task_dir}/STATE.md current as you work. If you hit a session or
   usage limit, or are about to, first record the exact progress there: what
   is done, what is half done, and the next step, so the work can be resumed.
+- Near the top of {task_dir}/STATE.md keep the list of your steps; the board
+  shows it to the user. Write it before you change anything else:
+
+  ## Steps
+  - [x] Design
+  - [ ] Tests
+
+  Use this heading and these marks exactly, one short step on each line: the
+  task's milestones if it has them, otherwise your own plan of 2 to 8 steps.
+  The last step is the final checks and the summary. Tick a step only when
+  it is really done, untick it if it must be done again, and change the list
+  when the plan changes. Never use a turn only for the list: write it
+  together with your first notes, and chain each tick with && to the command
+  that checks or commits the step. Later sessions go on with this list.
 """
 
 GIT_RULES = """\
@@ -79,9 +93,9 @@ OUTRO = """\
   "Done when" section, if it has one) and run the checks one last time.
 - When the task is done, write {task_dir}/SUMMARY.md: what was done, the
   checks you ran and their results, problems left open, and a section
-  "Decisions for me". Mark everything done in STATE.md. Write SUMMARY.md
-  only when the task is really finished; it is the signal that the task is
-  complete.
+  "Decisions for me". In the same command, tick the finished steps in
+  STATE.md; keep the list. Write SUMMARY.md only when the task is really
+  finished; it is the signal that the task is complete.
 
 The task:
 
