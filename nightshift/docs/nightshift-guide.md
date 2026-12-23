@@ -429,7 +429,8 @@ claude-backlog) reads these instead:
   The run is waiting when its last event is a `wait`. What a tool gave back and
   the content of files are never in it.
 - **`--capabilities`**: prints `{"name": "claude-nightshift", "version": ...,
-  "protocol": N}` and exits. `protocol` is raised whenever an option, an exit
+  "protocol": N, "agents": {...}}` and exits. `agents` says for `claude` and
+  `codex` whether its command is installed. `protocol` is raised whenever an option, an exit
   code, a file or a JSON output changes in a way a wrapper relies on, so a
   wrapper checks it instead of the version.
 - The exit codes above, `--status-file`, `--session-file`, `--limits-file`,
@@ -521,6 +522,7 @@ Everything after `--` is passed to `claude` verbatim; nightshift only adds
 
 | Flag | Default | Purpose |
 |---|---|---|
+| `--agent` | `claude` | The coding agent to run: `claude` (Claude Code) or `codex` (OpenAI's Codex CLI). Each has its own usage and ledger; see [Codex](../README.md#codex). |
 | `-f, --task-file FILE` | - | Read the task prompt from a file, `-` for stdin. Not together with a task argument. |
 | `--windows-used N` | new count | With `-w N` and `--run-id`: the windows that earlier runs of the task used. |
 | `--min-window-left` | 5 | Minimum % of the 5-hour window left before a session may start; `0` disables. |
