@@ -150,8 +150,8 @@ files, never in its log text:
   (`--limits-file`, read again during the run), the status file
   (`--status-file`), the session file (`--session-file`) and the events
   file (`--events-file`, below).
-- JSON on stdout: `--usage-json` (the usage bars, and the last reading of
-  a 5-hour window, section 5), `--runs-json` (what each run spent of the
+- JSON on stdout: `--usage-json` (the usage bars, the last reading of a
+  5-hour window, and the figures of the rule for extra tasks, section 5), `--runs-json` (what each run spent of the
   week and, `window_spent`, of the current 5-hour window, `window_total`,
   the same over all its windows, `weight`, its tokens priced in US dollars,
   `model`, the model its sessions reported, and `windows`, the 5-hour
@@ -244,6 +244,10 @@ Changes backlog needed from nightshift so far, all made in nightshift:
    `shared`, which follows the rule of the runs: a recent reading of a run
    will do, only one process asks per interval, and the answer goes into
    the ledger for the runs.
+12. The figures of the rule for extra tasks (protocol 6; section 5, "Extra
+   tasks near the end of a window"): `extra_task` in `--usage-json`, and in
+   the ledger the 5-hour readings of the last 20 minutes and since when
+   sessions have been going on.
 
 ## 3. The board
 
@@ -634,6 +638,14 @@ saves all tabs; a field that is not valid opens its tab.
   points early the tasks stop in each window (`window_margin` 3,
   `week_margin` 1); and the weekly budget of a task that has none of its own, % (`budget`,
   default 25): section 4, "Ceilings and budgets".
+- Extra tasks near the end of a window (Usage, not a setting): one line for
+  Claude, and one for Codex if it has windows, for the last 28 days or since
+  the log began (section 5, "Extra tasks near the end of a window"): "Last 14
+  days: 41 windows with tasks. Extra tasks would have started in 3 and saved
+  ~2% of the week (~4% more only moved forward)." It names windows whose
+  result is not known, and says so when nothing has been recorded so far. A
+  click opens the list of the windows with a start: date, usage at the first
+  start, what was left at the reset, and saved or moved forward.
 - Start when away: on/off (default on), and after how many minutes of
   screensaver (default 15).
 - When I come back to a run that started by itself: stop now (default) or
@@ -1161,8 +1173,8 @@ no turns: a task works until it is done or its windows are used up (section
 ### The history of the usage
 
 Backlog keeps for good what each attempt used and how each 5-hour window
-ended. It is only recorded: nothing starts because of it and the board does
-not show it. It is there because two things are planned that need a history
+ended. It is only recorded: nothing starts because of it, and the board uses
+it only for the line of the next part. It is there because two things are planned that need a history
 which nothing else keeps: extra tasks near the end of a 5-hour window whose
 usage would be lost, and perhaps forecasts on the cards. nightshift's ledger
 forgets a run 7 days after it ended, and nobody recorded how a window ended.
@@ -1226,6 +1238,100 @@ window.
 This runs in a thread of the service (`history.Recorder`), apart from the
 runner. An error in it is logged and never reaches a task. With the queue off
 and no window open it starts no process and makes no request.
+
+### Extra tasks near the end of a window
+
+Near the end of a 5-hour window usage can be lost although tasks wait. A rule
+says when one extra task could start then. **It starts nothing yet**: it is
+evaluated and logged, and Settings, Usage sums up what it would have saved.
+
+Why log first: one task after the other normally fills a window, and with a
+full queue the week runs out before the windows do. An extra task then only
+uses the same usage earlier. It really saves usage only when the week is
+behind near its end, or when the tasks work slowly. How often that happens is
+not known.
+
+**The rule**, per agent:
+
+```
+T     = minutes until the 5-hour reset
+rate  = rise of the 5-hour percent over the last 20 minutes / 20
+        (1.2 per minute until a task has worked for 20 minutes)
+spare = 5-hour ceiling - margin - usage now - rate x T
+loose = weekly line less its margin - weekly usage now
+        > windows after this one until the weekly reset
+          x window_cost x (ceiling - margin) / 100
+
+one extra task may start if
+  10 <= T <= 45, spare >= 10, loose,
+  the last reading is under 5 minutes old,
+  no running task waits at a limit,
+  the user did not come back in the last 30 minutes,
+  a task that may run next to the others is in the queue,
+  the last extra task was 10 minutes ago or more,
+  fewer than 3 tasks run
+```
+
+- "Windows after this one" is a fraction, (weekly reset - 5-hour reset) / 5
+  hours, at least 0. A 5-hour ceiling of 100 means that no margin applies.
+- `loose` says that the week will not run out anyway: more is left of it than
+  the windows after this one can use. Only then is usage saved that would
+  otherwise be lost for good. When the week's figures are not known it is not
+  loose.
+- "The last extra task" is the last logged start, and logged starts of the
+  windows still open count as running tasks: the next one must also fit next
+  to them.
+
+**Who does what.** nightshift calculates: `extra_task` in `--usage-json` has
+`minutes_left`, `rate`, `rate_measured`, `spare`, `loose`, `allowed` and
+`code`, the first condition on the figures that fails, or null. The same
+without `loose` is in `allowed_any_week` and `code_any_week`. Its codes, in
+the order of the rule: `no-window`, `too-early`, `too-late`, `no-spare`,
+`not-loose`, `old-reading`. For the rate the ledger keeps the readings of the
+current window from the last 20 minutes (a new window begins with none), and
+since when sessions have been going on; a break of up to 2 minutes, from one
+task to the next, does not count as one. Backlog adds what only it knows:
+`limit-wait`, `came-back` (the screensaver went off), the codes of
+`could_start` (above) and `queue-starts` when no task can run next to the
+others as an extra one, `recent-start` and `too-many`. `queue-starts`: fewer
+tasks than "Parallel tasks" run, so the queue starts the task itself.
+
+**When.** In the thread of the history, at each new reading in the ledger
+while at least one task of the agent runs (with none the queue starts one
+anyway). It looks once a minute (`--usage-request never`, no request), and
+only between 45 and 10 minutes before the reset: outside them the answer is
+known.
+
+**The log** is the table `extra_tasks`: `window_id`, `agent`, `at`, `code`
+(null: it would have started a task), `code_loose` (the same with `loose`
+required), `five_hour_pct`, `rate`, `spare`, `minutes_left`, `loose`,
+`task_id` and `running` (how many tasks of the agent ran). There is one row
+for each start, and at most one per window for "would not start", with the
+last evaluation. Starts follow the rule without `loose`, so the log also says
+what extra tasks would do in a week that is not loose; `loose` tells them
+apart.
+
+**What a window would have gained**, once it is over:
+
+- gain = the smaller of what was left (ceiling - margin - last percent before
+  the reset) and what the extra tasks could have used (for each: rate per
+  running task at its start x minutes left), at least 0;
+- in percent of the week: gain x window_cost / 100;
+- *saved* if the week was loose at the first start, otherwise *moved
+  forward*: the same usage, only earlier.
+
+A window whose last percent is not known is counted as unknown, not as 0.
+This is worked out from the log when it is shown and stored nowhere.
+
+**How to decide after 4 weeks** (from the line in Settings, Usage; its
+percentages are the sum of all its weeks, so divide by 4):
+
+- 3% of a week or more saved per week on average, in at least 3 windows:
+  build the automatic start;
+- under 1%: drop the rule;
+- between: log for 4 more weeks.
+
+What only moved forward does not count.
 
 ### Task files (import and export)
 
@@ -1898,6 +2004,11 @@ Decided in review (2026-10-18):
     says how often usage is lost at a reset or how much a task uses. Now that
     is recorded (section 5, "The history of the usage"), with no effect on
     the queue or the board. A rule can be judged against it later.
+22. **A rule for extra tasks that only logs** (2026-12-23). Item 20 rejected
+    starting tasks automatically. Whether that is worth building is measured
+    first: the rule is evaluated and logged for about 4 weeks (section 5,
+    "Extra tasks near the end of a window", with the numbers to decide by).
+    There is no setting to switch it on.
 
 ## 15. Other agents (Codex)
 
