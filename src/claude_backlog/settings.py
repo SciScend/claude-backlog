@@ -95,7 +95,6 @@ CHOICES = {
     "default_agent": {"claude", "codex", "either"},
     "decision_mode": set(asking.MODES),
     "effort": {"", "low", "medium", "high", "xhigh", "max"},
-    "draft_model": {"", "sonnet", "haiku", "opus"},
     "draft_effort": {"", "low", "medium", "high", "xhigh", "max"},
 }
 
@@ -142,7 +141,7 @@ def _validate(key, value):
         if not isinstance(value, str):
             raise ValueError(f"{key} must be text")
         value = value.strip()
-        if key == "model":
+        if key in ("model", "draft_model"):
             value = models.clean(value) or ""
     if key in CHOICES and value not in CHOICES[key]:
         raise ValueError(f"{key} must be one of {sorted(CHOICES[key])}")

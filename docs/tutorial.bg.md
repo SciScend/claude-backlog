@@ -263,6 +263,9 @@ Uses what you leave unused: yes                    Change in Settings
 
 1. **Добави задача.** Бутон **New task**, `/backlog` в Claude Code или
    `claude-backlog add` (виж [ръководството](guide.bg.md#5-добавяне-на-задачи)).
+   Във формата Agent, Model и Effort са едно до друго. Моделът се избира от тези,
+   които Claude Code има на компютъра ти; по-старите са под **More models**. Празно
+   ("Default") обикновено е достатъчно.
 2. **Реши колко може да харчи.** Обикновено остави "Weekly budget" празно:
    тогава важи този от Settings. За много голяма задача сложи по-голям
    седмичен бюджет.

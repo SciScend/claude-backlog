@@ -24,12 +24,17 @@ function ownSetting(name) {
   return value === "" && !EMPTY_IS_VALUE[name] ? null : value;
 }
 
+// A value of ownSetting() as its field has it.
+function fieldText(name, value) {
+  if (value === null) return "";
+  if (value === "" && EMPTY_IS_VALUE[name]) return EMPTY_IS_VALUE[name];
+  return name === "project_roots" ? value.join("\n") : String(value);
+}
+
 function fillField(name, value) {
-  const form = $("#settings-form");
-  if (value === null) form[name].value = "";
-  else if (value === "" && EMPTY_IS_VALUE[name]) form[name].value = EMPTY_IS_VALUE[name];
-  else form[name].value = name === "project_roots" ? value.join("\n") : String(value);
-  if (name === "model") modelPicker(form.model);
+  // The model must be in the list before it can be chosen; the agent is filled before it.
+  if (name === "model" || name === "draft_model") fillSettingsModels();
+  $("#settings-form")[name].value = fieldText(name, value);
 }
 
 // What an empty field stands for, in the field itself. nameDefaults() does it for model
@@ -41,7 +46,7 @@ function nameSettingDefaults() {
     if (!field || ["keep", "model", "effort", "prompt_template", "tailscale_login"].includes(name)) continue;
     if (field.options) {
       const option = [...field.options].find((o) => o.value === String(value));
-      field.options[0].textContent = `Default (${option ? option.textContent : value})`;
+      nameDefault(field, option ? option.textContent : value);
     } else {
       field.placeholder = `Default (${Array.isArray(value) ? value.join(", ") : value})`;
     }
@@ -58,13 +63,21 @@ function slideParallel(value) {
 function fillSettings() {
   const s = state.settings;
   filledOwn = {};
-  for (const name of [...TEXT_SETTINGS, ...NUMBER_SETTINGS, ...SWITCH_SETTINGS, "project_roots"]) {
-    filledOwn[name] = ownSetting(name);
-    fillField(name, filledOwn[name]);
-  }
+  for (const name of [...TEXT_SETTINGS, ...NUMBER_SETTINGS, ...SWITCH_SETTINGS, "project_roots"]) filledOwn[name] = ownSetting(name);
+  for (const name of ["model", "draft_model"]) forgetModels($("#settings-form")[name]);
+  for (const [name, value] of Object.entries(filledOwn)) fillField(name, value);
   nameSettingDefaults();
   $("#settings-error").hidden = true;
   filledWith = s;
+}
+
+// The lists of models, for the agent that is chosen in the form. The prompts are always
+// written by Claude.
+function fillSettingsModels() {
+  const form = $("#settings-form");
+  fillModels(form.model, settingsAfterSave().default_agent, fieldText("model", filledOwn.model));
+  fillModels(form.draft_model, "claude", fieldText("draft_model", filledOwn.draft_model),
+    [EMPTY_IS_VALUE.draft_model, "Claude Code's default"]);
 }
 
 // The settings as they are in the form; null is an empty field: the default.
@@ -119,6 +132,8 @@ function showSettingsChanges() {
   const form = $("#settings-form");
   const after = settingsAfterSave();
   slideParallel(after.parallel);
+  fillSettingsModels();
+  nameSettingDefaults();
   nameDefaults(form, {}, state.claude[""], agentNow(after.default_agent));
   $("#save-bar").hidden = !count;
   $("#save-what").textContent = `${plural(count, "setting")} changed`;

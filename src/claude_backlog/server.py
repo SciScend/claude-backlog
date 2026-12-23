@@ -50,6 +50,7 @@ from claude_backlog import (
     task_usage,
     tasks,
 )
+from claude_backlog.catalog import Catalog
 from claude_backlog.history import Recorder
 from claude_backlog.presence import Watcher
 from claude_backlog.prompt import decisions_count
@@ -95,6 +96,7 @@ class Service:
         self.codex_usage = UsageCache(extra_args=self._codex_share_args)
         self.runs = runs or RunsCache()
         self.steps = steps.Reader()
+        self.models = Catalog()  # start() reads the lists; until then the aliases
         self._local = threading.local()
         self._conns = []
         self._conns_lock = threading.Lock()
@@ -250,6 +252,7 @@ class Service:
 
     def close(self) -> None:
         self._closing.set()
+        self.models.stop()
         if self._retries:
             self._retries.join(5)
         if self._steps_check:
@@ -518,6 +521,7 @@ def _state(svc: Service) -> dict:
         "settings_saved": settings.saved(conn),
         "setting_defaults": settings.DEFAULTS,
         "claude": _claude_defaults(conf, cards),
+        "models": svc.models.get(),
         "default_prompt_template": settings.PROMPT_TEMPLATE,
         "warnings": warnings,
         "now": time.time(),
@@ -1154,7 +1158,7 @@ async def events(request: Request):
         lists = json.dumps(svc.running_steps())
         return (db.revision(conn), lists, svc.runner.version, svc.usage.read_at,
                 svc.codex_usage.read_at, svc.runs.version, presence.get("detector"),
-                bool(away))
+                bool(away), json.dumps(svc.models.get()))
 
     async def stream():
         last = None
@@ -1327,6 +1331,7 @@ def serve(port=None, db_path=None) -> None:
     service.start_draft_retries()
     service.start_recorder()
     service.start_steps_check()
+    service.models.start()
     service.watcher = Watcher(service.runner, db_path)
     service.watcher.start()
     def shutdown():

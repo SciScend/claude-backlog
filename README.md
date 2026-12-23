@@ -165,8 +165,10 @@ it is done.
   and change the prompt in the panel, tab Prompt; the task's model, effort,
   limits and other settings are in the tab Settings. "Default" there names the
   value from the board's Settings or else from Claude Code's own, when it can be
-  told. Or press "Write it myself" in
-  the form and fill in the prompt template.
+  told. The model is chosen from the models that Claude Code (or Codex, for a task
+  of Codex) has on this computer, the older ones under "More models"; a model that is
+  not in the list can be given with `claude-backlog add --model`. Or press "Write it
+  myself" in the form and fill in the prompt template.
   If the project has uncommitted changes, the form says so and offers
   **Commit now**: it lists the changed files and commits them all on the
   current branch with the message you write (your git identity, your

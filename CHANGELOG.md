@@ -31,6 +31,8 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   (design section 3, "Model and effort").
   Its width can be changed by its left edge, and the size of the New task form by any
   edge or corner.
+- One dropdown for the whole board, in its own style: the open menu covers its field,
+  so the chosen value is seen once, with a check mark. It has the keys of a native one.
 - An empty field in Settings means the default, and names it. The database stores only
   values of your own, so a new default in an update reaches every setting you left alone.
 - On a phone: one column at a time, large buttons in place of dragging, and access
@@ -41,8 +43,15 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 
 ### Adding tasks
 
-- Model and effort are in sight in the New task form. The aliases (`opus`, `sonnet`,
-  `haiku`, `fable`) are stored in lower case, however they were typed.
+- Agent, model and effort are in sight in the New task form, in this order, because
+  the agent decides which models there are. The aliases (`opus`, `sonnet`, `haiku`,
+  `fable`) are stored in lower case, however they were typed.
+- The model is chosen from the models of this computer, as Claude Code itself lists
+  them: the current ones, then the older ones under "More models". Codex has its own
+  list. The board reads the lists in the background, every hour; without an answer from
+  Claude Code the aliases are the list. A model's name is no longer typed on the board
+  ("Other" is gone); a task that names a model outside the list keeps it, and
+  `claude-backlog add --model` takes any name.
 - From a short description: the task is on the board at once while Claude writes the
   prompt in the background, in one call without tools, from an outline of the project
   that is gathered without a model. Claude's questions come with the assumption that
