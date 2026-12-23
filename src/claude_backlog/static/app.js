@@ -1368,6 +1368,7 @@ const USAGE_NOT_HOURS = "Usage, not hours: 1 is 100% of a window. Tasks stop at 
 const NOT_RECORDED = "Not known: the attempt is from before this was recorded, or nightshift's figures could not be read.";
 const NOT_REPORTED = "Not known yet: nightshift has not reported it.";
 const NO_TIME = "Not known: its waits were not recorded, or the computer slept during it.";
+const FORECAST_RANGE = "About 3 of 5 tasks should end inside this range. It is learned from finished tasks only, so it is too low for long tasks.";
 const SOME_MISSING = "What at least one attempt used is not known, so it was more.";
 
 // A value with an explanation: a tooltip, and a click or a tap writes it below.
@@ -1482,9 +1483,41 @@ function usedParts(a, weekInLimits) {
   return parts.some((p) => p.known) ? parts.map((p) => p.html).join("") : "";
 }
 
+// "~10-25%" or "~0.6-1.8", and of what it is.
+function rangeText(r) {
+  const unit = r.unit === "windows" ? "" : "%";
+  return [`~${r.low === r.high ? r.low : `${r.low}-${r.high}`}${unit}`, { window: "of a 5-hour window", windows: "full 5-hour windows", week: "of a week" }[r.unit]];
+}
+
+// Before the first start: what the task will probably use.
+function forecastHtml(task) {
+  const f = detail.usage.forecast;
+  if (!f) return '<h3>Used</h3><p class="hint">It never ran.</p>';
+  const whose = f.agent === "claude" ? "" : `${AGENT_NAMES[f.agent]} `;
+  let text = "No forecast yet: no attempt has recorded how much of the limits its tokens were.";
+  if (f.tasks < f.needed) text = `No forecast yet: it needs ${f.needed} finished ${whose}tasks with recorded usage, there ${f.tasks === 1 ? "is" : "are"} ${f.tasks}.`;
+  if (!f.range) return `<h3>Forecast</h3><p>${text}</p>`;
+  const [range, of] = rangeText(f.range);
+  const either = (task.agent || state.settings.default_agent) === "either";
+  return `<h3>Forecast</h3><p>${either ? `With ${AGENT_NAMES[f.agent]} it will` : "Will"} probably use ${why("used-forecast", range, FORECAST_RANGE)} ${of} (from ${f.tasks} finished ${whose}tasks${f.own ? `, ${f.own} of this project` : ""}).</p>${whyLine("used-")}`;
+}
+
+// What was forecast at the first start, and whether it came true.
+function expectedHtml() {
+  const e = detail.usage.expected;
+  if (!e) return "";
+  const [range, of] = rangeText(e);
+  // Next to a percent of a window the unit is clear.
+  const used = detail.usage.agents[0].window.value;
+  const clear = e.unit === "window" && used != null && points(used) <= 100;
+  let result = { less: "less than expected", within: "within the range", more: "more than expected" }[e.result];
+  if (!e.finished) result = { within: "within the range so far", more: "already more so far" }[e.result];
+  return `<p>Expected ${why("used-expected", range, FORECAST_RANGE)}${clear ? "" : ` ${of}`}${result ? `: ${result}` : ""}${result && e.later ? ", up to the first time it was done" : ""}</p>`;
+}
+
 function usedHtml(task) {
   const { runs, usage } = detail;
-  if (!runs.length) return task.status === "archived" ? '<h3>Used</h3><p class="hint">It never ran.</p>' : "";
+  if (!runs.length) return forecastHtml(task);
   const running = runs.find((r) => r.ended_at == null);
   const done = usage.worked;
   let worked = "";
@@ -1503,7 +1536,7 @@ function usedHtml(task) {
   const time = `<span>Worked ${done.missing ? why("used-worked", worked || "-", NO_TIME) : worked}</span>`;
   const figures = several ? `<div class="used-line">${time}</div>${lines.join("")}`
     : `<div class="used-line">${time}${lines[0].replace(/^<div class="used-line">|<[/]div>$/g, "")}</div>`;
-  return `<h3>Used</h3>${figures}${whyLine("used-")}`;
+  return `<h3>Used</h3>${figures}${expectedHtml()}${whyLine("used-")}`;
 }
 
 const resultOf = (r) => (r.ended_at == null ? "running" : r.result || "-");

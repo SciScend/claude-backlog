@@ -16,7 +16,17 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from claude_backlog import conflicts, db, gitops, history, paths, report, settings, tasks
+from claude_backlog import (
+    conflicts,
+    db,
+    forecast,
+    gitops,
+    history,
+    paths,
+    report,
+    settings,
+    tasks,
+)
 from claude_backlog.prompt import build_prompt
 from claude_backlog.system import Inhibitor, notify
 from claude_backlog.usage import (
@@ -1045,6 +1055,7 @@ class Runner:
                 "UPDATE tasks SET status = 'running', note = NULL, current_agent = ?, "
                 "updated_at = ? WHERE id = ?", (agent, started, task_id),
             )
+        forecast.store(conn, task, conf, agent, started)
 
         run_key = f"{task_id}-{run_id}"
         task = dict(task, current_agent=agent)

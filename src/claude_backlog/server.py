@@ -416,11 +416,12 @@ def _run(svc: Service, row) -> dict:
 def _usage(svc: Service, task, runs) -> dict:
     """What the task used and may use, for its Usage tab."""
     conn = svc.conn()
-    default = settings.get(conn, "default_agent")
+    conf = settings.get_all(conn)
+    default = conf["default_agent"]
     readings = {"claude": svc.usage.get()["usage"]}
     if "codex" in {tasks.agent_of(task, default), *(r["agent"] for r in runs)}:
         readings["codex"] = (svc.codex_usage_state() or {}).get("usage")
-    return task_usage.describe(conn, task, runs, readings, default)
+    return task_usage.describe(conn, task, runs, readings, conf)
 
 
 def _detail(svc: Service, task_id) -> dict:

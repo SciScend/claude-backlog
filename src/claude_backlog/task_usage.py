@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import time
 
-from claude_backlog import tasks
+from claude_backlog import forecast, tasks
 
 __all__ = ["WEEK_SECONDS", "describe", "has_window", "last_reset"]
 
@@ -45,12 +45,32 @@ def _total(runs, key) -> dict:
             "missing": len(known) < len(runs)}
 
 
-def describe(conn, task, runs, readings, default_agent="claude", now=None) -> dict:
+def _expected(conn, task, runs, agents) -> dict | None:
+    """What the task was expected to use when it first started, and whether the
+    attempts up to the first ``done`` used that. None when nothing was stored, or
+    when an agent worked that the forecast was not for."""
+    kept = forecast.stored(conn, task["id"])
+    if not kept or [a["agent"] for a in agents] != [kept["agent"]]:
+        return None
+    shown = forecast.shown_range(kept, agents[0]["has_window"])
+    if not shown:
+        return None
+    first = sorted(runs, key=lambda r: (r["started_at"], r["id"]))
+    done = next((i for i, r in enumerate(first) if r["result"] == "done"), None)
+    if done is not None:
+        first = first[:done + 1]
+    used = _total(first, "window_spent" if agents[0]["has_window"] else "spent")
+    return {**shown, "finished": done is not None, "later": len(first) < len(runs),
+            "result": forecast.compare(shown, used["value"], used["missing"],
+                                       done is not None)}
+
+
+def describe(conn, task, runs, readings, conf, now=None) -> dict:
     """The figures of the tab for ``task`` and its ``runs`` (rows of the
     attempts; the running one with nightshift's figures so far). ``readings``:
-    the last usage reading per agent."""
+    the last usage reading per agent; ``conf``: the settings."""
     now = time.time() if now is None else now
-    limits_agent = tasks.agent_of(task, default_agent)
+    limits_agent = tasks.agent_of(task, conf["default_agent"])
     agents = []
     for agent in dict.fromkeys(r["agent"] or "claude" for r in reversed(runs)):
         own = [r for r in runs if (r["agent"] or "claude") == agent]
@@ -68,9 +88,18 @@ def describe(conn, task, runs, readings, default_agent="claude", now=None) -> di
         })
     ended = [r for r in runs if r["ended_at"] is not None]
     running = [r for r in runs if r["ended_at"] is None]
+    window = has_window(conn, limits_agent, readings.get(limits_agent))
+    ahead = None
+    if not runs and task["status"] != "archived":
+        made = forecast.make(conn, task, conf, limits_agent)
+        ahead = {"agent": limits_agent, "tasks": made["tasks"], "own": made["own"],
+                 "needed": forecast.MIN_TASKS, "range": forecast.shown_range(made, window)}
     return {
         "agent": limits_agent,
-        "has_window": has_window(conn, limits_agent, readings.get(limits_agent)),
+        "has_window": window,
+        # Before the first start, and what was forecast then.
+        "forecast": ahead,
+        "expected": _expected(conn, task, runs, agents),
         # Without the running attempt, whose time the board counts itself.
         "worked": _total(ended, "worked"),
         "windows": (task["windows_used"] or 0) + sum(r.get("windows") or 0
