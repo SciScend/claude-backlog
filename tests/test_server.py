@@ -32,7 +32,6 @@ class IdleRunner:
     def status(self):
         return {"state": self.state, "trigger": None, "until": None, "started_at": None,
                 "tasks": [dict(t) for t in self.tasks],
-                "task_id": None, "task_started_at": None,
                 "stop_mode": None,
                 "last_stop": None, "inhibit": True}
 
@@ -59,7 +58,7 @@ class IdleRunner:
 class NoUsage:
     read_at = 0
 
-    def get(self, force=False):
+    def get(self):
         return {"usage": {"weekly_pct": 20.0}, "error": None, "read_at": 0}
 
     def expire(self):
@@ -95,7 +94,7 @@ def test_usage_from_nightshift_has_both_reset_times(backlog_home):
     service = Service(runner_=IdleRunner(), port=8765)
     app = create_app(service)
     with TestClient(app, base_url=LOCAL) as c:
-        usage = c.post("/api/usage", json={}).json()["usage"]
+        usage = c.get("/api/state").json()["usage"]["usage"]
     service.close()
     assert usage["weekly_pct"] == 12.0
     assert usage["weekly_resets"] == 1792400400.0
@@ -114,9 +113,9 @@ def test_codex_usage_only_where_codex_is_installed(backlog_home, monkeypatch):
     service = Service(runner_=IdleRunner(), port=8765)
     app = create_app(service)
     with TestClient(app, base_url=LOCAL) as c:
-        codex = c.post("/api/usage", json={}).json()["codex"]["usage"]
-        assert c.get("/api/state").json()["codex_usage"]["usage"]["agent"] == "codex"
+        codex = c.get("/api/state").json()["codex_usage"]["usage"]
     service.close()
+    assert codex["agent"] == "codex"
     assert codex["weekly_pct"] == 41.0 and codex["five_hour_pct"] is None
 
 
@@ -354,7 +353,7 @@ class Reading:
         self.answer = {"usage": {"weekly_pct": 1.0, "shares": {"mode": mode}},
                        "error": error, "read_at": read_at}
 
-    def get(self, force=False):
+    def get(self):
         return self.answer
 
     def expire(self):

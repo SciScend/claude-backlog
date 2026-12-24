@@ -250,7 +250,7 @@ def test_codex_has_its_own_line_when_it_has_windows(conn, since):
 
 def test_the_board_gets_the_sum(client):  # noqa: F811
     before = time.time()
-    [claude] = client.get("/api/extra-tasks").json()["agents"]
+    [claude] = client.get("/api/stats").json()["extra"]
     assert (claude["agent"], claude["windows"], claude["days"]) == ("claude", 0, 1)
     row = client.service.conn().execute("SELECT extra_since FROM meta").fetchone()
     assert abs(row[0] - before) < 60, "the log began with this database"

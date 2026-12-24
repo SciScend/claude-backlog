@@ -35,7 +35,6 @@ from claude_backlog import (
     db,
     decisions,
     draft,
-    extra,
     gitops,
     merging,
     models,
@@ -43,7 +42,6 @@ from claude_backlog import (
     owner,
     paths,
     projects,
-    report,
     runner,
     settings,
     stats,
@@ -126,10 +124,10 @@ class Service:
                 "--window-margin", f"{conf['window_margin']:g}",
                 "--week-margin", f"{conf['week_margin']:g}"]
 
-    def usage_state(self, force=False) -> dict:
+    def usage_state(self) -> dict:
         """The usage for the board. When nightshift says that the week in which I
         set "keep for me" is over, my value goes: automatic holds again."""
-        state = self.usage.get(force=force)
+        state = self.usage.get()
         shares = (state.get("usage") or {}).get("shares") or {}
         if shares.get("mode") == "auto" and not state["error"]:
             conn = self.conn()
@@ -138,11 +136,11 @@ class Service:
                 _rewrite_limits(conn)
         return state
 
-    def codex_usage_state(self, force=False) -> dict | None:
+    def codex_usage_state(self) -> dict | None:
         """Codex's usage for the board, or None when Codex is not installed."""
         if not agent_available("codex"):
             return None
-        return self.codex_usage.get(force=force)
+        return self.codex_usage.get()
 
     def conn(self):
         """A connection for the calling thread (API calls run in a thread pool)."""
@@ -357,11 +355,9 @@ def _card(conn, task, spent, tips) -> dict:
     card["decisions_tab"] = False  # whether the number leads to the tab Decisions
     card["decision"] = None  # the first open question, as plain text
     card["commits"] = 0
-    card["has_summary"] = False
     if task["status"] in ("done", "attention", "queued") and task["attempts"]:
         summary = _read(_summary_path(task["id"]))
         if summary is not None:
-            card["has_summary"] = True
             old = decisions.is_old(conn, task["id"])
             parts = decisions.split(summary, old)
             if parts is None:
@@ -1048,18 +1044,6 @@ def put_settings(request, data):
     return {"settings": result}
 
 
-def extra_tasks(request, _):
-    """What the rule for extra tasks would have saved (also in the statistics)."""
-    return {"agents": extra.summary(_svc(request).conn(), time.time())}
-
-
-def refresh_usage(request, _):
-    svc = _svc(request)
-    result = svc.usage_state(force=True)
-    result["codex"] = svc.codex_usage_state(force=True)
-    return result
-
-
 # A folder holding one of these is offered as a project.
 PROJECT_MARKERS = (".git", "pyproject.toml", "setup.py", "package.json", "Cargo.toml",
                    "go.mod", "Makefile", "CMakeLists.txt", "pom.xml", "build.gradle",
@@ -1189,11 +1173,6 @@ def project_commit(request, data):
     info = _project_repo(str(data.get("path") or ""))
     commit = gitops.commit_changes(info.root, message)
     return {"commit": commit, "branch": info.branch}
-
-
-def latest_report(request, _):
-    path = report.latest()
-    return {"path": str(path) if path else None, "text": _read(path) if path else None}
 
 
 def phone_info(request, _):
@@ -1375,14 +1354,11 @@ def create_app(service: Service, on_shutdown=None) -> Starlette:
         Route("/api/run", h(start_run), methods=["POST"]),
         Route("/api/stop", h(stop_run), methods=["POST"]),
         Route("/api/settings", h(put_settings), methods=["PUT"]),
-        Route("/api/usage", h(refresh_usage), methods=["POST"]),
-        Route("/api/extra-tasks", h(extra_tasks)),
         Route("/api/projects", h(list_projects)),
         Route("/api/folders", h(list_folders)),
         Route("/api/project-info", h(project_info)),
         Route("/api/project-changes", h(project_changes)),
         Route("/api/project-commit", h(project_commit), methods=["POST"]),
-        Route("/api/report", h(latest_report)),
         Route("/api/phone", h(phone_info)),
         Route("/api/phone/qr.svg", h(phone_qr)),
         Mount("/static", StaticFiles(directory=STATIC), name="static"),

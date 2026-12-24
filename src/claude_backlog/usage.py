@@ -303,10 +303,10 @@ class UsageCache:
         self.read_at = 0.0
         self._lock = threading.Lock()
 
-    def get(self, force=False) -> dict:
+    def get(self) -> dict:
         with self._lock:
             now = time.time()
-            if force or now - self.read_at > self.max_age or self._changed(now):
+            if now - self.read_at > self.max_age or self._changed(now):
                 self._read()
             return {"usage": self.value, "error": self.error, "read_at": self.read_at}
 

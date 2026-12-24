@@ -11,7 +11,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from claude_backlog import asking, db, gitops, models, paths, settings
+from claude_backlog import asking, db, gitops, models, settings
 
 __all__ = [
     "AGENTS",
@@ -232,7 +232,6 @@ def to_dict(row: sqlite3.Row) -> dict:
     task = dict(row)
     task["questions"] = json.loads(task["questions"]) if task["questions"] else []
     task["priority_name"] = PRIORITY_NAMES[task["priority"]]
-    task["project_name"] = Path(task["project_dir"]).name
     task["in_git"] = bool(task["repo_root"])
     task["fixed"] = bool(task["attempts"] or task["branch"])  # see FIXED_AFTER_START
     return task
@@ -878,7 +877,3 @@ def format_task_file(task: dict) -> str:
         lines.append(f"resume-session: {'yes' if task['resume_session'] else 'no'}")
     lines += ["---", task["prompt"], ""]
     return "\n".join(lines)
-
-
-def task_files(task_id) -> Path:
-    return paths.task_dir(task_id)

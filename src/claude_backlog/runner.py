@@ -775,16 +775,12 @@ class Runner:
     def status(self) -> dict:
         with self._lock:
             running = self.running()
-            first = running[0] if running else {}
             return {
                 "state": self.state,
                 "trigger": self.trigger,
                 "until": self.until,
                 "started_at": self.started_at,
                 "tasks": running,
-                # The first running task, for clients that show only one.
-                "task_id": first.get("task_id"),
-                "task_started_at": first.get("started_at"),
                 "stop_mode": self.stop_mode,
                 "stop_cause": self.stop_cause,
                 "last_stop": self.last_stop,

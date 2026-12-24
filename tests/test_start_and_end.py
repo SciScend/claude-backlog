@@ -262,10 +262,11 @@ def test_an_error_after_the_work_closes_the_attempt(board, conn, plain_dir, plan
     [row] = attempts(conn, t)
     assert row["ended_at"] == now["finished_at"]
     assert (row["exit_code"], row["result"]) == (0, "error")
-    # What it used counts, and the card shows its report.
+    # What it used counts, and the task shows its report.
     assert (row["weight"], row["spent"], now["windows_used"]) == (1.5, 4.0, 2)
     [card] = board.get("/api/state").json()["tasks"]
-    assert card["has_summary"] and card["needs"] == "failed"
+    assert card["needs"] == "failed"
+    assert board.get(f"/api/tasks/{t['id']}").json()["summary_html"]
     # Nothing counts as running any more, and the task can run again.
     assert stats.collect(conn, 30)["outcomes"][0]["outcome"] == "error"
     assert act(board, t, "retry").status_code == 200

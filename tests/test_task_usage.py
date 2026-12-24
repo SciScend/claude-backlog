@@ -18,7 +18,7 @@ class Readings:
     def __init__(self, **usage):
         self.usage = usage
 
-    def get(self, force=False):
+    def get(self):
         return {"usage": self.usage or None, "error": None, "read_at": 0}
 
     def expire(self):
