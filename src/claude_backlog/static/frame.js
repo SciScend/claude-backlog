@@ -246,7 +246,9 @@ function renderUsageLine(u) {
   const part = (name, pct, limit, mark) => `<span>${name}<span class="bar"><span class="fill ${fillClass(pct, limit) || "ok"}" style="width:${Math.min(100, pct || 0)}%"></span>${mark}</span><strong>${pct == null ? "-" : pct0(pct)}</strong></span>`;
   setHtml($("#usage-line"), part("5 hours", u && u.five_hour_pct, state.settings.window_limit, line(state.settings.window_limit))
     + part("Week", u && u.weekly_pct, weekStop(), kept) + (isOld(state.usage) ? '<em class="old">old</em>' : ""));
-  $("#usage-line").setAttribute("aria-label", `Usage limits${isOld(state.usage) ? `, ${usageFrom(state.usage)}` : ""}: open the menu`);
+  // The label takes the place of what is in the button, so it has the figures too.
+  const said = (name, pct) => `${name} ${pct == null ? "not known" : pct0(pct)}`;
+  $("#usage-line").setAttribute("aria-label", `Usage: ${said("5 hours", u && u.five_hour_pct)}, ${said("week", u && u.weekly_pct)}${isOld(state.usage) ? `, ${usageFrom(state.usage)}` : ""}. Open the menu`);
 }
 
 // The warning shows only while "keep for me" is being changed.

@@ -321,6 +321,19 @@ function setChildren(box, items, then = () => {}) {
 
 // --- questions in a dialog -----------------------------------------------------
 
+let dialogNumber = 0;
+
+// Opens a dialog that a script makes. A screen reader calls it by its heading.
+function askDialog(html) {
+  const dialog = element(html);
+  const heading = $("h2", dialog);
+  heading.id = `dialog-heading-${++dialogNumber}`;
+  dialog.setAttribute("aria-labelledby", heading.id);
+  document.body.append(dialog);
+  dialog.showModal();
+  return dialog;
+}
+
 // Takes a dialog that a script made off the page, but not the messages, which may be in it.
 function dropDialog(dialog) {
   if (dialog.contains($("#toasts"))) document.body.append($("#toasts"));
@@ -332,14 +345,12 @@ function dropDialog(dialog) {
 // "careful": the keyboard is on Cancel, so that a second Enter does not agree.
 // "save": the name of a third choice, which has the keyboard; it gives "save".
 function confirmIt({ title, text, ok, danger = false, careful = false, save = "" }) {
-  const dialog = element(`<dialog class="ask"><form method="dialog">
+  const dialog = askDialog(`<dialog class="ask"><form method="dialog">
     <h2>${esc(title)}</h2><p>${esc(text)}</p>
     <div class="actions"><button class="btn ghost" value="" type="submit"${careful ? " autofocus" : ""}>Cancel</button>
       <button class="btn ${danger ? "danger" : "primary"}" value="ok" type="submit"${careful || save ? "" : " autofocus"}>${esc(ok)}</button>
       ${save ? `<button class="btn primary" value="save" type="submit" autofocus>${esc(save)}</button>` : ""}</div>
   </form></dialog>`);
-  document.body.append(dialog);
-  dialog.showModal();
   return new Promise((resolve) => {
     dialog.addEventListener("close", () => {
       resolve(dialog.returnValue === "save" ? "save" : dialog.returnValue === "ok");

@@ -285,15 +285,15 @@
   <header class="panel-head" id="panel-head"></header>
   <div class="panel-banner" id="panel-banner" hidden></div>
   <nav class="panel-tabs" id="panel-tabs" role="tablist" aria-label="Parts of the task">
-    <button type="button" role="tab" data-tab="overview">Overview</button>
-    <button type="button" role="tab" data-tab="decisions" hidden><span id="decisions-name">Choices</span> <span class="n" id="decisions-count"></span></button>
-    <button type="button" role="tab" data-tab="edit">Prompt</button>
-    <button type="button" role="tab" data-tab="settings">Settings</button>
-    <button type="button" role="tab" data-tab="log">Log</button>
-    <button type="button" role="tab" data-tab="changes">Changes</button>
-    <button type="button" role="tab" data-tab="usage">Usage</button>
+    <button type="button" role="tab" id="tab-overview" aria-controls="panel-body" data-tab="overview">Overview</button>
+    <button type="button" role="tab" id="tab-decisions" aria-controls="panel-body" data-tab="decisions" hidden><span id="decisions-name">Choices</span> <span class="n" id="decisions-count"></span></button>
+    <button type="button" role="tab" id="tab-edit" aria-controls="panel-body" data-tab="edit">Prompt</button>
+    <button type="button" role="tab" id="tab-settings" aria-controls="panel-body" data-tab="settings">Settings</button>
+    <button type="button" role="tab" id="tab-log" aria-controls="panel-body" data-tab="log">Log</button>
+    <button type="button" role="tab" id="tab-changes" aria-controls="panel-body" data-tab="changes">Changes</button>
+    <button type="button" role="tab" id="tab-usage" aria-controls="panel-body" data-tab="usage">Usage</button>
   </nav>
-  <div class="panel-body" id="panel-body"></div>
+  <div class="panel-body" id="panel-body" role="tabpanel" aria-labelledby="tab-overview"></div>
   <footer class="panel-foot" id="panel-foot" hidden></footer>
 </aside>
 
@@ -413,7 +413,7 @@
     </div>
 
     <footer class="sheet-foot">
-      <p class="form-error" id="new-error" hidden></p>
+      <p class="form-error" id="new-error" role="alert" hidden></p>
       <div class="actions" data-step="1">
         <button class="btn ghost" value="cancel" type="submit">Cancel</button>
         <button class="btn" id="write-myself" type="button">Write it myself</button>

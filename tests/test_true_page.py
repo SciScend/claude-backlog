@@ -298,3 +298,47 @@ reply = () => undefined; await update();
 return [lost, still, text("#notices")];""")
     assert "cannot reach the service" in lost and still == lost
     assert "cannot reach the service" not in back
+
+
+# --- names and roles ------------------------------------------------------------------
+
+
+def test_the_usage_line_of_the_phone_says_its_figures(board):  # noqa: F811
+    label = page(board, """
+board.state.usage = { usage: { five_hour_pct: 41, weekly_pct: 23 }, error: null };
+await update();
+return $("#usage-line").getAttribute("aria-label");""")
+    assert "5 hours 41%" in label and "week 23%" in label
+
+
+def test_every_error_of_a_form_is_said(board):  # noqa: F811
+    assert page(board, """
+return $$(".form-error").filter((p) => p.getAttribute("role") !== "alert")
+  .map((p) => p.id);""") == []
+
+
+def test_the_tabs_belong_to_the_panel(board):  # noqa: F811
+    assert page(board, """
+await open(one, "settings");
+const body = $("#panel-body"), tab = $('#panel-tabs [data-tab="settings"]');
+return [body.getAttribute("role"), body.getAttribute("aria-labelledby") === tab.id,
+  Boolean(tab.id), $$("#panel-tabs [role=tab]")
+    .every((t) => t.getAttribute("aria-controls") === "panel-body")];""") == [
+        "tabpanel", True, True, True]
+
+
+def test_every_dialog_has_a_name(board):  # noqa: F811
+    names = page(board, """
+const names = [];
+const name = () => {
+  const dialog = $$("dialog[open]").at(-1);
+  names.push($(`#${dialog.getAttribute("aria-labelledby")}`, dialog)?.textContent);
+};
+showKeys(); name(); $("dialog[open]").close();
+answers.push("", "");
+confirmIt({ title: "Sure?", text: "T", ok: "Yes" }); name(); await settle();
+runAgainWithNote(one); name(); await settle();
+names.push($$("dialog").every((d) => d.getAttribute("aria-labelledby")
+  || d.getAttribute("aria-label")));
+return names;""")
+    assert names == ["Keys", "Sure?", "Run again with a note", True]

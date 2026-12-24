@@ -127,12 +127,10 @@ const KEYS = [["N", "New task"], ["1 - 6", "Board, List, Inbox, Live runs, Stati
   ["Enter", "Open what has the focus"], ["Esc", "Close the panel, a menu or a form"], ["?", "This list"]];
 
 function showKeys() {
-  const dialog = element(`<dialog class="ask"><form method="dialog"><h2>Keys</h2>
+  const dialog = askDialog(`<dialog class="ask"><form method="dialog"><h2>Keys</h2>
     <dl class="keys">${KEYS.map(([key, text]) => `<dt><kbd>${key}</kbd></dt><dd>${text}</dd>`).join("")}</dl>
     <div class="actions"><button class="btn primary" type="submit">Close</button></div></form></dialog>`);
-  document.body.append(dialog);
   dialog.addEventListener("close", () => dropDialog(dialog));
-  dialog.showModal();
 }
 
 function setupKeys() {

@@ -173,6 +173,7 @@ function renderTabs() {
     if (active && b.getAttribute("aria-selected") !== "true") b.scrollIntoView({ block: "nearest", inline: "nearest" });
     b.setAttribute("aria-selected", active);
     b.tabIndex = active ? 0 : -1;
+    if (active) $("#panel-body").setAttribute("aria-labelledby", b.id);
   }
 }
 
@@ -420,14 +421,12 @@ async function mergeBranch(id) {
 // The task runs again on its branch, and reads the note at the start.
 async function runAgainWithNote(id) {
   const task = taskById(id) || (detail && detail.task);
-  const dialog = element(`<dialog class="ask"><form method="dialog">
+  const dialog = askDialog(`<dialog class="ask"><form method="dialog">
     <h2>Run again with a note</h2>
     <p>${esc(numbered(id, task ? task.title : ""))} goes back to the queue. It continues on its branch and reads the note at the start.</p>
     <label>What should it do or change? <textarea name="text" rows="5" autofocus required></textarea></label>
     <div class="actions"><button class="btn ghost" value="" type="submit" formnovalidate>Cancel</button>
       <button class="btn primary" value="ok" type="submit">Run again</button></div></form></dialog>`);
-  document.body.append(dialog);
-  dialog.showModal();
   const text = await new Promise((resolve) => {
     dialog.addEventListener("close", () => {
       resolve(dialog.returnValue === "ok" ? $("textarea", dialog).value.trim() : "");
