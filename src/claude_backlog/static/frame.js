@@ -124,17 +124,21 @@ const keepHow = ({ manual }) => (manual ? "Set by you until the weekly reset" : 
 // The value of the common limit `key` that holds now.
 const limitNow = (key) => (key === "keep" ? keepNow().value : state.settings[key]);
 
-// The limits the user moved with a mark and has not saved yet, by the name of
-// the setting, and the drag that is going on.
+// The limits the user moved with a handle, by the name of the setting: the values that
+// are not sent yet, those on their way to the service, and the drag that is going on.
 const proposed = {};
+const saving = {}; // {value}, an object of its own for each save
 let drag = null; // {key, x, width, from, before}
 
+// Where the handle of `key` belongs without a new move, and where it is now.
+const limitSet = (key) => (saving[key] ? saving[key].value : limitNow(key));
+const limitShown = (key) => proposed[key] ?? limitSet(key);
+
 // The handles, by their settings: the least value (the most is 100), how a value
-// is read out, what the proposal adds to that, and whether the value is measured
-// from the right end of the bar.
+// is read out, and whether the value is measured from the right end of the bar.
 const MARKS = {
-  window_limit: { min: 1, text: (value) => `Never above ${pct1(value)}`, where: " in 5 hours" },
-  keep: { min: 0, text: (value) => `Keep for me ${pct1(value)}`, where: "", fromRight: true },
+  window_limit: { min: 1, text: (value) => `Never above ${pct1(value)}` },
+  keep: { min: 0, text: (value) => `Keep for me ${pct1(value)}`, fromRight: true },
 };
 
 // From a value to its place on the bar in percent, and back.
@@ -162,20 +166,21 @@ function renderBar(name, pct, resets) {
   reset.title = known && resets && !over ? `Resets ${when(resets)}` : "";
 }
 
-// The handle of the common limit `key`, with its value while it is dragged.
+// The handle of the common limit `key`, with its value until that is saved.
 function renderHandle(key, hover) {
   const mark = $(`[data-mark="${key}"]`);
-  const value = proposed[key] ?? limitNow(key);
+  const value = limitShown(key);
+  const unsaved = key in proposed || key in saving;
   const bubble = $(".meter-value", mark.parentElement);
   mark.hidden = value == null;
-  bubble.hidden = mark.hidden || !(drag && drag.key === key);
+  bubble.hidden = mark.hidden || !(unsaved || (drag && drag.key === key));
   if (mark.hidden) return;
-  const kept = key === "keep" && !(key in proposed) ? keepNow() : null;
+  const kept = key === "keep" && !unsaved ? keepNow() : null;
   const text = kept ? `Keep for me ${keepPct(kept)}` : MARKS[key].text(value);
   const place = markPlace(key, value);
   mark.style.left = `${place}%`;
-  mark.classList.toggle("unsaved", key in proposed);
-  mark.title = key in proposed ? `${text}: not saved yet.` : hover;
+  mark.classList.toggle("unsaved", unsaved);
+  mark.title = unsaved ? `${text}: not saved yet.` : hover;
   mark.setAttribute("aria-valuenow", Math.round(value * 10) / 10);
   mark.setAttribute("aria-valuetext", kept ? `${text}, ${kept.manual ? "set by you" : "automatic"}` : text);
   // It stays inside the menu at both ends of the bar.
@@ -216,9 +221,6 @@ const isOld = (usage) => Boolean(usage.usage && usage.error);
 function renderUsage() {
   const { usage } = state;
   const u = usage.usage;
-  for (const key of Object.keys(proposed)) {
-    if (proposed[key] === limitNow(key) && !(drag && drag.key === key)) delete proposed[key];
-  }
   renderBar("window", u ? u.five_hour_pct : null, u && u.five_hour_resets);
   renderHandle("window_limit", `${windowLimitText()} Drag it to change the ceiling.`);
   renderBar("week", u ? u.weekly_pct : null, u && u.weekly_resets);
@@ -228,7 +230,6 @@ function renderUsage() {
   problem.textContent = isOld(usage) ? `These figures are ${usageFrom(usage)}. The usage cannot be read now: ${usage.error}`
     : usage.error ? `Usage unknown: ${usage.error}` : "Reading usage...";
 
-  renderMarksForm();
   renderLimitWarning();
   renderUsageLine(u);
 }
@@ -246,11 +247,15 @@ function renderUsageLine(u) {
   $("#usage-line").setAttribute("aria-label", `Usage: ${said("5 hours", u && u.five_hour_pct)}, ${said("week", u && u.weekly_pct)}${isOld(state.usage) ? `, ${usageFrom(state.usage)}` : ""}. Open the menu`);
 }
 
-// The warning shows only while "keep for me" is being changed.
+// The warning shows while "keep for me" is being changed. A handle saves at once, so
+// after it the warning stays for as long as its value holds.
+let keepMoved = null; // the last value that the handle saved
+
 function renderLimitWarning() {
   if (drag) return; // nothing moves during a drag
   const form = $('form[data-limit="keep"]');
-  const value = proposed.keep ?? (form.hidden ? null : form.value.value || null);
+  const moved = state.settings.keep === keepMoved ? keepMoved : null;
+  const value = proposed.keep ?? saving.keep?.value ?? (form.hidden ? moved : form.value.value || null);
   $("#limit-warning").hidden = value == null || !littleRoom(value);
 }
 
@@ -261,7 +266,7 @@ function editLimit(key, open, focus = true) {
   button.hidden = open;
   renderKept();
   if (open) {
-    const value = limitNow(key);
+    const value = limitSet(key);
     form.value.value = value == null ? "" : key === "keep" && !keepNow().manual ? Math.round(value) : value;
     form.value.select();
   } else if (focus) {
@@ -289,6 +294,15 @@ function runNowHint(changes) {
   return room && waits ? " Press Run now to go on with the queue." : "";
 }
 
+// The saves of the menu go one after the other: the last change is the one that holds.
+let lastSave = Promise.resolve();
+
+function putLimits(changes) {
+  const save = lastSave.then(() => api("PUT", "/api/settings", changes));
+  lastSave = save.catch(() => {}); // whoever asked for it says what is wrong
+  return save;
+}
+
 async function saveLimit(key) {
   const form = $(`form[data-limit="${key}"]`);
   if (!form.reportValidity()) return;
@@ -296,15 +310,14 @@ async function saveLimit(key) {
   // Saving the automatic value sets it by hand: from then on it stays.
   if (value !== state.settings[key]) {
     const changes = { [key]: value };
-    if (!(await act(api("PUT", "/api/settings", changes), limitSaved(key, value) + runNowHint(changes)))) return;
+    if (!(await act(putLimits(changes), limitSaved(key, value) + runNowHint(changes)))) return;
   }
   editLimit(key, false);
 }
 
 // "Back to automatic", in the menu.
 async function keepAutomatic() {
-  const changes = { keep: null };
-  if (await act(api("PUT", "/api/settings", changes), limitSaved("keep", null))) $('[data-limit-open="keep"]').focus();
+  if (await act(putLimits({ keep: null }), limitSaved("keep", null))) $('[data-limit-open="keep"]').focus();
 }
 
 function setupLimits() {
@@ -324,47 +337,53 @@ function setupLimits() {
   }
 }
 
-// --- the handles on the bars: they propose a value, Save confirms it ---
+// --- the handles on the bars: a move saves by itself ---
 
-// The proposal, in the place of the setting below the bars. It appears
-// when the mark is released.
-function renderMarksForm() {
-  const form = $("#marks-form");
-  const keys = Object.keys(MARKS).filter((key) => key in proposed);
-  if (keys.length) {
-    $("span", form).textContent = keys.map((key) => MARKS[key].text(proposed[key]) + MARKS[key].where).join(", ");
-  }
-  if (drag || form.hidden === !keys.length) return;
-  if (keys.length) {
-    for (const other of $$("form[data-limit]")) {
-      if (!other.hidden) editLimit(other.dataset.limit, false, false);
-    }
-  }
-  const focused = form.contains(document.activeElement);
-  form.hidden = !keys.length;
-  $(".limits").classList.toggle("covered", keys.length > 0);
-  if (focused) $(`[data-mark="${form.dataset.last}"]`).focus();
-}
+// How long after the last arrow key its value is saved, in milliseconds.
+const KEYS_REST = 1000;
+let keysTimer = null; // the arrow keys move one handle at a time: leaving it saves
 
 function propose(key, value) {
   proposed[key] = value;
-  $("#marks-form").dataset.last = key;
   renderUsage();
 }
 
-function cancelMarks() {
-  drag = null;
-  for (const key of Object.keys(proposed)) delete proposed[key];
+// Back to the last value that was saved, or is being saved.
+function cancelMark(key) {
+  clearTimeout(keysTimer);
+  if (drag && drag.key === key) drag = null;
+  delete proposed[key];
   renderUsage();
 }
 
-async function saveMarks() {
-  const changes = { ...proposed };
-  const keys = Object.keys(changes);
-  if (drag || !keys.length) return;
-  const done = keys.map((key) => limitSaved(key, changes[key])).join(" ") + runNowHint(changes);
-  // The proposal goes away when the board is drawn with the saved value.
-  await act(api("PUT", "/api/settings", changes), done);
+// Saves where the handle was left. The same place is no change: saving the automatic
+// value would set it by hand.
+async function saveMark(key) {
+  if (!(key in proposed) || (drag && drag.key === key)) return;
+  clearTimeout(keysTimer);
+  const value = proposed[key];
+  delete proposed[key];
+  if (value === limitSet(key)) {
+    renderUsage();
+    return;
+  }
+  const changes = { [key]: value };
+  const done = limitSaved(key, value) + runNowHint(changes);
+  const mine = { value };
+  saving[key] = mine;
+  const form = $(`form[data-limit="${key}"]`);
+  if (form && !form.hidden) editLimit(key, false, false); // it has the old value
+  renderUsage();
+  const saved = putLimits(changes).then((result) => {
+    // Before the board is read again: the handle must not go back until then.
+    state.settings[key] = value;
+    if (key === "keep") keepMoved = value;
+    return result;
+  }).finally(() => {
+    if (saving[key] === mine) delete saving[key];
+    renderUsage();
+  });
+  await act(saved, done);
 }
 
 const inRange = (key, value) => Math.min(100, Math.max(MARKS[key].min, value));
@@ -372,29 +391,18 @@ const inRange = (key, value) => Math.min(100, Math.max(MARKS[key].min, value));
 // Whole percents. The value that holds may have a fraction (automatic, or from Settings),
 // and the mark can be put back on it.
 function markValue(key, raw) {
-  const old = limitNow(key);
+  const old = limitSet(key);
   return Math.abs(raw - old) < 0.5 ? old : inRange(key, Math.round(raw));
-}
-
-function setupMarks() {
-  for (const mark of $$("[data-mark]")) setupMark(mark, mark.dataset.mark);
-  const form = $("#marks-form");
-  form.addEventListener("submit", (e) => { e.preventDefault(); saveMarks(); });
-  $('button[type="button"]', form).addEventListener("click", cancelMarks);
-  form.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
-    e.stopPropagation(); // the task's panel stays open
-    cancelMarks();
-  });
 }
 
 function setupMark(mark, key) {
   mark.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || drag || !state) return;
     mark.setPointerCapture(e.pointerId);
+    clearTimeout(keysTimer); // the release saves
     drag = {
       key, x: e.clientX, width: mark.parentElement.getBoundingClientRect().width,
-      from: proposed[key] ?? limitNow(key), before: proposed[key],
+      from: limitShown(key), before: proposed[key],
     };
     renderUsage(); // shows the value
   });
@@ -402,7 +410,7 @@ function setupMark(mark, key) {
     if (!drag || drag.key !== key) return;
     const place = markPlace(key, drag.from) + ((e.clientX - drag.x) / drag.width) * 100;
     const value = markValue(key, markPlace(key, place));
-    if (value !== (proposed[key] ?? limitNow(key))) propose(key, value);
+    if (value !== limitShown(key)) propose(key, value);
   });
   // The browser took the pointer away: as if the mark was not moved.
   mark.addEventListener("pointercancel", () => {
@@ -410,19 +418,21 @@ function setupMark(mark, key) {
     if (drag.before === undefined) delete proposed[key];
     else proposed[key] = drag.before;
   });
-  // The end of every drag, also of a cancelled one.
+  // The end of every drag, also of one that the browser took away.
   mark.addEventListener("lostpointercapture", () => {
     if (!drag || drag.key !== key) return;
     drag = null;
     renderUsage();
+    saveMark(key);
   });
+  mark.addEventListener("blur", () => saveMark(key));
   mark.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
-    if (e.key === "Escape" && (drag || Object.keys(proposed).length)) {
+    if (e.key === "Escape" && ((drag && drag.key === key) || key in proposed)) {
       e.stopPropagation(); // the task's panel stays open
-      cancelMarks();
+      cancelMark(key);
     } else if (e.key === "Enter") {
-      saveMarks();
+      saveMark(key);
     }
     // Left and right move the mark that way; up and down raise and lower the value.
     const right = MARKS[key].fromRight ? -1 : 1;
@@ -430,9 +440,14 @@ function setupMark(mark, key) {
     if (!step) return;
     e.preventDefault();
     if (drag) return;
-    // From the number that is shown: the automatic value has a fraction.
-    const value = proposed[key] ?? (key === "keep" && !keepNow().manual ? Math.round(limitNow(key)) : limitNow(key));
-    propose(key, inRange(key, step > 0 ? Math.floor(value) + 1 : Math.ceil(value) - 1));
+    // From the number that is shown, and back to it: the automatic value has a fraction.
+    const old = limitSet(key);
+    const number = key === "keep" && !(key in saving) && !keepNow().manual ? Math.round(old) : old;
+    const from = limitShown(key) === old ? number : proposed[key];
+    const value = inRange(key, step > 0 ? Math.floor(from) + 1 : Math.ceil(from) - 1);
+    propose(key, value === number ? old : value);
+    clearTimeout(keysTimer);
+    keysTimer = setTimeout(() => saveMark(key), KEYS_REST);
   });
 }
 
@@ -750,7 +765,7 @@ function openSide(open) {
 function setupFrame() {
   setupTheme();
   setupLimits();
-  setupMarks();
+  for (const mark of $$("[data-mark]")) setupMark(mark, mark.dataset.mark);
   setupHeader();
   setupMenu($("#project-button"), $("#project-menu"), () => setHtml($("#project-menu"), projectMenuHtml()));
   $("#project-menu").addEventListener("click", (e) => {

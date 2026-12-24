@@ -420,7 +420,6 @@ kbd {
 }
 .meter-problem { color: var(--amber); font-size: var(--t1); overflow-wrap: anywhere; }
 
-.limits-place { position: relative; }
 /* At the right, under the stripes: the button before it appears without moving it. */
 .keep-line { display: flex; justify-content: flex-end; gap: 4px; margin: 0 -4px; }
 .keep-auto { display: inline-flex; align-items: center; justify-content: center; width: 24px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--brand); }
@@ -431,11 +430,9 @@ kbd {
 }
 .limit-open:hover { background: var(--hover); color: var(--text); }
 .limit-open strong { color: var(--text); font-weight: 600; }
-.limits.covered { display: none; }
 .limit-form { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--text); font-size: var(--t1); }
 .limit-form label { flex-direction: row; align-items: center; gap: 6px; flex: 1; white-space: nowrap; }
 .limit-form input { width: 58px; min-height: 26px; padding: 2px 6px; }
-.limit-form > span { flex-basis: 100%; }
 .limit-warning { color: var(--amber); font-size: var(--t1); line-height: 1.45; }
 
 .codex-line { color: var(--text-2); font-size: var(--t1); overflow-wrap: anywhere; }

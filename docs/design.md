@@ -466,18 +466,20 @@ Which cards belong together must be visible at a look, across the columns.
   `window_limit`); hovering it says where the tasks begin to stop, a little
   before it. Dragging it changes the ceiling, in whole percents from 1 to 100;
   the filled part, the usage, does not move, and a click elsewhere on the bar
-  does nothing. While it is dragged, the value is next to it ("Never above
-  80%"). Nothing is saved by the drag: after the release "Never above 80% in 5
-  hours" appears in the place of "Keep for me" with Save and Cancel (so nothing
-  moves), Enter saves, and Escape or Cancel puts the mark back. A release at the
-  old value asks nothing. A drawing of the board after a server event keeps a
-  value that is not saved yet. The mark has the `slider` role, and the arrow
-  keys move it by 1, with the same confirmation. At 100 (no ceiling) it stays
-  visible at the end of the bar, so it can be dragged back. On the phone the
-  rows are higher, so a finger can take it.
+  does nothing. Until the value is saved, it is next to the handle ("Never above
+  80%"). The move saves by itself, once, when the handle is released; there is
+  no Save and no Cancel. The handle has the `slider` role, and the arrow keys
+  move it by 1: that is saved one second after the last key, or at once with
+  Enter or when the handle loses the focus. Escape during a drag, or before the
+  keys are saved, puts it back to the saved value and saves nothing. A handle
+  left at the old value saves nothing either. When saving fails, the handle goes
+  back and the board shows the error. A drawing of the board after a server event
+  does not move a handle that is dragged, or whose value is not saved yet. At 100
+  (no ceiling) it stays visible at the end of the bar, so it can be dragged back.
+  On the phone the rows are higher, so a finger can take it.
 - **The handle on "Week"** is "keep for me", measured from the right end of the
   bar: it stands at 100 less what is kept now, exactly where the stripes begin.
-  Only a proposal that is not saved yet moves it away from them.
+  Only a value that is not saved yet moves it away from them.
   On automatic it moves by itself, once a day. It works as the one above, with
   values from 0 to 100, and saving a value sets it by hand. Left and Right move
   it in the direction of the arrow, Up and Down raise and lower the value. While
@@ -498,7 +500,8 @@ Which cards belong together must be visible at a look, across the columns.
   not known: "-", and no handle. While the value is changed, here or in Settings,
   a warning appears under the field when it leaves the tasks under 10 points of the
   week: "Tasks get almost no room until the weekly reset." It does not block
-  saving.
+  saving. After a move of the handle, which saves at once, it stays for as long as
+  that value holds.
 - **Codex** has a line of its own with the same figures, shown only when its
   usage can be read (Codex is signed in) or a task uses it.
 - **Cost of the tasks**, under the limits and quieter: today and in the last 7
@@ -3294,6 +3297,12 @@ Decided in review (2026-10-18):
     "Keep for me" it moves every day, so one percentage had different colours. The
     segments of "Parallel tasks" lost their terracotta, which drew the eye before the
     limits did.
+35. **A moved handle saves by itself** (2026-12-24), replacing "Save confirms it" of
+    items 17 and 27. A limit has to change with one movement. The reason for the
+    confirmation, that a lower ceiling can stop a running session, weighs less: such a
+    task goes on later with the same session, and Escape during the drag takes the move
+    back. A handle left where it was saves nothing, because a save of "keep for me"
+    would turn its automatic value into one set by hand.
 
 ## 15. Other agents (Codex)
 
