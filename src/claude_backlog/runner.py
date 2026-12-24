@@ -18,6 +18,7 @@ from pathlib import Path
 
 from claude_backlog import (
     asking,
+    catalog,
     conflicts,
     db,
     forecast,
@@ -1159,7 +1160,10 @@ class Runner:
             # must not hand an older session on.
             session_file.unlink(missing_ok=True)
         prompt_file.write_text(prompt, encoding="utf-8")
-        model = task["model"] or conf["model"]
+        model, left_out = catalog.model_for(task, conf, agent)
+        if left_out:
+            session_note += (f"; without the model {' or '.join(left_out)}, "
+                             f"which is not one of {agent.capitalize()}'s")
         effort = task["effort"] or conf["effort"]
 
         with db.transaction(conn):

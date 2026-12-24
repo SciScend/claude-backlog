@@ -1,10 +1,11 @@
 """Tasks done by Codex, or by either agent (design section 15)."""
 
+import json
 import time
 
 import pytest
 
-from claude_backlog import runner, settings, tasks
+from claude_backlog import catalog, forecast, runner, settings, tasks
 from claude_backlog.runner import Runner
 from test_runner import FakeInhibitor, run_queue
 
@@ -134,6 +135,82 @@ def test_unreadable_usage_waits_only_for_that_pool(conn, plain_dir, plan, calls,
     assert tasks.get(conn, codex["id"])["status"] == "done"
     assert tasks.get(conn, claude["id"])["status"] == "done"
     assert any("(Codex) could not be read" in n for n in r.notes)
+
+
+# --- the model ---
+
+
+@pytest.fixture
+def codex_models(tmp_path):
+    (tmp_path / "codex").mkdir()
+    (tmp_path / "codex" / "models_cache.json").write_text(json.dumps(
+        {"models": [{"slug": "gpt-9", "visibility": "list"}]}))
+
+
+def models_given(calls):
+    return [(agent_of_call(c), option(c, "-m") if "-m" in c["args"] else None)
+            for c in calls]
+
+
+def test_claudes_model_is_not_given_to_codex(conn, plain_dir, plan, calls, make_runner):
+    settings.update(conn, {"model": "opus"})
+    codex = tasks.create(conn, "a", plain_dir, agent="codex")
+    either = tasks.create(conn, "b", plain_dir, agent="either", model="sonnet")
+    done = {"exit": 0, "summary": True}
+    plan(done, {"exit": 7}, done)
+    run_queue(make_runner())
+    assert models_given(calls()) == [("codex", None), ("claude", "sonnet"),
+                                     ("codex", None)]
+    assert run_rows(conn, codex["id"])[0][2] == (
+        "first attempt; without the model opus, which is not one of Codex's")
+    assert [row[2] for row in run_rows(conn, either["id"])] == [
+        "first attempt",
+        "agent changed; without the model sonnet or opus, which is not one of Codex's"]
+    assert conn.execute("SELECT model FROM runs WHERE task_id = ?",
+                        (codex["id"],)).fetchone()[0] is None
+
+
+def test_codex_gets_its_model_and_claude_does_not(conn, plain_dir, plan, calls,
+                                                  make_runner, codex_models):
+    settings.update(conn, {"model": "gpt-9", "default_agent": "codex"})
+    tasks.create(conn, "a", plain_dir)
+    tasks.create(conn, "b", plain_dir, agent="claude")
+    tasks.create(conn, "c", plain_dir, agent="codex", model="sonnet")
+    done = {"exit": 0, "summary": True}
+    plan(done, done, done)
+    run_queue(make_runner())
+    assert models_given(calls()) == [("codex", "gpt-9"), ("claude", None),
+                                     ("codex", "gpt-9")]
+
+
+@pytest.mark.parametrize("model, chosen_for, agent, given", [
+    ("opus", "claude", "claude", "opus"),
+    ("opus[1m]", "codex", "codex", None),
+    ("us.anthropic.claude-opus-4-1", "codex", "codex", None),
+    ("gpt-9", "either", "codex", "gpt-9"),
+    ("gpt-9", "either", "claude", None),
+    # A name that no list has goes to the agent for which it was given.
+    ("my-model", "codex", "codex", "my-model"),
+    ("my-model", "claude", "claude", "my-model"),
+    ("my-model", "either", "claude", "my-model"),
+    ("my-model", "either", "codex", None),
+])
+def test_whose_a_model_is(model, chosen_for, agent, given, codex_models):
+    task = {"model": model, "agent": chosen_for}
+    conf = {"model": "", "default_agent": "claude"}
+    left_out = [] if given else [model]
+    assert catalog.model_for(task, conf, agent) == (given, left_out)
+    # The same name in the settings.
+    task = {"model": None, "agent": agent}
+    conf = {"model": model, "default_agent": chosen_for}
+    assert catalog.model_for(task, conf, agent) == (given, left_out)
+
+
+def test_the_forecast_for_codex_is_not_for_claudes_model(conn, plain_dir):
+    conf = settings.update(conn, {"model": "opus"})
+    task = tasks.create(conn, "x", plain_dir)
+    assert forecast.make(conn, task, conf, "claude")["model"] == "opus"
+    assert forecast.make(conn, task, conf, "codex")["model"] is None
 
 
 # --- either agent ---

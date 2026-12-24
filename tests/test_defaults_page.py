@@ -46,6 +46,7 @@ def line(task, settings=None, claude=None):
             **(settings or {}),
         },
         "claude": CLAUDE if claude is None else claude,
+        "models": {"claude": [], "codex": [{"value": "gpt-9"}]},
         "projects": [],
         "tasks": [],
     }
@@ -130,6 +131,20 @@ RAN = {"last_model": "claude-opus-5-6", "last_effort": "low", "last_agent": "cla
             "Either, now Codex, default model, default effort",
         ),
         ({"agent": "either"}, {}, "Either, opus (default), default effort"),
+        # Another agent does not get the model, so it is not shown for it either.
+        ({"agent": "codex"}, {"model": "opus"}, "Codex, default model, default effort"),
+        (
+            {"agent": "either", "current_agent": "codex", "model": "sonnet"},
+            {"model": "opus"},
+            "Either, now Codex, default model, default effort",
+        ),
+        ({"agent": "codex", "model": "gpt-9"}, {}, "Codex, gpt-9, default effort"),
+        ({"agent": "codex", "model": "own"}, {}, "Codex, own, default effort"),
+        (
+            {"agent": "claude"},
+            {"model": "gpt-9", "default_agent": "codex"},
+            "opus (default), default effort",
+        ),
     ],
 )
 def test_the_head_of_the_panel_has_model_and_effort(task, settings, shown):

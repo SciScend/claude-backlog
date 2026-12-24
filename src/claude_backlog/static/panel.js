@@ -181,10 +181,11 @@ function agentLine(task) {
   const now = agentNow(task.agent, task.current_agent);
   const ran = task.last_agent === now ? task : {};
   const run = task.status === "running" ? "this run" : "last run";
-  const model = task.model || ran.last_model;
+  const own = ownModel(task);
+  const model = own || ran.last_model;
   const defaults = defaultsOf(state.settings, claudeDefaults(task.project_dir), now, model);
   const value = (own, last, usual, text, unknown) => (own ? text(own) : last ? `${text(last)} (${run})` : usual ? `${text(usual)} (default)` : unknown);
-  parts.push(value(task.model, ran.last_model, defaults.model, (m) => modelName(m).replace(/^claude-/, ""), "default model"),
+  parts.push(value(own, ran.last_model, defaults.model, (m) => modelName(m).replace(/^claude-/, ""), "default model"),
     value(task.effort, ran.last_effort, defaults.effort, (e) => `${e} effort`, "default effort"));
   return parts.join(", ");
 }

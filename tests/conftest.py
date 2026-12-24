@@ -23,10 +23,11 @@ atexit.register(shutil.rmtree, os.environ["CLAUDE_BACKLOG_HOME"], ignore_errors=
 @pytest.fixture(autouse=True)
 def backlog_home(tmp_path, monkeypatch):
     """Every test gets its own data folder and never runs the real nightshift
-    or reads the real settings of Claude Code."""
+    or reads the real settings of Claude Code and Codex."""
     home = tmp_path / "backlog-home"
     monkeypatch.setenv("CLAUDE_BACKLOG_HOME", str(home))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-config"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     monkeypatch.setenv("CLAUDE_BACKLOG_NIGHTSHIFT", f"{sys.executable} {FAKE}")
     monkeypatch.setenv("FAKE_NS_CALLS", str(tmp_path / "calls.jsonl"))
     monkeypatch.setenv("FAKE_NS_PLAN", str(tmp_path / "plan.json"))

@@ -91,7 +91,7 @@ function footText(task) {
   }
   const agent = agentOf(task);
   if (agent !== "claude") parts.push(AGENT_NAMES[task.current_agent && task.status === "running" ? task.current_agent : agent]);
-  if (task.model) parts.push(task.model);
+  if (ownModel(task)) parts.push(task.model);
   if (task.effort) parts.push(task.effort);
   const attempt = task.attempts + (task.status === "running" ? 1 : 0);
   if (attempt > 1 || (attempt && task.status !== "running")) parts.push(`attempt ${attempt}`);

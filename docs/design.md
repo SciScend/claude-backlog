@@ -713,7 +713,9 @@ where it comes from:
 - "opus-5-6 (last run)": the task names no model, and this is what its last
   attempt used ("this run" while it runs). An attempt of the agent that does not do
   the task now does not count. The effort of the last attempt the same way.
-- "opus (default)", "high effort (default)": what the task would start with now.
+- "opus (default)", "high effort (default)": what the task would start with now. A
+  model of the other agent does not count, neither the task's nor that of the
+  settings (section 15, "The task's agent").
 - "default model", "default effort": it is not known which; a tooltip says so.
 
 **Default** in a field for the model or the effort names its value too: "Default
@@ -3238,6 +3240,16 @@ same exit codes.
   cannot be continued by another agent, so the next attempt after a
   change starts fresh (`session_note`: "agent changed"), from `STATE.md`
   and the branch as usual.
+- An agent is only given a model of its own. A name in Codex's list
+  (section 3, "Model and effort") is Codex's; an alias, or a name with
+  "claude" in it, is Claude's; any other name belongs to the agent for
+  which it was chosen (for `either` that is Claude, whose list the forms
+  offer then). A task whose model is not the agent's starts with the
+  model of the settings, and when that is not the agent's either, without
+  `-m`: with the agent's own default. `session_note` of the attempt names
+  the model that was left out, and the board shows the model that holds.
+  So the one `model` of the settings is for the tasks of its own agent.
+  The effort goes to both agents.
 - Drafting the prompt (section 3, "New task form") and the conflict
   tasks ("Update with Claude", "Combine with Claude") keep using Claude
   in this version. Drafting with Codex can come later; it needs no

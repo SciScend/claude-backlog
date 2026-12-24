@@ -12,12 +12,29 @@ const modelName = (name) => (MODEL_ALIASES.includes(name.toLowerCase()) ? name.t
 
 const claudeDefaults = (dir) => state.claude[dir] || state.claude[""];
 
+// Is the model `name`, chosen in a form for the agent `chosenFor`, one of `agent`? By the
+// same rule as the service (catalog.py): another agent does not get it.
+function modelBelongs(name, agent, chosenFor) {
+  const lower = name.toLowerCase();
+  const owner = state.models.codex.some((m) => m.value === modelName(name)) ? "codex"
+    : ["claude", ...MODEL_ALIASES].some((part) => lower.includes(part)) ? "claude"
+      : chosenFor === "codex" ? "codex" : "claude";
+  return owner === agent;
+}
+
+// The model of a task's own that holds for the agent that does it now, or "".
+function ownModel(task) {
+  const model = task.model || "";
+  return model && modelBelongs(model, agentNow(task.agent, task.current_agent), agentOf(task)) ? model : "";
+}
+
 // The model and effort that hold where none is chosen: those of `settings`, and
 // where these are empty Claude Code's own, `claude`; "" when it is not known.
 // `chosen` is the model that is chosen, since the effort depends on it.
 function defaultsOf(settings, claude, agent, chosen) {
   const own = agent === "claude" ? claude : { model: null, efforts: {} };
-  const model = settings.model || own.model || "";
+  const usual = settings.model && modelBelongs(settings.model, agent, settings.default_agent) ? settings.model : "";
+  const model = usual || own.model || "";
   return { model, effort: settings.effort || own.efforts[modelName(chosen || model)] || "" };
 }
 

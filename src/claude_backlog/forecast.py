@@ -10,7 +10,7 @@ import logging
 import math
 from dataclasses import dataclass
 
-from claude_backlog import models
+from claude_backlog import catalog, models
 
 __all__ = ["MIN_TASKS", "compare", "make", "shown_range", "store", "stored"]
 
@@ -109,7 +109,7 @@ def _ratio(conn, agent, column) -> float | None:
 
 def _kind(conn, task, conf, agent) -> tuple:
     """Model and effort with which ``task`` would start."""
-    model = task["model"] or conf["model"]
+    model, _ = catalog.model_for(task, conf, agent)
     if not model:  # the agent's own default: what it was the last time
         row = conn.execute(
             "SELECT r.model FROM runs r JOIN tasks t ON t.id = r.task_id "
