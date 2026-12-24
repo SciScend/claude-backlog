@@ -177,10 +177,14 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 
 ### Updating from an earlier checkout
 
-- The database (now schema 24) is migrated when the service starts. The board needs the
-  claude-nightshift of the same commit (protocol 8), which is installed with it: a
-  second install of claude-nightshift is no longer needed. With another one the board
-  says so and no task starts.
+- The database (now schema 26) is migrated when the service starts, or by the first
+  command of the new version. It is copied to `backlog.db.schema-<version>` first, and a
+  migration that is cut short or started by several processes at once does no harm.
+- A service that still runs the old version after an update says "claude-backlog was
+  updated: restart the service" and starts no new task, where it used to hang.
+- The board needs the claude-nightshift of the same commit (protocol 8), which is
+  installed with it: a second install of claude-nightshift is no longer needed. With
+  another one the board says so and no task starts.
 - The weekly "never above" is gone, for Claude and for Codex, and a saved value has no
   effect: the tasks may use everything that is not kept for you. If you had lowered it,
   look at "Keep for me". The setting for what happens at the weekly reset and the limit

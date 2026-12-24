@@ -99,6 +99,18 @@ systemctl --user status claude-backlog     # is it running?
 A restart stops a running task cleanly: it goes back to the queue without
 counting an attempt, and Run now (or the next away start) resumes it.
 
+Before a new version migrates the database, it copies it to
+`backlog.db.schema-<version>` in the data folder. A migration is done as a whole or
+not at all, so one that is cut short (a power cut, a full disk) is simply done again
+at the next start. To go back to an older version, install that version, stop the
+service, move `backlog.db`, `backlog.db-wal` and `backlog.db-shm` away, put the
+copy in place as `backlog.db` and start the service; what changed since the update is
+not in it. The copies are not deleted by themselves.
+
+Any command of the new version, such as `add`, migrates the database too. A service
+that still runs the old version then starts no new task: the queue stops with
+"claude-backlog was updated: restart the service", and the tasks that run finish.
+
 ## Using it
 
 ### The board
@@ -251,7 +263,8 @@ is not finished keeps its place in the queue; tasks do not take turns.
   you come back.
 
 The queue stops when the week is used up, when it is
-empty, or when you press **Stop after this task** or **Stop now**. When
+empty, when claude-backlog was updated and the service not restarted yet, or
+when you press **Stop after this task** or **Stop now**. When
 the tasks left have spent their budgets, it waits for the first one that
 may go on.
 
@@ -576,7 +589,7 @@ file's folder.
 ## Where things are
 
 - Data: `~/.local/share/claude-backlog/` (or `$CLAUDE_BACKLOG_HOME`): the
-  database, each task's folder (`tasks/<id>/` with the prompt, `STATE.md`,
+  database with the copies made before a migration, each task's folder (`tasks/<id>/` with the prompt, `STATE.md`,
   `SUMMARY.md`, logs and `session-id`, the session the next attempt
   continues), the worktrees and the reports.
 - Service: `~/.config/systemd/user/claude-backlog.service`; restart it with

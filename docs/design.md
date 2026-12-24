@@ -83,6 +83,7 @@ Everything lives in one data folder, by default
 ```
 ~/.local/share/claude-backlog/
   backlog.db                  tasks, runs, settings (SQLite)
+  backlog.db.schema-<N>       the database before it was migrated from schema N
   tasks/<id>/                 per task, outside the project:
     prompt.md                   the last built prompt
     STATE.md                    progress across attempts (written by Claude)
@@ -1311,6 +1312,9 @@ stops when:
 - the "until HH:MM" time has passed (the running task is not cut short;
   its "Max 5-hour windows" bounds it);
 - I press Stop after this task, or Stop now;
+- the database cannot be opened for the next task, most often because a newer
+  version of claude-backlog has migrated it (section 5, "Migrations"): the tasks
+  that run finish, that task stays in the queue, and the reason says what to do;
 - I come back, if the run started because I was away (below).
 
 ### Run now on a task
@@ -1709,6 +1713,31 @@ the run stops. One report covers the whole run.
 
 SQLite, so the board and the runner can both write safely, and order can
 be changed by dragging without rewriting files.
+
+### Migrations
+
+The database has a schema version. Whichever process opens an older one first, the
+service or a command, brings it up to date:
+
+- All missing migrations are one transaction, under SQLite's write lock. A process
+  that dies in it leaves the database as it was. Of several processes that open it at
+  once, one migrates; the others wait, read the version again and go on.
+- Before the first change, still under the lock, it copies the database to
+  `backlog.db.schema-<version>` (`VACUUM INTO` under another name, then a rename). If
+  that fails, nothing is migrated. A newer copy from the same schema replaces the
+  older one; otherwise the copies stay.
+- Foreign keys are off during a migration, because one that rebuilds a table drops
+  it, which would delete the rows that refer to it. Instead, a migration after which
+  more rows refer to nothing than before is undone.
+
+A database with a newer schema than the program knows is refused. The service meets
+one when the program was updated and a command migrated the database before the
+service was restarted. Then the queue stops with "claude-backlog was updated: restart
+the service" (section 4), a new draft goes On hold with that reason, a draft that waits
+for a limit is left to the restarted service, and the API answers 503 with the reason.
+The service does not restart itself: that would interrupt the tasks that run.
+
+### Tables
 
 **tasks**
 
