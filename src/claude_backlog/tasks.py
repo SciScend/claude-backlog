@@ -17,6 +17,7 @@ __all__ = [
     "AGENTS",
     "STATUSES",
     "PAUSED_NOTE",
+    "is_paused",
     "agent_of",
     "other_agent",
     "end_position",
@@ -40,6 +41,7 @@ __all__ = [
     "answer",
     "open_blocking",
     "with_answers",
+    "archive",
     "delete",
     "parse_task_file",
     "format_task_file",
@@ -70,6 +72,9 @@ FIXED_AFTER_START = {"project_dir", "base_branch", "after_task"}
 FINISHED = ("done", "archived")
 # The note of a task I paused while it ran (it is on hold).
 PAUSED_NOTE = "paused by you"
+RUNNING = "the task is running; stop it first"
+# For _write: a task that runs is not changed.
+NOT_RUNNING = "AND status != 'running'"
 # Where the user's answers to Claude's questions go in the prompt.
 ANSWERS_HEADING = "## Answers from the user"
 
@@ -84,6 +89,10 @@ _CYRILLIC = dict(zip(
 
 class TaskError(ValueError):
     pass
+
+
+class NoTask(TaskError):
+    """There is no task with this id (any more)."""
 
 
 def slugify(text: str, limit: int = 32) -> str:
@@ -153,6 +162,11 @@ def other_agent(agent: str) -> str:
     return "codex" if agent == "claude" else "claude"
 
 
+def is_paused(task) -> bool:
+    """Did I pause this task? Its note may go on with what is left in the worktree."""
+    return task["status"] == "hold" and (task["note"] or "").startswith(PAUSED_NOTE)
+
+
 def agent_of(task: dict, default_agent: str = "claude") -> str:
     """The agent that does ``task``'s next attempt: its own agent, else the
     setting; for "either", the agent it uses now (that of its last attempt,
@@ -201,7 +215,7 @@ def to_dict(row: sqlite3.Row) -> dict:
 def get(conn, task_id) -> dict:
     row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
     if row is None:
-        raise TaskError(f"no task {task_id!r}")
+        raise NoTask(f"no task {task_id!r}")
     return to_dict(row)
 
 
@@ -236,13 +250,24 @@ def resting(task, now=None) -> bool:
     return bool(task.get("rest_until")) and task["rest_until"] > (now or time.time())
 
 
+def _not_ready(task) -> str | None:
+    """Why a task on hold cannot go to the queue, or None."""
+    if not task["prompt"].strip():
+        return "the task has no prompt yet: retry the draft or write it"
+    if open_blocking(task):
+        return "answer the questions that block this task first"
+    return None
+
+
 def run_now_problem(conn, task) -> str | None:
     """Why Run now cannot start this task (design section 4, "Run now on a
     task"), or None when it can."""
     if task["status"] == "running":
         return "the task is running already"
-    if task["status"] != "queued":
-        return "the task is not in the queue"
+    if task["status"] not in ("queued", "hold"):
+        return "the task is not in the queue or on hold"
+    if task["status"] == "hold" and _not_ready(task):
+        return _not_ready(task)
     before = waits_for(conn, task)
     if before:
         return f"the task waits for \"{before['title']}\" to finish first"
@@ -461,10 +486,10 @@ def update(conn, task_id, changes: dict) -> dict:
         clean["rest_until"] = None
     if not clean:
         return task
-    clean["updated_at"] = db.now()
-    sets = ", ".join(f"{k} = ?" for k in clean)
-    with db.transaction(conn):
-        conn.execute(f"UPDATE tasks SET {sets} WHERE id = ?", (*clean.values(), task_id))
+    # The runner may have started it since it was read above.
+    still = "" if set(changes) <= RUNNING_EDITABLE else NOT_RUNNING
+    if not _write(conn, task_id, clean, still):
+        raise TaskError(RUNNING)
     return get(conn, task_id)
 
 
@@ -481,10 +506,9 @@ def move(conn, task_id, status, priority=None, index=None) -> dict:
         raise TaskError("the task is running; stop it first")
     if task["status"] == "drafting":
         raise TaskError("Claude is still writing the prompt; wait for the draft")
-    if status == "queued" and not task["prompt"].strip():
-        raise TaskError("the task has no prompt yet: retry the draft or write it")
-    if status == "queued" and open_blocking(task):
-        raise TaskError("answer the questions that block this task first")
+    problem = status == "queued" and _not_ready(task)
+    if problem:
+        raise TaskError(problem)
     prio = task["priority"] if priority is None else _priority(priority)
     siblings = [
         r["position"]
@@ -500,8 +524,7 @@ def move(conn, task_id, status, priority=None, index=None) -> dict:
         position = siblings[0] - 1.0 if siblings else 1.0
     else:
         position = (siblings[index - 1] + siblings[index]) / 2.0
-    fields = {"status": status, "priority": prio, "position": position,
-              "updated_at": db.now()}
+    fields = {"status": status, "priority": prio, "position": position}
     if task["status"] in ("done", "attention", "archived"):
         fields["windows_used"] = None  # Run again: a new count
     if task["status"] in ("done", "attention", "archived") and status == "queued":
@@ -509,11 +532,21 @@ def move(conn, task_id, status, priority=None, index=None) -> dict:
         fields["attempts"] = 0
         fields["finished_at"] = None
         fields["note"] = None
-    if task["note"] == PAUSED_NOTE and status == "queued":
-        fields["note"] = None  # it is not paused any more
-    sets = ", ".join(f"{k} = ?" for k in fields)
-    with db.transaction(conn):
-        conn.execute(f"UPDATE tasks SET {sets} WHERE id = ?", (*fields.values(), task_id))
+    if is_paused(task) and status == "queued":
+        # It is not paused any more; the rest of the note still holds.
+        fields["note"] = task["note"][len(PAUSED_NOTE):].lstrip("; ") or None
+    if not _write(conn, task_id, fields, NOT_RUNNING):
+        raise TaskError(RUNNING)
+    return get(conn, task_id)
+
+
+def claim(conn, task_id) -> dict | None:
+    """The runner starts this task: from here on it is running, and Hold, Archive,
+    Delete and edits are refused. Returns the task as it is now, or None when it is not
+    in the queue any more."""
+    if not _write(conn, task_id, {"status": "running", "note": None},
+                  "AND status = 'queued'"):
+        return None
     return get(conn, task_id)
 
 
@@ -651,7 +684,8 @@ def answer(conn, task_id, answers: dict) -> dict:
     fields = {"questions": json.dumps(questions)}
     if drafted:
         fields["prompt"] = with_answers(task["prompt"], drafted)
-    _write(conn, task_id, fields)
+    if not _write(conn, task_id, fields, NOT_RUNNING):
+        raise TaskError(RUNNING)
     task = get(conn, task_id)
     if now_open and task["status"] == "hold" and not open_blocking(task):
         return move(conn, task_id, "queued", None, 0)
@@ -663,15 +697,25 @@ def mark_seen(conn, task_id) -> None:
         conn.execute("UPDATE tasks SET seen_at = ? WHERE id = ?", (db.now(), task_id))
 
 
+def archive(conn, task_id) -> None:
+    """The task goes out of the board, and no longer has a worktree. Its folder is
+    removed after this, which refuses a task that runs."""
+    get(conn, task_id)
+    if not _write(conn, task_id, {"status": "archived", "worktree": None},
+                  NOT_RUNNING):
+        raise TaskError(RUNNING)
+
+
 def delete(conn, task_id) -> None:
-    task = get(conn, task_id)
-    if task["status"] == "running":
-        raise TaskError("the task is running; stop it first")
+    get(conn, task_id)
     with db.transaction(conn):
+        gone = conn.execute("DELETE FROM tasks WHERE id = ? AND status != 'running'",
+                            (task_id,))
+        if not gone.rowcount:
+            raise TaskError(RUNNING)
         # Tasks that waited for this one start from their base branch instead.
         conn.execute("UPDATE tasks SET after_task = NULL WHERE after_task = ?",
                      (task_id,))
-        conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
 
 
 # --- task files ---------------------------------------------------------------

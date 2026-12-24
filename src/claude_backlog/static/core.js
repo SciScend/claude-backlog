@@ -198,7 +198,12 @@ async function api(method, path, body) {
   const response = await fetch(path, options);
   const type = response.headers.get("content-type") || "";
   const data = type.includes("json") ? await response.json() : await response.text();
-  if (!response.ok) throw new Error((data && data.error) || data || `HTTP ${response.status}`);
+  if (!response.ok) {
+    const error = new Error((data && data.error) || data || `HTTP ${response.status}`);
+    error.status = response.status; // none when no answer came
+    error.unsaved = data && data.unsaved; // work that would be lost, see removeTask
+    throw error;
+  }
   return data;
 }
 
@@ -250,17 +255,22 @@ function element(html) {
 }
 
 // Runs `draw`, and gives the focus back to the element with the same data-key
-// when its own one was replaced.
+// when its own one was replaced, with the caret where it was.
 function keepFocus(root, draw) {
   const active = document.activeElement;
+  const caret = active && [active.selectionStart, active.selectionEnd]; // not in every kind of field
   const inside = active && active !== document.body && root.contains(active);
   const key = inside && (active.closest("[data-key]") || {}).dataset;
   const card = inside && active.closest("[data-id]");
   draw();
-  if (!inside || active.isConnected || !(key || card)) return;
+  const now = document.activeElement;
+  if (!inside || (now && now !== document.body)) return;
   const scope = (card && $(`[data-id="${CSS.escape(card.dataset.id)}"]`, root)) || root;
-  const again = (key && $(`[data-key="${CSS.escape(key.key)}"]`, scope)) || (scope !== root && scope);
-  if (again) again.focus({ preventScroll: true });
+  // An element that was only moved has lost the focus too.
+  const again = active.isConnected ? active : (key && $(`[data-key="${CSS.escape(key.key)}"]`, scope)) || (scope !== root && scope);
+  if (!again) return;
+  again.focus({ preventScroll: true });
+  if (caret[0] != null && again.selectionStart != null) again.setSelectionRange(...caret);
 }
 
 // Sets the content of a box when it is another one than the last time.
@@ -275,9 +285,13 @@ function setHtml(box, html) {
 }
 
 // Makes the children of a box those of `items`, [[id, html], ...]: only what
-// changed is replaced, so what I click, select or scroll stays.
-function setChildren(box, items) {
+// changed is replaced, so what I click, select or scroll stays. "then" does what else is
+// a part of the drawing.
+function setChildren(box, items, then = () => {}) {
   keepFocus(box, () => {
+    const ids = new Set(items.map(([id]) => id));
+    // First, so that what stays need not be moved.
+    for (const el of Array.from(box.children)) if (!ids.has(el.dataset.child)) el.remove();
     const old = new Map(Array.from(box.children, (el) => [el.dataset.child, el]));
     let next = box.firstElementChild;
     for (const [id, html] of items) {
@@ -296,7 +310,7 @@ function setChildren(box, items) {
       if (el === next) next = next.nextElementSibling;
       else box.insertBefore(el, next);
     }
-    for (const el of old.values()) el.remove();
+    then();
   });
 }
 
@@ -304,22 +318,64 @@ function setChildren(box, items) {
 
 // Asks before something that cannot be undone or that others notice. Gives
 // whether I agreed.
-function confirmIt({ title, text, ok, danger = false }) {
+// "careful": the keyboard is on Cancel, so that a second Enter does not agree.
+// "save": the name of a third choice, which has the keyboard; it gives "save".
+function confirmIt({ title, text, ok, danger = false, careful = false, save = "" }) {
   const dialog = element(`<dialog class="ask"><form method="dialog">
     <h2>${esc(title)}</h2><p>${esc(text)}</p>
-    <div class="actions"><button class="btn ghost" value="" type="submit">Cancel</button>
-      <button class="btn ${danger ? "danger" : "primary"}" value="ok" type="submit" autofocus>${esc(ok)}</button></div>
+    <div class="actions"><button class="btn ghost" value="" type="submit"${careful ? " autofocus" : ""}>Cancel</button>
+      <button class="btn ${danger ? "danger" : "primary"}" value="ok" type="submit"${careful || save ? "" : " autofocus"}>${esc(ok)}</button>
+      ${save ? `<button class="btn primary" value="save" type="submit" autofocus>${esc(save)}</button>` : ""}</div>
   </form></dialog>`);
   document.body.append(dialog);
   dialog.showModal();
   return new Promise((resolve) => {
     dialog.addEventListener("close", () => {
-      resolve(dialog.returnValue === "ok");
+      resolve(dialog.returnValue === "save" ? "save" : dialog.returnValue === "ok");
       if (dialog.contains($("#toasts"))) document.body.append($("#toasts"));
       dialog.remove();
     }, { once: true });
   });
 }
+
+// --- what is not saved ---------------------------------------------------------
+
+// The one list of what I typed or changed and did not save or send, by the place where
+// it is; the scripts of the places fill it. what(): a sentence about it, or "" for
+// nothing. drop(): forgets it. save(): saves it, and gives whether that worked; a place
+// without it can only be left.
+const UNSAVED = {};
+
+const unsavedIn = (places) => places.map((name) => UNSAVED[name]).filter((place) => place && place.what());
+
+// Asks before what is not saved in these places is dropped; true when I may go on.
+// "toSave": something is about to start that should have it, so Save is a choice too.
+async function mayGoOn(places, toSave = false) {
+  const left = unsavedIn(places);
+  if (!left.length) return true;
+  const choice = await confirmIt({
+    title: toSave ? "Save the changes first?" : "Discard the changes?",
+    text: left.map((place) => place.what()).join(" "),
+    ok: "Discard", danger: true, save: toSave ? "Save" : "",
+  });
+  if (!choice) return false;
+  for (const place of left) {
+    if (choice !== "save") place.drop();
+    else if (!(await place.save())) return false;
+  }
+  return true;
+}
+
+// The places that can have something unsaved of these tasks.
+const placesOf = (ids) => ["task", "inbox"].filter((name) => UNSAVED[name] && ids.includes(UNSAVED[name].id()));
+
+// Nothing starts while a change of it is not saved: this comes before a task goes to the
+// queue or runs, and before the queue does. "except": the place whose own button it was.
+const mayStart = (ids, except = "") => mayGoOn(placesOf(ids).filter((name) => name !== except), true);
+const mayStartQueue = () => mayGoOn([...placesOf(state.tasks.filter((t) => t.status === "queued").map((t) => t.id)), "settings"], true);
+
+// Closing or reloading the page drops everything.
+addEventListener("beforeunload", (e) => { if (unsavedIn(Object.keys(UNSAVED)).length) e.preventDefault(); });
 
 // --- the tasks -----------------------------------------------------------------
 

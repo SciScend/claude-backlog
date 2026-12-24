@@ -23,8 +23,13 @@ test its own data folder and a throwaway git repository.
 To try the board by hand without touching your real backlog:
 
 ```bash
-CLAUDE_BACKLOG_HOME=/tmp/backlog-try uv run claude-backlog serve --port 18765
+export CLAUDE_BACKLOG_HOME=$(mktemp -d)
+uv run claude-backlog serve --port 18765
 ```
+
+The data folder is what keeps the two apart: a second service on the same one
+refuses to start. In another terminal, set the same `CLAUDE_BACKLOG_HOME` first; then
+`claude-backlog go`, `stop` and `open` reach the board you are trying.
 
 ## Guidelines
 

@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+import sqlite3
 import time
 
 import pytest
@@ -166,7 +167,7 @@ def test_create_move_and_act(client, plain_dir):
     assert detail["runs"] == []
     r = post(client, f"/api/tasks/{task_id}/action", {"action": "delete"})
     assert r.status_code == 200
-    assert client.get(f"/api/tasks/{task_id}").status_code == 400
+    assert client.get(f"/api/tasks/{task_id}").status_code == 404
 
 
 def test_errors_are_json(client):
@@ -241,7 +242,10 @@ def test_the_default_template_is_never_stored(client):
 
 
 def test_saved_defaults_are_removed_once(tmp_path):
-    old = db.connect(tmp_path / "old.db")
+    old = sqlite3.connect(tmp_path / "old.db", isolation_level=None)
+    for version in range(1, 26):
+        step = db.MIGRATIONS[version]
+        step(old) if callable(step) else old.executescript(step)
     old.execute("UPDATE meta SET schema_version = 25")
     old.executemany("INSERT INTO settings VALUES (?, ?)", [
         ("budget", "15.0"), ("week_margin", "1.0"), ("resume_session", "true"),
@@ -347,6 +351,28 @@ def test_guard_refuses_cross_site_writes(client):
     assert r.status_code == 403
     r = post(client, "/api/run", {}, Origin=LOCAL)
     assert r.status_code == 200
+
+
+def test_phone_port_refuses_a_host_that_is_not_a_tailscale_name(backlog_home):
+    """A web page whose name is made to point to this computer (DNS rebinding) can
+    send any header, so the login alone does not keep it out."""
+    service = Service(runner_=IdleRunner(), usage=NoUsage(), port=8765)
+    settings.update(service.conn(), {"tailscale_login": "me@example.com"})
+    login = {"Tailscale-User-Login": "me@example.com"}
+    with TestClient(create_app(service), base_url="http://evil.example:8766") as c:
+        for path in ("/", "/api/state", "/static/core.js"):
+            r = c.get(path, headers=login)
+            assert r.status_code == 403
+        assert ".ts.net" in r.text and "Settings" in r.text, "it says what to do"
+        assert c.get("/api/state").text == r.text, "nothing about the login"
+        for host in ("127.0.0.1:8766", "localhost:8766", "ts.net", "evilts.net",
+                     "box.tailnet.ts.net.evil.example", "evil.example:.ts.net", ""):
+            r = c.get("/api/state", headers={**login, "Host": host})
+            assert r.status_code == 403, host
+        for host in ("box.tailnet.ts.net", "Box.Tailnet.ts.net", "box.tailnet.ts.net:8443"):
+            r = c.get("/api/state", headers={**login, "Host": host})
+            assert r.status_code == 200, host
+    service.close()
 
 
 def test_phone_port_needs_the_right_tailscale_login(backlog_home):
@@ -752,6 +778,48 @@ def test_drafts_left_over_are_resumed(client, repo, fake_claude):
     assert drafted(client, task["id"])["status"] == "queued"
 
 
+UPDATED = "claude-backlog was updated: restart the service"
+
+
+def update_the_program(conn):
+    """A command of a newer version migrated the database under the running service."""
+    conn.execute("UPDATE meta SET schema_version = schema_version + 1")
+
+
+def test_a_draft_at_a_newer_database_fails_and_says_why(client, repo, fake_claude):
+    fake_claude()
+    conn = client.service.conn()
+    task = tasks.create(conn, "", repo, description="Make imports fast")
+    update_the_program(conn)
+    client.service.start_draft(task["id"])
+    client.service.wait_drafts()
+    task = tasks.get(conn, task["id"])
+    assert (task["status"], task["draft_error"]) == ("hold", UPDATED)
+    assert task["draft_retry_at"] is None
+
+
+def test_a_draft_that_waits_is_left_to_the_restarted_service(client, repo):
+    conn = client.service.conn()
+    task = tasks.create(conn, "", repo, description="Make imports fast")
+    tasks.fail_draft(conn, task["id"], "the usage limit", retry_at=time.time() - 1)
+    update_the_program(conn)
+    assert client.service.retry_drafts() == []
+    assert tasks.due_drafts(conn) == [task["id"]]
+
+
+@pytest.mark.parametrize("headers", [
+    {}, {"host": "pc.tail1.ts.net", "tailscale-user-login": "me@example.com"}])
+def test_the_board_says_that_the_database_is_newer(backlog_home, conn, headers):
+    settings.update(conn, {"tailscale_login": "me@example.com"})
+    update_the_program(conn)
+    service = Service(runner_=IdleRunner(), usage=NoUsage(), port=8765)
+    base_url = LOCAL if not headers else "http://127.0.0.1:8766"
+    with TestClient(create_app(service), base_url=base_url) as c:
+        r = c.get("/api/state", headers=headers)
+        assert (r.status_code, r.json()) == (503, {"error": UPDATED})
+    service.close()
+
+
 def test_a_task_needs_a_prompt_or_a_description(client, repo):
     r = post(client, "/api/tasks", {"description": " ", "project_dir": str(repo)})
     assert r.status_code == 400 and "prompt is empty" in r.json()["error"]
@@ -814,7 +882,7 @@ def test_a_5_hour_budget_cannot_be_set(client, plain_dir):
     conn = client.service.conn()
     t = post(client, "/api/tasks", {"prompt": "x", "project_dir": str(plain_dir),
                                     "window_budget": 40}).json()["task"]
-    assert t["window_budget"] is None
+    assert "window_budget" not in t
     r = client.patch(f"/api/tasks/{t['id']}", json={"window_budget": 40})
     assert r.status_code == 400
     assert client.put("/api/settings", json={"window_budget": 40}).status_code == 400
@@ -1026,7 +1094,7 @@ def test_run_now_starts_at_once_when_every_slot_is_taken(live, conn, make_task, 
     task_plans({first: [SLOW]})
     # Also in a run that started because I was away, which becomes mine.
     assert live.runner.start("away")
-    wait_for(lambda: tasks.get(conn, first)["status"] == "running")
+    wait_for(lambda: first in ran(calls))
     data = run_now(live, last).json()
     assert not data["started"]  # the queue ran already
     assert data["message"] == ('The task starts in a moment, next to "first". They share '
@@ -1087,9 +1155,10 @@ def test_run_now_refuses_a_task_that_cannot_start(live, conn, make_task, calls):
                          after_task=before)["id"]
     rests = make_task("rests")
     tasks.set_status(conn, rests, "queued", rest_until=time.time() + 3600)
-    held = make_task("held", status="hold")
+    finished = make_task("finished")
+    tasks.set_status(conn, finished, "done")
     for task_id, why in ((waits, 'waits for "before"'), (rests, "rests until"),
-                         (held, "not in the queue")):
+                         (finished, "not in the queue or on hold")):
         r = run_now(live, task_id)
         assert r.status_code == 400 and why in r.json()["error"]
         task = tasks.get(conn, task_id)
@@ -1098,9 +1167,26 @@ def test_run_now_refuses_a_task_that_cannot_start(live, conn, make_task, calls):
         detail = detail_of(live, task_id)
         assert detail["run_now_problem"] == r.json()["error"]
     assert detail_of(live, before)["run_now_problem"] is None
-    assert tasks.get(conn, held)["status"] == "hold"
+    assert tasks.get(conn, finished)["status"] == "done"
     assert live.runner.state == "idle" and live.runner.last_stop is None
     assert calls() == []
+
+
+def test_run_now_queues_a_held_task_only_when_it_can_start(live, conn, make_task,
+                                                           calls, task_plans):
+    before = make_task("before")
+    waits = tasks.create(conn, "waits", tasks.get(conn, before)["project_dir"],
+                         after_task=before, status="hold")["id"]
+    empty = make_task("empty", status="hold")
+    conn.execute("UPDATE tasks SET prompt = '' WHERE id = ?", (empty,))
+    for task_id, why in ((waits, 'waits for "before"'), (empty, "no prompt yet")):
+        r = run_now(live, task_id)
+        assert r.status_code == 400 and why in r.json()["error"]
+        assert tasks.get(conn, task_id)["status"] == "hold"
+    held = make_task("held", status="hold")
+    task_plans({held: [SLOW]})
+    assert run_now(live, held).json()["started"]
+    wait_for(lambda: tasks.get(conn, held)["status"] == "running")
 
 
 def test_run_now_with_the_wrong_nightshift_is_refused(live, conn, make_task,

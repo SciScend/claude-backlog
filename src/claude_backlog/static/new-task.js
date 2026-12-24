@@ -126,7 +126,11 @@ function addResizeHandle(box, edge, factor) {
 // The form has two steps: 1, what to do (project, description and the
 // task's settings), then Add, and Claude writes the prompt in the
 // background; 2, only with "Write it myself": the prompt and the title.
-const newTask = { project: null, claude: null }; // claude: its defaults in the project
+// claude: its defaults in the project. git: what /api/project-info said of its repository.
+// gone: what I chose in "Start from" is no longer there, and I have not been told yet.
+// adding: an Add is under way. written: the prompt that "Write it myself" last built, and
+// the description it was built from.
+const newTask = { project: null, claude: null, git: null, gone: false, adding: false, written: null };
 
 function showStep(step) {
   for (const el of $$("#new-form [data-step]")) el.hidden = el.dataset.step !== String(step);
@@ -142,6 +146,10 @@ async function openNewTask(status) {
   form.reset();
   newTask.project = null;
   newTask.claude = null;
+  newTask.gone = false;
+  newTask.written = null;
+  $("#prompt-changed").hidden = true;
+  delete $("#base-branch").dataset.path; // a new form starts from the current branch
   form.status.value = status || "queued";
   forgetModels(form.model);
   nameNewDefaults();
@@ -188,6 +196,8 @@ function formHasWork() {
   const untouched = ["", (state.settings.prompt_template || "").trim()];
   return Boolean(form.description.value.trim()) || !untouched.includes(prompt);
 }
+
+UNSAVED.new = { what: () => ($("#new-dialog").open && formHasWork() ? "The new task is not added." : "") };
 
 // --- the project folder picker ---
 
@@ -364,6 +374,7 @@ async function checkProject() {
   const wrap = $("#base-branch-wrap");
   if (path !== newTask.project) {
     newTask.claude = null;
+    newTask.gone = false;
     nameNewDefaults();
   }
   newTask.project = path;
@@ -391,21 +402,39 @@ async function checkProject() {
     }
     const select = $("#base-branch");
     const after = afterChoices(data.root, null, null);
+    // The list is drawn again at every check: what I chose in it stays.
+    const chosen = select.dataset.path === path ? select.value : "";
     select.innerHTML = `<optgroup label="Branch">${data.branches.map((b) => `<option value="${esc(b)}"${b === data.branch ? " selected" : ""}>${esc(b)}</option>`).join("")}</optgroup>`
       + (after.length ? `<optgroup label="After a task (its branch, once it is done)">${after.map((o) => `<option value="after:${esc(o.id)}">${esc(o.label)}</option>`).join("")}</optgroup>` : "");
-    wrap.hidden = !data.branches.length && !after.length;
-    info.textContent = `Git repository. The task gets its own branch, starting from ${data.branch || "the current commit"}.`;
-    showUnmerged(data.root);
-    if (data.dirty) {
-      info.textContent += " It has uncommitted changes: they are not part of the task's starting point, and merging the task's branch later can conflict with them.";
-      info.className = "hint warn-text";
-      resetCommit(path, true);
+    select.dataset.path = path;
+    if (chosen) {
+      if ([...data.branches, ...after.map((o) => `after:${o.id}`)].includes(chosen)) select.value = chosen;
+      else newTask.gone = true;
     }
+    wrap.hidden = !data.branches.length && !after.length;
+    newTask.git = data;
+    showStartsFrom();
+    showUnmerged(data.root);
+    if (data.dirty) resetCommit(path, true);
     return true;
   } catch (err) {
     info.textContent = err.message;
     return false;
   }
+}
+
+// The line under the folder of a git repository: it names what is chosen in "Start from".
+function showStartsFrom() {
+  const { branch, dirty } = newTask.git;
+  const chosen = $("#base-branch").value;
+  const after = chosen.startsWith("after:") ? chosen.slice("after:".length) : "";
+  const task = after && taskById(after);
+  const from = after ? `the branch of "${task ? numbered(task.id, task.title) : after}", once that task is done`
+    : chosen || branch || "the current commit";
+  const info = $("#project-info");
+  info.textContent = `Git repository. The task gets its own branch, starting from ${from}.`
+    + (dirty ? " It has uncommitted changes: they are not part of the task's starting point, and merging the task's branch later can conflict with them." : "");
+  info.className = dirty ? "hint warn-text" : "hint";
 }
 
 // --- committing the project's changes first ("Commit now") ---
@@ -509,6 +538,11 @@ async function projectReady() {
     form.project_dir.focus();
     return false;
   }
+  if (newTask.gone) {
+    newTask.gone = false;
+    showError("What you chose in Start from is no longer there. Choose again, or press the button once more to start from what it shows now.");
+    return false;
+  }
   return true;
 }
 
@@ -546,7 +580,13 @@ async function writeMyself() {
   const form = $("#new-form");
   showError("");
   if (!(await projectReady())) return;
-  if (!form.prompt.value.trim()) form.prompt.value = templateWith(form.description.value);
+  const description = form.description.value.trim();
+  // A prompt that is still as it was built follows the description; mine stays.
+  if (!form.prompt.value.trim() || form.prompt.value === newTask.written?.prompt) {
+    form.prompt.value = templateWith(description);
+    newTask.written = { description, prompt: form.prompt.value };
+  }
+  $("#prompt-changed").hidden = newTask.written?.description === description;
   showStep(2);
   selectHint(form.prompt);
 }
@@ -593,8 +633,23 @@ async function createTask(data, message) {
   }
 }
 
+// One Add at a time: a second click, while the first is under way, does nothing.
+async function addOnce(add) {
+  if (newTask.adding) return;
+  const busy = (on) => {
+    newTask.adding = on;
+    for (const id of ["#new-add", "#new-submit"]) $(id).disabled = on;
+  };
+  busy(true);
+  try {
+    await add();
+  } finally {
+    busy(false);
+  }
+}
+
 // Add from step 1: Claude writes the prompt in the background.
-async function addDescribed() {
+const addDescribed = () => addOnce(async () => {
   const form = $("#new-form");
   showError("");
   if (!(await projectReady())) return;
@@ -607,10 +662,10 @@ async function addDescribed() {
     return;
   }
   await createTask(data, "Added. Claude is writing the prompt.");
-}
+});
 
 // Add from step 2: the prompt written by hand.
-async function addTask() {
+const addTask = () => addOnce(async () => {
   const form = $("#new-form");
   const data = formData();
   delete data.description;
@@ -621,7 +676,7 @@ async function addTask() {
     return;
   }
   await createTask(data, data.status === "hold" ? "Put on hold." : "Added to the queue.");
-}
+});
 
 function setupNewTask() {
   const form = $("#new-form");
@@ -631,6 +686,7 @@ function setupNewTask() {
   setupResizing();
   $("#new-add").addEventListener("click", addDescribed);
   $("#write-myself").addEventListener("click", writeMyself);
+  $("#base-branch").addEventListener("change", () => { newTask.gone = false; showStartsFrom(); });
   $("#back").addEventListener("click", () => { showStep(1); form.description.focus(); });
   $("#new-submit").addEventListener("click", addTask);
   for (const radio of form.querySelectorAll('input[name="status"]')) radio.addEventListener("change", updateSubmitLabel);

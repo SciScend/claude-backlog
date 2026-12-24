@@ -8,6 +8,7 @@ connection. WAL mode lets them read and write side by side. Each write bumps
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -15,9 +16,16 @@ from pathlib import Path
 
 from claude_backlog import paths
 
-__all__ = ["SCHEMA_VERSION", "connect", "transaction", "revision", "now"]
+__all__ = ["SCHEMA_VERSION", "NewerDatabase", "connect", "is_newer", "why_not_open",
+           "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 26
+SCHEMA_VERSION = 27
+# How long a process waits for another one that writes.
+BUSY_SECONDS = 30
+
+
+class NewerDatabase(RuntimeError):
+    """A newer version of the program has migrated the database."""
 
 
 def _one_limit(conn) -> None:
@@ -130,6 +138,29 @@ def _only_own_settings(conn) -> None:
             default = default.strip()
         if key in DEFAULTS and value == default:
             conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+
+
+# Columns of tasks that nothing reads or writes any more.
+DEAD_COLUMNS = ("threshold", "next_threshold", "spend", "max_attempts", "window_limit",
+                "window_budget", "rest_for")
+
+
+def _one_open_attempt(conn) -> None:
+    """Schema 27 (design section 5, "Tables"): the dead columns go, whether I paused a
+    task has a column of its own, and a task has at most one open attempt. Of several,
+    which an error could leave, the last one stays open; when the others ended is not
+    known."""
+    if sqlite3.sqlite_version_info >= (3, 35):  # an older one cannot; they do no harm
+        for column in DEAD_COLUMNS:
+            conn.execute(f"ALTER TABLE tasks DROP COLUMN {column}")
+    conn.execute("ALTER TABLE tasks ADD COLUMN paused INTEGER NOT NULL DEFAULT 0")
+    conn.execute("UPDATE tasks SET paused = 1 WHERE status = 'hold' "
+                 "AND note LIKE 'paused by you%'")
+    conn.execute("UPDATE runs SET agent = 'claude' WHERE agent IS NULL")
+    conn.execute("UPDATE runs SET ended_at = started_at, result = 'interrupted' "
+                 "WHERE ended_at IS NULL AND id NOT IN "
+                 "(SELECT MAX(id) FROM runs WHERE ended_at IS NULL GROUP BY task_id)")
+    conn.execute("CREATE UNIQUE INDEX runs_open ON runs (task_id) WHERE ended_at IS NULL")
 
 
 MIGRATIONS = {
@@ -355,6 +386,7 @@ MIGRATIONS = {
     ALTER TABLE runs ADD COLUMN decision_mode TEXT;
     """,
     26: _only_own_settings,
+    27: _one_open_attempt,
 }
 
 
@@ -362,52 +394,132 @@ def now() -> float:
     return time.time()
 
 
-def _migrate_once(conn: sqlite3.Connection, version: int) -> None:
-    """Run a migration that must not run twice: in one transaction, unless
-    another process was faster."""
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        if conn.execute("SELECT schema_version FROM meta").fetchone()[0] < version:
-            MIGRATIONS[version](conn)
-            conn.execute("UPDATE meta SET schema_version = ?", (version,))
-        conn.execute("COMMIT")
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
-
-
-def _migrate(conn: sqlite3.Connection) -> None:
+def _version(conn: sqlite3.Connection) -> int:
+    """The schema of the database, 0 for an empty one. Raises NewerDatabase when this
+    version of the program does not know it."""
     has_meta = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'"
     ).fetchone()
-    current = 0
-    if has_meta:
-        current = conn.execute("SELECT schema_version FROM meta").fetchone()[0]
-    if current > SCHEMA_VERSION:
-        raise RuntimeError(
-            f"the backlog database has schema {current}, newer than this version "
+    if not has_meta:
+        return 0
+    version = conn.execute("SELECT schema_version FROM meta").fetchone()[0]
+    if version > SCHEMA_VERSION:
+        raise NewerDatabase(
+            f"the backlog database has schema {version}, newer than this version "
             f"of claude-backlog understands ({SCHEMA_VERSION}); upgrade claude-backlog"
         )
-    for version in range(current + 1, SCHEMA_VERSION + 1):
-        if callable(MIGRATIONS[version]):
-            _migrate_once(conn, version)
-            continue
-        with conn:
-            conn.executescript(MIGRATIONS[version])
+    return version
+
+
+def is_newer(conn: sqlite3.Connection) -> bool:
+    """Has a newer version of the program migrated the database that is open here?"""
+    try:
+        _version(conn)
+    except NewerDatabase:
+        return True
+    return False
+
+
+def why_not_open(exc: Exception) -> str:
+    """Why the running service cannot open the database, for the user."""
+    if isinstance(exc, NewerDatabase):
+        return "claude-backlog was updated: restart the service"
+    return f"the database could not be opened: {exc}"
+
+
+def _statements(script: str):
+    """The statements of a script one by one: executescript() would commit first."""
+    part = ""
+    for line in script.splitlines(keepends=True):
+        part += line
+        if sqlite3.complete_statement(part):
+            yield part
+            part = ""
+    if part.strip():
+        yield part
+
+
+def _back_up(path: Path, version: int) -> None:
+    """Copy the database to "<name>.schema-<version>". The caller holds the write lock,
+    so the copy is what is migrated, and no other process makes one."""
+    target = path.with_name(f"{path.name}.schema-{version}")
+    part = target.with_name(f"{target.name}.part")
+    part.unlink(missing_ok=True)  # of a copy that was cut short
+    source = sqlite3.connect(path, timeout=BUSY_SECONDS, isolation_level=None)
+    try:
+        source.execute("VACUUM INTO ?", (str(part),))
+    finally:
+        source.close()
+    with open(part, "rb+") as copy:
+        os.fsync(copy.fileno())  # VACUUM INTO does not
+    part.replace(target)
+
+
+def _migrate(conn: sqlite3.Connection, path: Path) -> None:
+    """Bring the database to SCHEMA_VERSION, in one transaction: a process that dies in
+    it leaves the database as it was, and of several processes one migrates. Foreign
+    keys must be off: with them, a migration that rebuilds a table (DROP TABLE) would
+    delete the rows that refer to it."""
+    if _version(conn) == SCHEMA_VERSION:
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        current = _version(conn)  # another process may have been faster
+        if 0 < current < SCHEMA_VERSION:
+            _back_up(path, current)
+        # Rows that refer to nothing already are no reason not to open.
+        orphans = len(conn.execute("PRAGMA foreign_key_check").fetchall())
+        for version in range(current + 1, SCHEMA_VERSION + 1):
+            step = MIGRATIONS[version]
+            if callable(step):
+                step(conn)
+            else:
+                for statement in _statements(step):
+                    conn.execute(statement)
             conn.execute("UPDATE meta SET schema_version = ?", (version,))
+        if len(conn.execute("PRAGMA foreign_key_check").fetchall()) > orphans:
+            raise sqlite3.IntegrityError(
+                f"the migration from schema {current} would leave rows that refer to "
+                "nothing; the database is as it was")
+        conn.execute("COMMIT")
+    except BaseException:
+        if conn.in_transaction:  # SQLite ends it itself when the disk is full
+            conn.execute("ROLLBACK")
+        raise
+
+
+def _use_wal(conn: sqlite3.Connection) -> None:
+    """Several processes that create the database at once: SQLite does not wait for
+    the lock here, whatever the timeout."""
+    deadline = time.monotonic() + BUSY_SECONDS
+    while True:
+        try:
+            conn.execute("PRAGMA journal_mode = WAL")
+            return
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc) or time.monotonic() > deadline:
+                raise
+            time.sleep(0.02)
 
 
 def connect(path: Path | None = None) -> sqlite3.Connection:
     """Open the database, creating and migrating it when needed."""
-    path = Path(path) if path else paths.db_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, timeout=30, isolation_level=None,
+    if path:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        path = paths.make_data_dir() / paths.db_path().name
+    conn = sqlite3.connect(path, timeout=BUSY_SECONDS, isolation_level=None,
                            check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode = WAL")
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA busy_timeout = 30000")
-    _migrate(conn)
+    try:
+        conn.row_factory = sqlite3.Row
+        _use_wal(conn)
+        conn.execute("PRAGMA foreign_keys = OFF")  # see _migrate
+        _migrate(conn, path)
+        conn.execute("PRAGMA foreign_keys = ON")
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 

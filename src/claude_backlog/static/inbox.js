@@ -70,13 +70,15 @@ function renderInbox() {
   drawInboxDetail(items);
 }
 
-// Keeps the chosen item; when it is gone (it was solved), the one that took its place.
+// Keeps the chosen item; when it is gone (it was solved), the one that took its place. One
+// that I am answering stays at the right all the same.
 function chooseNext(items) {
   const at = items.findIndex((i) => i.key === inbox.chosen);
   if (at >= 0) {
     inbox.at = at;
     return;
   }
+  if (UNSAVED.inbox.what()) return;
   const waiting = items.filter((i) => i.group !== "settled");
   const next = waiting[Math.min(inbox.at, waiting.length - 1)] || null;
   inbox.chosen = next && next.key;
@@ -85,13 +87,16 @@ function chooseNext(items) {
   if (next) readInboxDetail(next.id);
 }
 
-function chooseItem(key, move) {
-  inbox.chosen = key;
-  inbox.detail = null;
-  inbox.activity = null;
-  renderInbox();
-  const item = inboxItems().find((i) => i.key === key);
-  if (item) readInboxDetail(item.id);
+async function chooseItem(key, move) {
+  if (key !== inbox.chosen || !inbox.detail) {
+    if (!(await mayGoOn(["inbox"]))) return;
+    inbox.chosen = key;
+    inbox.detail = null;
+    inbox.activity = null;
+    renderInbox();
+    const item = inboxItems().find((i) => i.key === key);
+    if (item) readInboxDetail(item.id);
+  }
   $("#inbox-detail").scrollTop = 0;
   if (move && isPhone()) $("#inbox-detail").scrollIntoView({ block: "start" });
 }
@@ -133,6 +138,7 @@ async function readInboxDetail(id) {
 function drawInboxDetail(items) {
   const box = $("#inbox-detail");
   const item = items.find((i) => i.key === inbox.chosen);
+  if (!item && UNSAVED.inbox.what()) return;
   if (!item) {
     setChildren(box, [["empty", items.length || isNarrowed()
       ? `<div class="empty">${icon("inbox")}<h2>${isNarrowed() ? "Nothing here fits" : "All clear"}</h2><p>${isNarrowed() ? "Nothing that waits for you fits the search or the project." : "Nothing waits for you. The tasks go on without you."}</p>${isNarrowed() ? '<button class="btn" type="button" data-show-all>Show all</button>' : ""}</div>`
@@ -148,10 +154,18 @@ function drawInboxDetail(items) {
     setChildren(box, [["head", head], ["loading", '<p class="hint loading">Loading...</p>']]);
     return;
   }
-  const typed = typedAnswers(box);
-  setChildren(box, [["head", head], ...sections(item.settled ? settledParts(item.settled) : inboxParts(item.task, found))]);
-  keepAnswers(box, typed);
+  drawWithAnswers(box, [["head", head], ...sections(item.settled ? settledParts(item.settled) : inboxParts(item.task, found))]);
 }
+
+UNSAVED.inbox = {
+  id: () => inbox.detail && inbox.detail.task.id,
+  what: () => (inbox.detail && answersTyped($("#inbox-detail")) ? `An answer in the Inbox, to "${inbox.detail.task.title}", is not saved.` : ""),
+  drop() {
+    dropAnswers($("#inbox-detail"));
+    if (view === "inbox") renderInbox();
+  },
+  save: () => saveAnswers(inbox.detail.task, $("#inbox-detail .questions"), false),
+};
 
 const inboxButton = (name, label, css = "") => `<button type="button" class="btn${css}" data-key="inbox-${name}" data-action="${name}">${icon(ACTION_ICONS[name])}${esc(label)}</button>`;
 
@@ -204,9 +218,9 @@ function settledParts(item) {
 
 // --- setting up ----------------------------------------------------------------------------------
 
-function openFirstItem() {
+async function openFirstItem() {
   const [first] = inboxOrder();
-  if (!first) return;
+  if (!first || !(await mayGoOn(["inbox"]))) return;
   inbox.chosen = `waiting/${first.id}`;
   inbox.detail = null;
   inbox.activity = null;
@@ -225,9 +239,9 @@ function setupInbox() {
     const button = e.target.closest("[data-item]");
     if (button) return void chooseItem(button.dataset.item, true);
     if (e.target.closest("[data-inbox-back]")) return void root.scrollTo({ top: 0 });
-    const item = inboxItems().find((i) => i.key === inbox.chosen);
+    if (inbox.detail && questionsClick(e, inbox.detail.task)) return undefined;
+    const item = inboxItems().find((i) => i.key === inbox.chosen) || (inbox.detail && { id: inbox.detail.task.id });
     if (!item) return undefined;
-    if (inbox.detail && item.task && questionsClick(e, inbox.detail.task)) return undefined;
     const settle = e.target.closest("[data-settle]");
     if (settle) return void settleDecision(item.id, settle);
     const again = e.target.closest("[data-unsettle]");
@@ -245,7 +259,7 @@ function setupInbox() {
     return undefined;
   });
   root.addEventListener("input", (e) => { if (e.target.matches("[data-q]")) markChosen(root); });
-  root.addEventListener("keydown", (e) => {
+  root.addEventListener("keydown", async (e) => {
     const button = e.target.closest("[data-item]");
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (button && step) {
@@ -254,8 +268,8 @@ function setupInbox() {
       if (!next) return;
       e.preventDefault();
       const key = next.dataset.item;
-      chooseItem(key, false);
-      $(`[data-item="${CSS.escape(key)}"]`, root).focus();
+      await chooseItem(key, false);
+      if (inbox.chosen === key) $(`[data-item="${CSS.escape(key)}"]`, root).focus();
     } else if (e.key === "Enter" && e.target.matches("[data-q]") && inbox.detail) {
       e.preventDefault();
       saveAnswers(inbox.detail.task, e.target.closest(".questions"), false);

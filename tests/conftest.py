@@ -1,6 +1,10 @@
+import atexit
 import json
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -8,6 +12,12 @@ import pytest
 from claude_backlog import db, usage
 
 FAKE = Path(__file__).parent / "fake_nightshift.py"
+
+# Also outside the fixture below, for example after monkeypatch.undo(), no test may open the
+# real data folder: it would migrate the database of the installed board.
+os.environ["CLAUDE_BACKLOG_HOME"] = tempfile.mkdtemp(prefix="claude-backlog-tests-")
+os.environ["CLAUDE_BACKLOG_NIGHTSHIFT"] = f"{sys.executable} {FAKE}"
+atexit.register(shutil.rmtree, os.environ["CLAUDE_BACKLOG_HOME"], ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)

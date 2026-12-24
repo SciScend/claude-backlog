@@ -15,9 +15,15 @@ import threading
 import time
 
 from claude_backlog import extra, settings, week
-from claude_backlog.usage import agent_available, ask_usage, read_events, worked_seconds
+from claude_backlog.usage import (
+    agent_available,
+    ask_usage,
+    read_events,
+    tail_events,
+    worked_seconds,
+)
 
-__all__ = ["Recorder", "record_attempt", "record_cut_short", "slept_between"]
+__all__ = ["Recorder", "figures", "last_seen", "slept_between"]
 
 logger = logging.getLogger(__name__)
 
@@ -63,40 +69,38 @@ def _number(value) -> float | None:
 # --- attempts ------------------------------------------------------------------
 
 
-def record_attempt(conn, run_id, used, log_path, started, ended) -> None:
-    """Keep what an attempt used: ``used`` is its run in nightshift's
-    --runs-json. ``ended`` is until when it worked, or None when that is not
-    known. The model that the session reported replaces the one asked for.
-    Never raises."""
+def figures(used, log_path, started, ended) -> dict:
+    """What an attempt used, as columns of ``runs``: ``used`` is its run in nightshift's
+    --runs-json. ``ended`` is until when it worked, or None when that is not known. The
+    model that the session reported replaces the one asked for. Never raises."""
     try:
         # Without events it is not known whether and how long it waited.
         known = ended is not None and read_events(log_path)
-        worked = round(worked_seconds(log_path, started, ended), 3) if known else None
-        model = used.get("model")
-        conn.execute(
-            "UPDATE runs SET weight = ?, window_spent = ?, worked = ?, "
-            "model = COALESCE(?, model) WHERE id = ?",
-            (_number(used.get("weight")), _number(used.get("window_total")), worked,
-             model if isinstance(model, str) and model else None, run_id))
+        found = {"spent": _number(used.get("spent")), "weight": _number(used.get("weight")),
+                 "window_spent": _number(used.get("window_total")),
+                 "worked": round(worked_seconds(log_path, started, ended), 3)
+                 if known else None}
+        if isinstance(used.get("model"), str) and used["model"]:
+            found["model"] = used["model"]
+        return found
     except Exception:
-        logger.exception("could not record what attempt %s used", run_id)
+        logger.exception("could not tell what the attempt of %s used", log_path)
+        return {}
 
 
-def record_cut_short(conn, run, used) -> None:
-    """The same for an attempt that ran when the service died: it worked until
-    the service last saw its agent work or wait. Never raises."""
-    try:
-        seen = conn.execute(
-            "SELECT MAX(ended_at) AS last, SUM(state = 'slept') AS slept FROM activity "
-            "WHERE agent = ? AND ended_at >= ?",
-            (run["agent"] or "claude", run["started_at"])).fetchone()
-        conn.execute("UPDATE runs SET spent = ? WHERE id = ?",
-                     (_number(used.get("spent")), run["id"]))
-    except Exception:
-        logger.exception("could not record what attempt %s used", run["id"])
-        return
-    record_attempt(conn, run["id"], used, run["log_path"], run["started_at"],
-                   None if seen["slept"] else seen["last"])
+def last_seen(conn, run) -> tuple[float, bool]:
+    """Until when an attempt worked that ran when the service died: the last time the
+    service saw its agent work or wait, else its last event, else its start. And whether
+    the computer slept meanwhile."""
+    row = conn.execute(
+        "SELECT MAX(CASE WHEN state IN ('work', 'wait') THEN ended_at END) AS last, "
+        "SUM(state = 'slept') AS slept FROM activity WHERE agent = ? AND ended_at >= ?",
+        (run["agent"] or "claude", run["started_at"])).fetchone()
+    last = row["last"]
+    if last is None:
+        times = [_number(event.get("time")) for event in tail_events(run["log_path"])]
+        last = max(filter(None, times), default=run["started_at"])
+    return min(time.time(), max(last, run["started_at"])), bool(row["slept"])
 
 
 # --- 5-hour windows ---------------------------------------------------------------

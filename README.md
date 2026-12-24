@@ -99,6 +99,18 @@ systemctl --user status claude-backlog     # is it running?
 A restart stops a running task cleanly: it goes back to the queue without
 counting an attempt, and Run now (or the next away start) resumes it.
 
+Before a new version migrates the database, it copies it to
+`backlog.db.schema-<version>` in the data folder. A migration is done as a whole or
+not at all, so one that is cut short (a power cut, a full disk) is simply done again
+at the next start. To go back to an older version, install that version, stop the
+service, move `backlog.db`, `backlog.db-wal` and `backlog.db-shm` away, put the
+copy in place as `backlog.db` and start the service; what changed since the update is
+not in it. The copies are not deleted by themselves.
+
+Any command of the new version, such as `add`, migrates the database too. A service
+that still runs the old version then starts no new task: the queue stops with
+"claude-backlog was updated: restart the service", and the tasks that run finish.
+
 ## Using it
 
 ### The board
@@ -251,7 +263,8 @@ is not finished keeps its place in the queue; tasks do not take turns.
   you come back.
 
 The queue stops when the week is used up, when it is
-empty, or when you press **Stop after this task** or **Stop now**. When
+empty, when claude-backlog was updated and the service not restarted yet, or
+when you press **Stop after this task** or **Stop now**. When
 the tasks left have spent their budgets, it waits for the first one that
 may go on.
 
@@ -423,7 +436,7 @@ have changed, with no model involved:
   files are known for one of them. Its card says for whom it waits, and the next
   task that fits starts instead.
 - Run now shows the files and lets you choose: **Start now**, **Start after it**
-  or Cancel.
+  or Cancel, which changes nothing: a task on hold stays on hold.
 
 So name the files in your prompts when you want tasks of one project to run
 side by side. Two tasks in the same folder outside git never run together.
@@ -449,9 +462,14 @@ merge is safe: the base branch is checked out in the project folder, no
 tracked file has uncommitted changes, no merge or rebase is unfinished
 there, and the merge check finds no conflict. Otherwise the panel says
 which of these is in the way. If the merge still fails (a hook says no),
-it is aborted and nothing changes.
+it is undone; should something be left in your checkout, the message names
+the files.
 
-Archiving a task removes its worktree and keeps the branch. Every run also
+Archiving a task removes its worktree and keeps the branch. When the
+worktree has work that is on no branch (files that are not committed, a merge
+that is not finished), Archive, Delete and Delete the branch name it and
+ask first. A task whose work could not be committed on its branch needs
+attention and says why. Every run also
 writes a report (`claude-backlog report`) and shows a desktop notification
 when the queue stops.
 
@@ -514,8 +532,12 @@ in mind when you write tasks.
   outline of the project that the board puts in the request.
 - The board listens on `127.0.0.1` only and refuses requests from other web
   pages, because anyone who can use it can make Claude run commands.
+- A task's report loads nothing from the network when you open it: its images
+  are links, and its web links open in a new tab.
 - Phone access goes through `tailscale serve` to your own devices, and only
-  the Tailscale login set in Settings gets in. Never expose the board with
+  the Tailscale login set in Settings gets in, at the computer's own address
+  (`https://<machine>.<tailnet>.ts.net`): requests under any other name are
+  refused, so no web page can read the board through the phone port. Never expose the board with
   Tailscale Funnel or an open port.
 
 ## Commands
@@ -567,9 +589,13 @@ file's folder.
 ## Where things are
 
 - Data: `~/.local/share/claude-backlog/` (or `$CLAUDE_BACKLOG_HOME`): the
-  database, each task's folder (`tasks/<id>/` with the prompt, `STATE.md`,
+  database with the copies made before a migration, each task's folder (`tasks/<id>/` with the prompt, `STATE.md`,
   `SUMMARY.md`, logs and `session-id`, the session the next attempt
   continues), the worktrees and the reports.
+  Only you can read the folder (mode 0700).
+- One service works with a data folder: a second `claude-backlog serve` on the same
+  data refuses to start. `go`, `stop`, `pause`, `resume` and `open` find the service of
+  their own data folder, whatever port it has.
 - Service: `~/.config/systemd/user/claude-backlog.service`; restart it with
   `systemctl --user restart claude-backlog`, logs with
   `journalctl --user -u claude-backlog`.
@@ -602,7 +628,9 @@ cd claude-backlog
 uv sync --extra dev
 uv run pytest                               # the tests of both packages
 uv run ruff check src tests nightshift
-uv run claude-backlog serve --port 18765    # try it without installing
+
+# Try it without installing: with a data folder of its own, next to an installed board
+CLAUDE_BACKLOG_HOME=$(mktemp -d) uv run claude-backlog serve --port 18765
 ```
 
 To run the service from your checkout, install it editable; the

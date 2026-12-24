@@ -40,7 +40,7 @@ function marksOf(task) {
   for (const o of held) add("", "lock", `Waits for ${after(o)} (${o.files.length ? "same files" : "files unknown"})`, { title: o.files.join("\n") });
   const rest = restText(task);
   if (rest) add("", "clock", rest);
-  else if (task.paused) add("", "pause", "Paused by you");
+  else if (task.paused) add("", "pause", capital(task.note));
   else if (task.note && ["queued", "hold"].includes(task.status)) add("", "note", capital(task.note));
   if (!task.blocking && ["queued", "hold"].includes(task.status)) {
     const open = openQuestions(task).length;
@@ -279,9 +279,8 @@ const pauseTask = (id) => act(taskAction(id, { action: "pause" }), "Pausing: the
 // The service says what happened: the queue started, the task starts next to
 // the running ones, or why not. When it may change the same files as a running
 // task, nothing has happened yet, and I decide.
+// A task on hold stays there until it goes on: the service queues it then.
 async function runTaskNow(id, confirmed = []) {
-  const task = taskById(id);
-  if (task && task.status === "hold" && !(await act(taskAction(id, { action: "queue" })))) return null;
   const result = await act(taskAction(id, { action: "run-now", confirmed }));
   if (!result) return null;
   if (!result.overlap) {
@@ -290,7 +289,13 @@ async function runTaskNow(id, confirmed = []) {
   }
   const choice = await askOverlap(result.task, result.overlap);
   if (choice === "now") return runTaskNow(id, [...confirmed, ...result.overlap.map((o) => o.task_id)]);
-  if (choice) return act(api("PATCH", taskPath(id), { after_task: choice }), "It now starts after that task.");
+  if (choice) {
+    // In this order: in the queue without it, the task could start at once.
+    const held = taskById(id)?.status === "hold";
+    const set = await act(api("PATCH", taskPath(id), { after_task: choice }), held ? "" : "It now starts after that task.");
+    if (set && held) return act(taskAction(id, { action: "queue" }), "It now starts after that task.");
+    return set;
+  }
   return null;
 }
 
@@ -339,6 +344,7 @@ function siblings(task) {
 async function moveTask(id, how) {
   const task = taskById(id);
   if (!task) return null;
+  if (["top", "resume", "queue", "retry", "redraft"].includes(how) && !(await mayStart([id]))) return null;
   if (how === "top") return act(taskAction(id, { action: "run-next" }), "Moved to the top of the queue.");
   if (how === "pause") return pauseTask(id);
   if (how === "resume") return resumeTask(id);
@@ -422,10 +428,12 @@ function showDropLine(place) {
   line.style.top = `${top}px`;
 }
 
-function dropped(task, place) {
-  if (place.status === "running") return runTaskNow(task.id);
+async function dropped(task, place) {
   if (task.status === "running") return pauseTask(task.id);
-  return act(api("POST", taskPath(task.id, "/move"), dropBody(place)));
+  const now = place.status === "running";
+  const body = now ? null : dropBody(place); // before a question: then nothing is dragged
+  if ((now || (place.status === "queued" && task.status !== "queued")) && !(await mayStart([task.id]))) return null;
+  return now ? runTaskNow(task.id) : act(api("POST", taskPath(task.id, "/move"), body));
 }
 
 function setupDragging() {

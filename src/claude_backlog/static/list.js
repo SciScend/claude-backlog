@@ -154,19 +154,28 @@ function renderBulk(rows) {
 }
 
 // Does one thing with each task, one after the other, and says what did not work.
-// What failed stays selected.
-async function withEach(tasks, work, done) {
-  const failed = [];
-  for (const task of tasks) {
+// What failed stays selected. "removing": the name of an action that removes the
+// worktrees. Those with work that no branch has are asked about in one question, and
+// ``work`` gets what I agreed to lose (see removeTask).
+async function withEach(tasks, work, done, removing = null) {
+  const failed = [], unsaved = [];
+  let good = 0;
+  const one = async (task, discard) => {
     try {
-      await work(task);
+      await work(task, discard);
       list.chosen.delete(task.id);
+      good += 1;
     } catch (err) {
-      failed.push(`${numbered(task.id, task.title)}: ${err.message}`);
+      if (removing && err.unsaved && discard === undefined) unsaved.push([task, err.unsaved]);
+      else failed.push(`${numbered(task.id, task.title)}: ${err.message}`);
     }
+  };
+  for (const task of tasks) await one(task);
+  if (unsaved.length && await losingWork(removing, unsaved.length,
+    unsaved.map(([task, text]) => `${numbered(task.id, task.title)}\n${text}`).join("\n\n"))) {
+    for (const [task, text] of unsaved) await one(task, text);
   }
   list.archived = null;
-  const good = tasks.length - failed.length;
   if (good) toast(done(plural(good, "task")));
   if (failed.length) toast(`Not done for ${failed.slice(0, 3).join("; ")}${failed.length > 3 ? `; and ${failed.length - 3} more` : ""}`, { error: true });
   await refresh();
@@ -180,6 +189,7 @@ async function bulk(name) {
     return;
   }
   const tasks = chosen.filter(BULK.find(([key]) => key === name)[3]);
+  if (["run", "queue"].includes(name) && !(await mayStart(tasks.map((t) => t.id)))) return;
   const action = (task, body) => taskAction(task.id, body);
   if (name === "run") {
     // Each goes to the top, so the last one goes first.
@@ -191,14 +201,14 @@ async function bulk(name) {
   }
   if (name === "queue") await withEach(tasks, (t) => action(t, { action: t.paused ? "resume" : "queue" }), (n) => `${n} added to the queue.`);
   if (name === "hold") await withEach(tasks, (t) => action(t, { action: t.status === "running" ? "pause" : "hold" }), (n) => `${n} put on hold.`);
-  if (name === "archive") await withEach(tasks, (t) => action(t, { action: "archive" }), (n) => `${n} archived.`);
+  if (name === "archive") await withEach(tasks, (t, discard) => action(t, { action: "archive", discard }), (n) => `${n} archived.`, "archive");
   if (name === "delete") {
     const agreed = await confirmIt({
       title: `Delete ${plural(tasks.length, "task")}?`,
       text: `${tasks.slice(0, 6).map((t) => numbered(t.id, t.title)).join("\n")}${tasks.length > 6 ? `\nand ${tasks.length - 6} more` : ""}\n\n${DELETE_TEXT}`,
       ok: `Delete ${plural(tasks.length, "task")}`, danger: true,
     });
-    if (agreed) await withEach(tasks, (t) => action(t, { action: "delete" }), (n) => `${n} deleted.`);
+    if (agreed) await withEach(tasks, (t, discard) => action(t, { action: "delete", discard }), (n) => `${n} deleted.`, "delete");
   }
 }
 

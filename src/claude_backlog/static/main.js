@@ -17,7 +17,7 @@ function readAddress() {
 async function route() {
   const { name, id } = readAddress();
   if (name !== view && VIEWS[view].leave && !(await VIEWS[view].leave())) {
-    history.replaceState(null, "", addressOf(view));
+    history.replaceState(history.state, "", addressOf(view, openTaskId));
     return;
   }
   if (openTaskId && id !== openTaskId && !(await mayLeaveTask())) {

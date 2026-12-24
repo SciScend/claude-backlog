@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import os
+import signal
 import subprocess
-from dataclasses import dataclass
+import tempfile
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
 __all__ = [
@@ -23,7 +28,10 @@ __all__ = [
     "ensure_worktree",
     "has_identity",
     "identity_env",
+    "Unsaved",
+    "unsaved",
     "commit_all",
+    "beside",
     "is_scratch",
     "commits",
     "diff_stat",
@@ -72,8 +80,7 @@ def repo_info(folder) -> RepoInfo | None:
         prefix = git("rev-parse", "--show-prefix", cwd=folder)
     except (GitError, FileNotFoundError):
         return None
-    branch = git("symbolic-ref", "--quiet", "--short", "HEAD", cwd=folder, check=False)
-    return RepoInfo(root=root, subdir=prefix.rstrip("/"), branch=branch)
+    return RepoInfo(root=root, subdir=prefix.rstrip("/"), branch=current_branch(folder))
 
 
 def is_tracked(path) -> bool:
@@ -82,8 +89,14 @@ def is_tracked(path) -> bool:
     return bool(git("ls-files", "--", path.name, cwd=path.parent, check=False))
 
 
+def current_branch(folder) -> str:
+    """The branch checked out in ``folder``, "" when HEAD is detached."""
+    return git("symbolic-ref", "--quiet", "--short", "HEAD", cwd=folder, check=False)
+
+
 def is_dirty(folder) -> bool:
-    return bool(git("status", "--porcelain", cwd=folder, check=False))
+    """Are there uncommitted changes? Raises GitError when git cannot tell."""
+    return bool(changed_files(folder))
 
 
 # Status codes of files with unresolved merge conflicts.
@@ -290,12 +303,78 @@ def is_scratch(path) -> bool:
                for part in Path(path).parts)
 
 
+# How many files are named where work would be lost; the others are counted.
+SHOWN_FILES = 10
+
+
+@dataclass
+class Unsaved:
+    """The work that is only in a worktree, and gone when its folder is removed."""
+
+    operation: str | None = None  # what is unfinished there ("a merge", ...)
+    files: list[str] = field(default_factory=list)  # not committed, new ones too
+    commits: int = 0  # of a detached HEAD, on no branch
+
+    def __bool__(self) -> bool:
+        return bool(self.operation or self.files or self.commits)
+
+    def __str__(self) -> str:
+        """In words, for the question before the folder is removed."""
+        parts = []
+        if self.operation:
+            parts.append(f"{self.operation.capitalize()} is not finished.")
+        if self.commits:
+            parts.append(f"{_count(self.commits, 'commit')} on no branch.")
+        if self.files:
+            more = len(self.files) - SHOWN_FILES
+            parts.append("\n".join([f"{_count(len(self.files), 'file')} not committed:",
+                                    *self.files[:SHOWN_FILES],
+                                    *([f"and {more} more"] if more > 0 else [])]))
+        return "\n".join(parts)
+
+
+def _count(n, what) -> str:
+    return f"{n} {what} is" if n == 1 else f"{n} {what}s are"
+
+
+def unsaved(worktree) -> Unsaved:
+    """What of a worktree is not committed, whether a merge or the like is
+    unfinished there, and the commits that are on no branch. What git ignores
+    does not count. Raises GitError when git cannot tell."""
+    path = Path(worktree)
+    if not path.is_dir():
+        return Unsaved()
+    # In a folder that lost its .git, git would answer for a repository around it.
+    top = git("rev-parse", "--show-toplevel", cwd=path)
+    if Path(top).resolve() != path.resolve():
+        raise GitError(f"{path} is not a git worktree any more")
+    files = changed_files(path, "--untracked-files=all")
+    operation = operation_in_progress(path)
+    if not operation and any(f["status"] in UNMERGED for f in files):
+        operation = "the resolution of conflicts"
+    return Unsaved(operation, [f["path"] for f in files],
+                   0 if current_branch(path) else _only_here(path))
+
+
+def _only_here(worktree, *but) -> int:
+    """How many commits of the worktree's HEAD are on no branch or tag, leaving the
+    branches ``but`` (or patterns) out of account."""
+    return int(git("rev-list", "--count", "HEAD", "--not",
+                   *(f"--exclude={name}" for name in but),
+                   "--branches", "--tags", "--remotes", cwd=worktree))
+
+
 def commit_all(folder, message) -> tuple[bool, list[str]]:
     """Commit what was left in the worktree, except new scratch and big files.
 
     Returns whether a commit was made, and the new files left out of it.
+    Commits nothing and raises GitError while a merge or the like is unfinished:
+    the conflict markers would be committed as its result.
     """
-    if not is_dirty(folder):
+    left_there = unsaved(folder)
+    if left_there.operation:
+        raise GitError(f"{left_there.operation} is not finished")
+    if not left_there.files:
         return False, []
     git("add", "-A", cwd=folder)
     added = [p for p in git("diff", "--cached", "--name-only", "--diff-filter=A", "-z",
@@ -309,8 +388,36 @@ def commit_all(folder, message) -> tuple[bool, list[str]]:
     args = []
     if not has_identity(folder):
         args = ["-c", f"user.name={FALLBACK_NAME}", "-c", f"user.email={FALLBACK_EMAIL}"]
-    git(*args, "commit", "--no-verify", "-q", "-m", message, cwd=folder)
+    # Not signed: nobody is there to type the passphrase of a key.
+    git(*args, "commit", "--no-verify", "--no-gpg-sign", "-q", "-m", message, cwd=folder)
     return True, left
+
+
+def beside(worktree, branch) -> str:
+    """What was done in the worktree but not on its ``branch``, in words; "" when
+    nothing was. Commits of a detached HEAD, which no branch has, get the branch
+    ``<branch>-detached``."""
+    current = current_branch(worktree)
+    if current == branch:
+        return ""
+    if current:
+        commits = _only_here(worktree, current)
+        files = [f for f in unsaved(worktree).files if not is_scratch(f)]
+        found = [f"{_count(commits, 'commit')} only there"] if commits else []
+        found += [f"{_count(len(files), 'file')} not committed"] if files else []
+        return (f"the worktree is on the branch {current}, not on {branch}: "
+                + " and ".join(found)) if found else ""
+    commits = _only_here(worktree, f"{branch}-detached*")
+    if not commits:
+        return ""
+    # One that was kept before goes on, unless it has other work.
+    kept, number = f"{branch}-detached", 1
+    while branch_exists(worktree, kept) and not is_ancestor(worktree, kept, "HEAD"):
+        number += 1
+        kept = f"{branch}-detached-{number}"
+    git("branch", "-f", kept, "HEAD", cwd=worktree)
+    return (f"{_count(commits, 'commit')} on a detached HEAD, not on {branch}; "
+            f"kept as the branch {kept}")
 
 
 def _bigger_than(path, limit) -> bool:
@@ -378,6 +485,7 @@ OPERATIONS = {
 }
 
 MERGE_TIMEOUT = 600  # seconds, for the repository's hooks
+MERGE_GRACE = 10  # seconds that git and a hook get to end after that
 
 
 def operation_in_progress(repo_root) -> str | None:
@@ -404,28 +512,79 @@ def merge_into_head(repo_root, branch, message) -> str:
     """Merge ``branch`` into the branch checked out in the user's own checkout.
 
     Always with a merge commit (``--no-ff``), with the repository's hooks and
-    the user's git identity, never a fallback one. When the merge fails for
-    any reason it is aborted, so the checkout is left as it was. Returns the
-    short hash of the merge commit.
+    the user's git identity, never a fallback one. The checkout must have no
+    tracked changes. When the merge fails for any reason it is undone, and the
+    error says so only when the checkout is as it was. Returns the short hash of
+    the merge commit.
     """
     if not _has_user_identity(repo_root):
         raise GitError(IDENTITY_HELP)
-    try:
-        result = subprocess.run(
-            ["git", "-c", "user.useConfigOnly=true", "merge", "--no-ff", "--no-edit",
-             "-m", message, branch],
-            cwd=repo_root, capture_output=True, text=True, errors="replace",
-            stdin=subprocess.DEVNULL, timeout=MERGE_TIMEOUT,
-        )
-        failed = result.returncode != 0
-        output = "\n".join(s for s in (result.stdout.strip(), result.stderr.strip()) if s)
-    except subprocess.TimeoutExpired:
-        failed, output = True, f"git merge did not finish in {MERGE_TIMEOUT} seconds."
-    if failed:
-        if operation_in_progress(repo_root) == "a merge":
-            git("merge", "--abort", cwd=repo_root, check=False)
-        if "auto-detection is disabled" in output:
-            raise GitError(IDENTITY_HELP)
-        raise GitError("The merge failed and was undone; nothing changed."
-                       + (f" Git said:\n{output}" if output else ""))
-    return git("rev-parse", "--short", "HEAD", cwd=repo_root)
+    head, tip = resolve_commit(repo_root, "HEAD"), resolve_commit(repo_root, branch)
+    before = changed_files(repo_root, "--untracked-files=all")
+    done, output = _run_in_time(
+        ["git", "-c", "user.useConfigOnly=true", "merge", "--no-ff", "--no-edit",
+         "-m", message, branch], repo_root)
+    if done:
+        return git("rev-parse", "--short", "HEAD", cwd=repo_root)
+    said = f" Git said:\n{output}" if output else ""
+    if operation_in_progress(repo_root) == "a merge":
+        git("merge", "--abort", cwd=repo_root, check=False)
+    if (resolve_commit(repo_root, "HEAD") != head
+            and git("rev-parse", "HEAD^1", "HEAD^2", cwd=repo_root,
+                    check=False).split() == [head, tip]):
+        short = git("rev-parse", "--short", "HEAD", cwd=repo_root)
+        raise GitError(f"{branch} is merged ({short}), but what runs after a merge did "
+                       f"not end well.{said}")
+    _unstage_merge(repo_root, head, tip)
+    changed = [f["path"] for f in changed_files(repo_root, "--untracked-files=all")
+               if f not in before]
+    if changed or resolve_commit(repo_root, "HEAD") != head:
+        names = ", ".join(changed[:SHOWN_FILES]) + (" ..." if len(changed) > SHOWN_FILES
+                                                    else "")
+        raise GitError(f"The merge failed, and {repo_root} is not as it was before. Look "
+                       "at git status there" + (f"; changed: {names}" if names else "")
+                       + f".{said}")
+    if "auto-detection is disabled" in output:
+        raise GitError(IDENTITY_HELP)
+    raise GitError(f"The merge failed and was undone; nothing changed.{said}")
+
+
+def _unstage_merge(repo_root, head, tip) -> None:
+    """Take the merge of ``tip`` out of the index and the files again, when git was
+    stopped after it staged the merge and before it noted that one is under way. Only
+    when just the merge is staged; git refuses it for a file that was edited since."""
+    merged = git("merge-tree", "--write-tree", head, tip, cwd=repo_root,
+                 check=False).split("\n")[0]
+    if merged and git("write-tree", cwd=repo_root, check=False) == merged:
+        git("reset", "-q", "--merge", head, cwd=repo_root, check=False)
+
+
+def _run_in_time(command, cwd) -> tuple[bool, str]:
+    """Run ``command`` for up to MERGE_TIMEOUT seconds, then end it and all that it
+    started. Returns whether it succeeded, and what it said."""
+    # A file and not a pipe: what a hook leaves running would keep a pipe open.
+    with tempfile.TemporaryFile() as out:
+        proc = subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out,
+                                stderr=subprocess.STDOUT, start_new_session=True)
+        late = ""
+        try:
+            proc.wait(MERGE_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            late = f"git merge did not finish in {MERGE_TIMEOUT} seconds."
+            _end_group(proc)
+        out.seek(0)
+        said = out.read().decode(errors="replace").strip()
+    return proc.returncode == 0 and not late, "\n".join(filter(None, [late, said]))
+
+
+def _end_group(proc) -> None:
+    """End a process and its group: first by asking, so that git removes its locks."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGTERM)
+        end = time.monotonic() + MERGE_GRACE
+        while time.monotonic() < end:
+            proc.poll()
+            os.killpg(proc.pid, 0)  # is anyone left?
+            time.sleep(0.05)
+        os.killpg(proc.pid, signal.SIGKILL)
+    proc.wait()

@@ -36,7 +36,14 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 - An empty field in Settings means the default, and names it. The database stores only
   values of your own, so a new default in an update reaches every setting you left alone.
 - On a phone: one column at a time, large buttons in place of dragging, and access
-  through `tailscale serve`, limited to one Tailscale login.
+  through `tailscale serve`, limited to one Tailscale login and to the computer's
+  `.ts.net` address, so no web page can read the board through the phone port.
+- A task's report neither leads away from the board nor loads anything: web links open
+  in a new tab, links to files are text with their path, and images are links.
+- What you type stays: an update of the page, a failed request or the start of a task
+  does not touch a prompt, an answer, a note or a setting that is not saved. Leaving it
+  or closing the page asks first, and nothing you start runs before you choose to save
+  or discard the change.
 - Plain HTML, CSS and JavaScript without a build step, with one script for each view.
   Its two typefaces are part of the package; nothing is loaded from elsewhere. After
   an update the browser loads the new files by itself.
@@ -66,6 +73,9 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   several paths only once.
 - When the project has uncommitted changes, the form offers "Commit now", the skill
   offers to commit them first, and `add` prints a note.
+- The form keeps the choice in "Start from" and names it under the folder. A prompt
+  that you did not edit follows a changed description; an edited one stays, with a
+  line that says so. A double click adds one task.
 
 ### Running
 
@@ -76,7 +86,9 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   `backlog/<id>`. claude-nightshift is in this repository (`nightshift/`) and is
   installed with the board.
 - **Run now** on one task starts it at once, next to the running ones, also when all
-  "Parallel tasks" places are taken: at most 2 above that setting.
+  "Parallel tasks" places are taken: at most 2 above that setting. A task on hold
+  goes to the queue only when it goes on: Cancel in the question about the same
+  files leaves it on hold.
 - **Pause** and **Resume** for one task, while the queue goes on.
 - Who decides in a task: **Decide itself** (the default) or **Stop and ask me**. A task
   that asks goes on hold with its questions, frees its place in the queue, and continues
@@ -89,12 +101,20 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   "Continue the previous session", on by default, also for each task). "Start fresh
   next time" starts a new one once.
 - A note can be sent to a running task, which reads it when it finishes the step it is
-  at; a finished or failed one can run again with a note.
+  at (a double click sends it once); a finished or failed one can run again with a note.
 - A task can be done by Claude, by Codex, or by either, whichever has usage left
   (design section 15). The usage of Codex is read with cclimits.
 - A Claude session interrupted from outside does not count as a finished task: it is
   continued, at most twice in a row, and then the task needs attention.
-- After a crash or a restart of the service the running tasks go back to the queue.
+- After a crash or a restart of the service the running tasks go back to the queue. An
+  attempt that was cut short ends when it was last seen to work, so its cost counts on
+  the day it worked, not on the day of the restart.
+- A task counts as running from the moment it is picked, also while its worktree is
+  made: Hold, Archive and Delete no longer come too late, Pause stops it before it
+  begins, and new limits reach it.
+- The end of an attempt is written in one step, so a crash cannot make a finished task
+  run again. After an error of the board itself ("internal error: ...") the attempt does
+  not stay open, and the note says whether the report is written.
 
 ### Limits
 
@@ -133,6 +153,13 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 - "Merge into <base branch>" merges a finished branch in the project folder, only when
   that is safe, and never pushes. "Update with Claude" and "Combine with Claude" queue
   a task that resolves a conflict on a branch of its own.
+- What a task leaves uncommitted is committed on its branch at the end of an attempt.
+  When that cannot be done (the commit fails, a merge is not finished, the task worked
+  beside its branch), its note says why, and a finished task needs attention instead.
+  Work on a detached HEAD is kept as the branch `backlog/<id>-detached`.
+- Archive, Delete and Delete the branch refuse a running task, and ask before they
+  remove a worktree with work that no branch has, which they name. A merge that fails
+  or takes longer than 10 minutes is undone, or the message says what is left.
 - A report for each run (`claude-backlog report`) and a desktop notification when the
   queue stops.
 
@@ -155,13 +182,23 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 - `add`, `list`, `go`, `stop`, `pause`, `resume`, `export`, `report`, `template`,
   `open`, `serve`, and `install` / `uninstall` for the systemd user service, the skill
   and a launcher.
+- One service works with a data folder. A second `serve` on the same data says which one
+  runs and ends, where it used to run the same tasks again. `go`, `stop`, `pause`,
+  `resume` and `open` reach the service of their own data folder, on whatever port, and
+  never another board that is being tried.
 
 ### Updating from an earlier checkout
 
-- The database (now schema 24) is migrated when the service starts. The board needs the
-  claude-nightshift of the same commit (protocol 8), which is installed with it: a
-  second install of claude-nightshift is no longer needed. With another one the board
-  says so and no task starts.
+- The database (now schema 27) is migrated when the service starts, or by the first
+  command of the new version. It is copied to `backlog.db.schema-<version>` first, and a
+  migration that is cut short or started by several processes at once does no harm.
+- A service that still runs the old version after an update says "claude-backlog was
+  updated: restart the service" and starts no new task, where it used to hang.
+- The data folder is closed to other users of the computer (mode 0700), also one that
+  exists already.
+- The board needs the claude-nightshift of the same commit (protocol 8), which is
+  installed with it: a second install of claude-nightshift is no longer needed. With
+  another one the board says so and no task starts.
 - The weekly "never above" is gone, for Claude and for Codex, and a saved value has no
   effect: the tasks may use everything that is not kept for you. If you had lowered it,
   look at "Keep for me". The setting for what happens at the weekly reset and the limit

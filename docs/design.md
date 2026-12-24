@@ -83,6 +83,8 @@ Everything lives in one data folder, by default
 ```
 ~/.local/share/claude-backlog/
   backlog.db                  tasks, runs, settings (SQLite)
+  backlog.db.schema-<N>       the database before it was migrated from schema N
+  service.lock                held by the service that runs; says its port
   tasks/<id>/                 per task, outside the project:
     prompt.md                   the last built prompt
     STATE.md                    progress across attempts (written by Claude)
@@ -100,6 +102,10 @@ Everything lives in one data folder, by default
   worktrees/<id>/             the task's git worktree
   reports/YYYY-MM-DD-HHMMSS.md  one report per run of the queue
 ```
+
+The folder is only for me (mode 0700), because it has my prompts, the logs and
+copies of my projects. The service and the commands close one that is open, from an
+older version, when they open the database.
 
 Keeping the task's own files in `tasks/<id>/`, outside the worktree, means
 they never end up in a commit and survive when the worktree is removed.
@@ -123,6 +129,22 @@ on the user's session bus either way. The unit uses `KillMode=mixed`, so on
 shutdown the service stops the running task itself (it goes back to the
 queue) before anything else is killed. `claude-backlog install` writes and
 enables the unit.
+
+### One service for each data folder
+
+Two services on the same data would run the same tasks twice, in the same
+worktrees, and the second one would take the running tasks of the first for those
+of a service that died. So `serve` first takes an exclusive lock (`flock`) on
+`service.lock` in the data folder and holds it for as long as it lives. A second one
+says which process and address the first has, ends with exit code 1 and has not even
+opened the database. The system frees the lock when the process ends, also after a
+crash, so nothing has to be cleaned up.
+
+The service binds its two ports before it touches a task, and then writes the port
+and its process id into the file. The commands that need the service (section 9) read
+the port there, and only while the lock is held. They do not use the port of the
+settings: the service may have been started with `--port`, and another board, with
+another data folder, may listen on that one.
 
 ### claude-nightshift: one repository, its own process
 
@@ -528,6 +550,30 @@ the columns that would take it light up.
 A redraw replaces only the cards that changed, so a click, a selection, the
 focus and the place of a scrolled column survive it.
 
+### What is not saved
+
+What I type stays until I save it, send it or agree to lose it. One list in `core.js`
+(`UNSAVED`) knows all of it: the prompt and the settings of a task, answers to its
+questions in the panel and in the Inbox, a note, the board's settings and a filled New
+task form.
+
+- **An update never changes it.** The text, the caret and the focus stay. When a task
+  no longer asks for the answers that I am typing, because it started or was answered
+  elsewhere, its questions stay with them; so does an item of the Inbox that a search or
+  an update would take away, and the note when the task ends (Send is then off, and the
+  hint says why). After a request that failed the panel stays as it is; it closes when
+  the task no longer exists (HTTP 404), and not even then over something that is not saved.
+- **Leaving it asks** "Discard the changes?": another tab, task or item of the Inbox,
+  closing the panel, leaving Settings. Going from the Inbox to another view does not ask,
+  because the answer is still there afterwards. Closing or reloading the page asks for
+  everything in the list.
+- **Nothing starts without it.** What makes a task run or puts it in the queue asks first
+  when this task has an unsaved prompt, setting or answer, with Save, Discard and Cancel;
+  Save is the one that Enter takes, and when saving fails nothing starts. This holds for
+  every button, menu and drag, and for Run now of the queue, which asks for the tasks in
+  the queue and for the board's settings. A note does not count: it stays in its field.
+  What the service starts by itself, such as when I am away, cannot ask.
+
 ### Cards
 
 From top to bottom, in every column:
@@ -595,9 +641,8 @@ time (section 6, "Continuing the session"), Archive, Delete the branch, Delete t
 task. A finished task with nothing left to merge or to decide has Archive first
 instead. Only the next step is highlighted; what the banner offers already is not
 repeated. While the prompt or a setting is being changed, Save and Discard are in
-their place, and whatever leads to another tab or task, or closes the panel, asks
-before the changes are dropped. New data does not touch them, and Save sends only
-the fields that were changed here.
+their place, and what drops the changes or starts the task asks first ("What is not
+saved"). Save sends only the fields that were changed here.
 
 Below are up to seven tabs: **Overview**, **Choices** (only when there are any),
 **Prompt**, **Settings**, **Log**, **Changes** and **Usage**. Each fact has one place in it; a
@@ -609,11 +654,14 @@ tab that needs a fact of another one links to it.
     field for an answer of my own; and "Send answers" (section 6, "Deciding or
     asking");
   - after a draft, Claude's questions with their assumptions and an answer field
-    each; what is typed survives a redraw;
+    each;
   - for a task that has not started, the files it shares with other unmerged
     tasks, with "Start after it";
   - `SUMMARY.md` rendered, when there is one, without what the Choices tab shows.
-    What only I can do ("## Only you can do") stays here;
+    What only I can do ("## Only you can do") stays here. A report, here and in
+    the other places, neither leads away from the board nor loads anything: a web
+    link opens in a new tab, a link to a file is text with its path, and an image
+    is a link (one that is in the report itself, as `data:`, is shown);
   - **Steps**: the list of the task's steps, with ticks at the finished ones and
     a mark at the current one while the task runs. Steps that are open after the
     end stay open. While a task runs without a list it says "No steps yet".
@@ -642,7 +690,8 @@ tab that needs a fact of another one links to it.
   - **Limits**: weekly budget, "Max 5-hour windows" and "Use what I leave
     unused". They can be changed while the task runs too. An empty field is the
     default, which is named.
-- **Log**, for one attempt (a select chooses which), live while it runs:
+- **Log**, for one attempt (a select chooses which), live while it runs. Without a
+  choice it is the newest one, and it follows when the task begins another:
   - **Activity**: what the agent did, a row for each action with the hour, the
     action, its file or command and how long it took; a failed one is marked.
     What the agent said stands between the rows. It comes from nightshift's
@@ -650,7 +699,8 @@ tab that needs a fact of another one links to it.
     changes, only commands or only what failed.
   - **Full log**: nightshift's log as it is. An attempt from before the events
     were recorded has only this one.
-  - **Note to the task**, while it runs (section 6, "Notes to a running task").
+  - **Note to the task**, while it runs (section 6, "Notes to a running task");
+    Send does nothing while a note is on its way.
 - **Changes**: the number of lines added and removed, the changed files, and the
   diff of the chosen one with its line numbers.
 
@@ -863,7 +913,7 @@ what the task is, then the task's settings:
 |---|---|---|
 | Priority | Normal | High / Normal / Low |
 | Put in | Queue | Queue or On hold: where the task goes once its prompt is written |
-| Start from | the project's current branch | a branch (the task's branch starts from its latest commit), or "after" another task of the same repository (section 6, "Tasks on the same project") |
+| Start from | the project's current branch | a branch (the task's branch starts from its latest commit), or "after" another task of the same repository (section 6, "Tasks on the same project"). The choice stays when the form reads the project again; one that is gone by then is said, and the task is not added until I press again |
 | Agent | from Settings (Claude) | Claude, Codex or Either (section 15, "The task's agent"); first in its row, because it decides which models there are |
 | Model, effort | from Settings, else Claude Code's own | always in sight, after the agent; "Default" names its value; the model is chosen from the models of this computer ("Model and effort" above) |
 | Max 5-hour windows | from Settings (6) | folded away, under "5-hour windows and session"; how many 5-hour windows the task may use in all before it goes to Needs attention (section 4, "How long a task may work") |
@@ -876,6 +926,8 @@ Then either **Add to the queue** ("Put on hold" when that is chosen; "Add" below
 or **Write it myself**. Add creates the task at once,
 in the "drafting" state, and closes the form; Claude writes the prompt in
 the background (below). Write it myself goes to step 2.
+While an Add is under way its button is disabled, so a double click adds one
+task.
 
 The project folder is the board's own picker, not the browser's
 suggestion list (which cannot be styled and scrolls too fast). Typing
@@ -900,7 +952,7 @@ same real folder count as one.
 Arrow keys move, Enter picks, Esc closes. Under the field the form says
 whether the folder is a git repository (the task gets its own branch) or
 not (it then runs in the folder itself, without a branch, see section 6),
-and warns when the repository has uncommitted changes (they are not part
+names where the task starts from according to "Start from", and warns when the repository has uncommitted changes (they are not part
 of the task's starting point, and merging the task's branch later can
 conflict with them). It also lists the tasks of the same repository that
 are not merged yet, with their state ("2 tasks of this project are not
@@ -926,7 +978,9 @@ a task itself never commits my checkout.
 **2. Write the prompt** (only with Write it myself): the prompt and the
 title (by default the first line of the prompt; headings that come from
 the prompt template are skipped). "Back" returns to step 1 without losing
-anything. The buttons stay at the bottom of the form at all times; on the
+anything. A prompt that I did not edit is built again from a changed
+description; an edited one stays, and a line under it says that the
+description changed. The buttons stay at the bottom of the form at all times; on the
 phone the form fills the screen.
 
 With "Write it myself" the prompt field opens with the prompt template
@@ -1047,7 +1101,9 @@ Delete. They are read when the filter is chosen, not with every refresh.
 the filters show (Shift selects a range). Then a bar offers Run, Queue, Hold,
 Priority, Archive and Delete, each with the number of selected tasks that it is
 for; what is for none of them is absent. Run puts them at the top of the queue
-in the order of the table and starts the queue. Delete asks first. When it did
+in the order of the table and starts the queue. Delete asks first. When Archive
+or Delete would lose work in some of the worktrees (section 6, "After a task"),
+one question names it for all of them; without my OK those stay. When it did
 not work for some, the message says for which and why; those stay selected.
 
 ### Inbox
@@ -1180,7 +1236,8 @@ Older defaults among them cannot be told from chosen values, and stay.
 - **Phone**: my Tailscale login, the phone address and its QR code.
 
 The port (`port`, default 8765; the Tailscale port is the next one) has no field
-here; `claude-backlog serve --port N` uses another one for that start only.
+here; `claude-backlog serve --port N` uses another one for that start only, and the
+commands find it there (section 2, "One service for each data folder").
 
 ### Cmd/Ctrl+K and the keys
 
@@ -1247,6 +1304,10 @@ internet or the local network.
     header that `tailscale serve` adds, and it must match my login (set in
     Settings). So even a device on the tailnet that is not mine gets
     nothing.
+  - A web page open in the browser of this computer can reach that port too: its
+    name is made to point to 127.0.0.1 (DNS rebinding), and then it may send any
+    header. So the `Host` must also be a name in `.ts.net`, which `tailscale
+    serve` passes on as it came; everything else is refused, reading too.
   - `claude-backlog install --phone` runs the `tailscale serve` command
     once; it persists across reboots. The board's Settings show the phone
     address as a QR code to open it on the phone the first time and add it
@@ -1273,12 +1334,15 @@ stops when:
 - the "until HH:MM" time has passed (the running task is not cut short;
   its "Max 5-hour windows" bounds it);
 - I press Stop after this task, or Stop now;
+- the database cannot be opened for the next task, most often because a newer
+  version of claude-backlog has migrated it (section 5, "Migrations"): the tasks
+  that run finish, that task stays in the queue, and the reason says what to do;
 - I come back, if the run started because I was away (below).
 
 ### Run now on a task
 
-**Run now** in the panel of a queued task (or its button in List, or its card
-dropped on Running) starts that task. It goes to
+**Run now** in the panel of a queued task (or its button in List, or its card,
+from the queue or On hold, dropped on Running) starts that task. It goes to
 the top of the queue with High priority, as with Run next, and:
 
 - when the queue is idle, the queue starts with it, and goes on with the
@@ -1315,9 +1379,14 @@ board asks with a dialog:
   tasks that the dialog named. The server decides again; an overlap with a
   task that is not among them is a new question. So a page that knows
   nothing of the question cannot skip it.
-- **Start after it** sets "start after" to that task. A task that has run
-  before has a fixed "start after", so the dialog leaves this out.
+- **Start after it** sets "start after" to that task; a task on hold then also
+  goes to the queue. A task that has run before has a fixed "start after", so
+  the dialog leaves this out.
 - **Cancel** changes nothing.
+
+A task on hold stays on hold while the question is open: the server moves it to
+the queue only when it goes on, in the same request. A refusal, also for a
+task without a prompt or with an open blocking question, leaves it on hold.
 
 The message after the click says which of these happened. After a start
 next to a task of the same agent it also says that the tasks share the
@@ -1667,6 +1736,31 @@ the run stops. One report covers the whole run.
 SQLite, so the board and the runner can both write safely, and order can
 be changed by dragging without rewriting files.
 
+### Migrations
+
+The database has a schema version. Whichever process opens an older one first, the
+service or a command, brings it up to date:
+
+- All missing migrations are one transaction, under SQLite's write lock. A process
+  that dies in it leaves the database as it was. Of several processes that open it at
+  once, one migrates; the others wait, read the version again and go on.
+- Before the first change, still under the lock, it copies the database to
+  `backlog.db.schema-<version>` (`VACUUM INTO` under another name, then a rename). If
+  that fails, nothing is migrated. A newer copy from the same schema replaces the
+  older one; otherwise the copies stay.
+- Foreign keys are off during a migration, because one that rebuilds a table drops
+  it, which would delete the rows that refer to it. Instead, a migration after which
+  more rows refer to nothing than before is undone.
+
+A database with a newer schema than the program knows is refused. The service meets
+one when the program was updated and a command migrated the database before the
+service was restarted. Then the queue stops with "claude-backlog was updated: restart
+the service" (section 4), a new draft goes On hold with that reason, a draft that waits
+for a limit is left to the restarted service, and the API answers 503 with the reason.
+The service does not restart itself: that would interrupt the tasks that run.
+
+### Tables
+
 **tasks**
 
 | Column | Meaning |
@@ -1696,14 +1790,18 @@ be changed by dragging without rewriting files.
 | `use_leftover` | 1 when the task may use what I leave unused (section 4, "Ceilings and budgets") |
 | `resume_session` | 1 or 0: the task's own "Continue the previous session"; empty means "use the setting" (section 6, "Continuing the session") |
 | `rest_until` | when a task whose weekly budget is spent may try again, or empty |
-| `spend`, `threshold`, `next_threshold` | from before budgets (2026-12-01); no longer used |
-| `window_limit` | from before the common 5-hour ceiling (2026-12-22), when a task had one of its own ("up to where"); no longer used |
-| `window_budget`, `rest_for` | from when a task could have a 5-hour budget (until 2026-12-22): the budget, and which budget a resting task waited for; no longer used. Schema 16 ends the rest of a task that waited for its 5-hour budget, or for a default weekly budget I had not changed (it rose from 15% to 25%) |
-| `max_attempts` | from when a task had a number of attempts and `max_windows` was per attempt (until 2026-12-22); no longer used. Schema 17 multiplies the two into `max_windows`, for the tasks and for saved settings (a missing one counts with its default then, 2 windows and 3 attempts; "auto" becomes the default) |
+| `paused` | 1 when I paused the task (section 4, "Pausing one task"). Schema 27 fills it from the note, which until then was the only place that said it; the board still reads the note |
 | `attempts` | attempts counted so far; history, not a limit |
 | `created_at`, `updated_at`, `finished_at`, `seen_at` | `seen_at` drives the "new" mark |
 
-**runs**: one row per attempt: `task_id`, `started_at`, `ended_at`,
+Schema 27 (2026-12-24) dropped the columns that nothing used any more: `spend`,
+`threshold` and `next_threshold`, from before budgets; `window_limit`, a task's own
+5-hour ceiling; `window_budget` and `rest_for`, from when a task could have a 5-hour
+budget; and `max_attempts`, from when `max_windows` was per attempt. With an SQLite
+older than 3.35, which cannot drop a column, they stay and do no harm.
+
+**runs**: one row per attempt; a task has at most one that is open (without
+`ended_at`), which a unique index ensures: `task_id`, `started_at`, `ended_at`,
 `exit_code`, `result`, `log_path`, `trigger` (`run-now` or `away`),
 `spent` (weekly percent the attempt spent, from nightshift's ledger),
 `session` (`continued` or `fresh`) and `session_note` (the session id it
@@ -1814,7 +1912,9 @@ All values are numbers, ids and codes.
 | `agent`, `model`, `effort` | what they were for this attempt, since the task's settings can change later. `model` is the one the session reported, else the one that was asked for; `effort` the one that was asked for. Empty: the agent's own default, which is not known |
 
 An attempt that was running when the service died is recorded at the next
-start; it worked until the service last saw it (`activity`, below). Deleting
+start. It worked, and ended, when the service last saw its agent work or wait
+(`activity`, below); if that never happened, at the last event of its events file, or
+else at its start. Until 2026-12-24 its end was the time of the restart. Deleting
 a task still deletes its attempts; the windows stay.
 
 **Per 5-hour window and agent**, in `windows`, one row for each window in
@@ -2080,8 +2180,13 @@ one. The database is the only source of truth; files are not watched.
 
 ## 6. Running a task
 
-1. Take the first queued task that does not wait for another task, mark
-   it `running`, add a `runs` row.
+1. Take the first queued task that does not wait for another task and **claim** it:
+   it becomes `running` in one write that only succeeds while it is still `queued`.
+   If I put it on hold or deleted it a moment before, nothing starts and the queue
+   goes on. From the claim on, Hold, Archive, Delete and edits are refused, as for
+   every running task, although its worktree may still take a while; the settings and
+   the task are read after it. Pause and Stop now in that time work too: nightshift is
+   then not started at all.
 2. Prepare where it runs:
    - **Git repository, first attempt**: record the base commit (the latest
      commit of the base branch, or of the branch of the task it starts
@@ -2095,7 +2200,11 @@ one. The database is the only source of truth; files are not watched.
      branch and no commits. The board marks such tasks.
 3. Create `tasks/<id>/`. Build the prompt: the unattended preamble (below)
    plus the task's prompt. Save it to `tasks/<id>/prompt.md`.
-4. Run, with the worktree (or project folder) as the working directory:
+4. Add the `runs` row and write `limits.json`, from the settings and the task as they
+   are then, so limits that I changed since the claim count. The service writes the file
+   of a running task again when I change them; both read and write under one lock, so
+   that older limits never replace newer ones.
+   Then run, with the worktree (or project folder) as the working directory:
 
    ```
    claude-nightshift -f ~/.local/share/claude-backlog/tasks/<id>/prompt.md \
@@ -2143,8 +2252,24 @@ one. The database is the only source of truth; files are not watched.
 | other | killed or crashed (or `8`, a 5-hour budget, which backlog never passes) | attention | next task |
 
 If the number of windows was raised just as the run ended with `4`, the
-task goes back to the queue instead and goes on. A task found `running` when the service starts means the
-service died; it goes back to the queue and the report says so.
+task goes back to the queue instead and goes on.
+
+**The end of an attempt is one transaction**: the result, the figures and the exit
+code of the attempt, and the new state of the task. A service that dies at any moment
+leaves an attempt that is open or one that is finished with its task, never a finished
+attempt of a task that would run again.
+
+A task found `running` when the service starts means the service died: it goes back
+to the queue, with a note, and its attempt ends as `interrupted`, in one transaction
+too. The attempt ended when it was last seen to work ("The history of the usage",
+section 5), not when the service came back: the computer may have been off for days,
+and its cost belongs to the day it worked.
+
+**An error of claude-backlog itself** (a full disk, a bug) during an attempt puts the
+task in Needs attention with "internal error: ..." and closes the attempt with the
+result `error`, with what it used and nightshift's exit code when it had ended. The
+note then also says whether `SUMMARY.md` is written, because the work may be complete
+and only the bookkeeping failed.
 
 "Stop now" sends SIGINT to nightshift, which passes it on to Claude and
 exits 130.
@@ -2159,6 +2284,26 @@ branch's history, where deleting them later would not take them out of a
 merge. The task's note says how many were left out and where. The prompt
 asks Claude (and the agents it starts) to keep such files in
 `{task-dir}/tmp` in the first place.
+
+This commit is not signed, also where `commit.gpgsign` is on: nobody is
+there to type the passphrase of the key.
+
+Work that is not on the task's branch at the end of an attempt is said in
+the task's note, and a task that would be done needs attention instead, so
+that no task which starts after it starts without that work. An unfinished
+one keeps its state, since its next attempt goes on in the same worktree:
+
+- **The commit failed** (a lock that a killed git left, a file that cannot
+  be read): the note has what git said. The files stay in the worktree.
+- **A merge, rebase, cherry-pick or revert is unfinished there**, or a file
+  has unresolved conflicts: nothing is committed, because the conflict
+  markers would become its result. The next attempt finds it as it was.
+- **HEAD is detached**: the commit is made there, and what no branch has is
+  kept as the branch `backlog/<id>-detached` (with a number when that name
+  has other work).
+- **Another branch is checked out**: it may be one of mine, so nothing is
+  committed on it. The note has its name, how many commits are only there and
+  how many files are not committed.
 
 ### Continuing the session
 
@@ -2322,13 +2467,27 @@ task the board offers:
   command is still there. The merge itself is `git merge --no-ff` with
   the message "Merge backlog/<id>" and the task title, the repository's
   hooks and the user's own git identity (no fallback). If it fails for any
-  reason (a hook, a file git will not overwrite, a timeout), it is
-  aborted, so the checkout is as it was. Nothing is pushed, and the task
-  is not archived: the card then says "merged".
+  reason (a hook, a file git will not overwrite, 10 minutes are over), it
+  is undone. After 10 minutes git and what it started are ended; when the
+  merge was staged by then and nothing else was, it is taken out again. Then
+  the checkout is compared with what it was before, and the message says what
+  is true: nothing changed; or which files are not as before; or that the
+  branch is merged and only what runs after a merge did not end well. Nothing
+  is pushed, and the task is not archived: the card then says "merged".
 - the command to merge by hand, with a Copy button: `git -C <repo_root> merge
   backlog/<id>`;
 - Archive, which removes the worktree (`git worktree remove`) but keeps
   the branch; Delete the branch deletes it too, after a confirmation.
+
+Archive, Delete the branch and Delete all remove the worktree. They refuse a
+task that runs or is just being started, and change nothing then. When the
+worktree has work that no branch has, they ask first and name it: files that
+are not committed (also those that the note calls "still in the worktree"; what
+git ignores does not count), an unfinished merge or the like, and commits of a
+detached HEAD. They ask as well when git cannot tell. The API answers 409 with
+that text as `unsaved`, and does it only for a request that has the same text as
+`discard`: when something else is there by then, it asks again. The check is
+`gitops.unsaved`, the same as for the commit at the end of an attempt.
 
 ### Deciding or asking
 
@@ -2615,9 +2774,10 @@ claude-backlog report                print the latest run report
 claude-backlog template              print the prompt template (the /backlog skill follows it)
 ```
 
-The CLI talks to the service's API when it is running and to the database
-directly when it is not (except `go`, `stop`, `pause` and `resume`, which
-need the service).
+`go`, `stop`, `pause` and `resume` use the API of the service that runs on the same
+data folder, and `open` opens its page (section 2, "One service for each data
+folder"); without one they say so and do nothing. The other commands use the database
+directly, whether the service runs or not.
 
 ## 10. Stack
 
@@ -2984,6 +3144,13 @@ Decided in review (2026-10-18):
     back, so that nothing changes while I am not working on it; the price is that a
     finished and an active project may share one when there are more than fourteen.
     "Active" and "Nothing open" in the menu go by the number of unfinished tasks.
+32. **An interrupted attempt ends when it was last seen to work** (2026-12-24),
+    replacing the time of the restart. That was chosen because the real end is not
+    known, but `activity` knows it to about 30 seconds, and after three days with the
+    computer off the cost counted on the wrong day.
+33. **The data folder is only for me** (2026-12-24): mode 0700, also for one that
+    exists already. Other users of the computer could read the prompts, the logs and
+    the worktrees. The local port still asks for no login (section 3, "Access").
 
 ## 15. Other agents (Codex)
 

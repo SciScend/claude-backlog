@@ -9,8 +9,12 @@ const SWITCH_SETTINGS = ["away_enabled", "resume_session"];
 // Here "" is a value (Claude Code's own default), and in the form "" is always "Default".
 const EMPTY_IS_VALUE = { draft_model: "claude-code", draft_effort: "claude-code" };
 
+const ALL_SETTINGS = [...TEXT_SETTINGS, ...NUMBER_SETTINGS, ...SWITCH_SETTINGS, "project_roots"];
+
 let filledWith = null; // the settings that the form was filled with
 let filledOwn = {}; // and of them the values of their own, as in settingsInForm()
+let filledText = {}; // what each field has when it is not changed
+const justSaved = new Set(); // the settings to fill again although they are what was sent
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -33,8 +37,20 @@ function fieldText(name, value) {
 
 function fillField(name, value) {
   // The model must be in the list before it can be chosen; the agent is filled before it.
-  if (name === "model" || name === "draft_model") fillSettingsModels();
-  $("#settings-form")[name].value = fieldText(name, value);
+  const field = $("#settings-form")[name];
+  if (name === "model" || name === "draft_model") {
+    forgetModels(field);
+    fillSettingsModels();
+  }
+  field.value = fieldText(name, value);
+  filledText[name] = field.value;
+}
+
+// Whether something else is in the field than it was filled with. A number that is typed
+// by half reads as empty.
+function typedOver(name) {
+  const field = $("#settings-form")[name];
+  return field.value !== filledText[name] || Boolean(field.validity && field.validity.badInput);
 }
 
 // What an empty field stands for, in the field itself. nameDefaults() does it for model
@@ -61,14 +77,27 @@ function slideParallel(value) {
 }
 
 function fillSettings() {
-  const s = state.settings;
-  filledOwn = {};
-  for (const name of [...TEXT_SETTINGS, ...NUMBER_SETTINGS, ...SWITCH_SETTINGS, "project_roots"]) filledOwn[name] = ownSetting(name);
-  for (const name of ["model", "draft_model"]) forgetModels($("#settings-form")[name]);
-  for (const [name, value] of Object.entries(filledOwn)) fillField(name, value);
+  filledOwn = Object.fromEntries(ALL_SETTINGS.map((name) => [name, ownSetting(name)]));
+  for (const name of ALL_SETTINGS) fillField(name, filledOwn[name]);
+  justSaved.clear();
   nameSettingDefaults();
   $("#settings-error").hidden = true;
-  filledWith = s;
+  filledWith = state.settings;
+}
+
+// The settings may have changed elsewhere, such as with the mark in the menu: those fields
+// follow, but the text of a field that I changed stays as I typed it.
+function followSettings() {
+  for (const name of ALL_SETTINGS) {
+    const own = ownSetting(name);
+    if (same(own, filledOwn[name]) && !justSaved.has(name)) continue;
+    const mine = typedOver(name);
+    filledOwn[name] = own;
+    if (mine) filledText[name] = fieldText(name, own);
+    else fillField(name, own);
+  }
+  justSaved.clear();
+  filledWith = state.settings;
 }
 
 // The lists of models, for the agent that is chosen in the form. The prompts are always
@@ -110,16 +139,21 @@ function settingsChanges() {
   return Object.fromEntries(Object.entries(values).filter(([name, value]) => !same(value, filledOwn[name])));
 }
 
-const settingsDirty = () => Object.keys(settingsChanges()).length > 0;
+UNSAVED.settings = {
+  what() {
+    const n = Object.keys(settingsChanges()).length;
+    return n ? `${plural(n, "setting")} changed and not saved.` : "";
+  },
+  drop() {
+    fillSettings();
+    showSettingsChanges();
+  },
+  save: () => saveSettings(),
+};
 
 function renderSettings() {
-  // The settings changed elsewhere, such as with the mark in the menu: the form
-  // follows, but what I changed in it and did not save stays.
-  if (filledWith !== state.settings) {
-    const mine = settingsChanges();
-    fillSettings();
-    for (const [name, value] of Object.entries(mine)) fillField(name, value);
-  }
+  if (!filledWith) fillSettings();
+  else if (filledWith !== state.settings) followSettings();
   const p = state.presence;
   $("#presence-info").textContent = !p ? "" : p.detector
     ? `Detected: ${p.detector}. ${p.away_seconds ? `The screensaver has been on for ${roughly(p.away_seconds)}.` : "The screensaver is off."}`
@@ -196,28 +230,38 @@ async function loadPhone() {
   }
 }
 
+// Gives whether they are saved.
 async function saveSettings() {
   const form = $("#settings-form");
   const error = $("#settings-error");
   error.hidden = true;
-  if (!form.reportValidity()) return; // it goes to the field and says why
+  if (!form.reportValidity()) return false; // it goes to the field and says why
   const changes = settingsChanges();
-  if (!Object.keys(changes).length) return;
+  if (!Object.keys(changes).length) return true;
+  const texts = Object.fromEntries(Object.keys(changes).map((name) => [name, form[name].value]));
   const after = settingsAfterSave();
   const hint = runNowHint(Object.fromEntries(Object.keys(changes).map((name) => [name, after[name]])));
   try {
     await api("PUT", "/api/settings", changes);
-    filledWith = null; // the form takes what is saved, also when the service tidied it
-    toast(`Settings saved.${hint}`);
-    await refresh();
   } catch (err) {
     error.textContent = err.message;
     error.hidden = false;
+    return false;
   }
+  // The form takes what is saved, also when the service tidied it, but not in a field
+  // that I changed again meanwhile.
+  for (const [name, value] of Object.entries(changes)) {
+    filledOwn[name] = value;
+    filledText[name] = texts[name];
+    justSaved.add(name);
+  }
+  toast(`Settings saved.${hint}`);
+  await refresh();
+  return true;
 }
 
 async function leaveSettings() {
-  if (settingsDirty() && !(await confirmIt({ title: "Discard the changes?", text: `${plural(Object.keys(settingsChanges()).length, "setting")} changed and not saved.`, ok: "Discard", danger: true }))) return false;
+  if (!(await mayGoOn(["settings"]))) return false;
   filledWith = null;
   return true;
 }
@@ -237,10 +281,7 @@ function setupSettings() {
     // Enter in a field must not save the whole page.
     if (e.key === "Enter" && e.target.matches("input")) e.preventDefault();
   });
-  $("#settings-discard").addEventListener("click", () => {
-    fillSettings();
-    showSettingsChanges();
-  });
+  $("#settings-discard").addEventListener("click", UNSAVED.settings.drop);
   $("#settings-keep-auto").addEventListener("click", () => {
     form.keep.value = "";
     form.keep.focus();
@@ -253,7 +294,6 @@ function setupSettings() {
   $("#in-effect").addEventListener("click", (e) => {
     if (e.target.closest("[data-copy-settings]")) copyText(JSON.stringify(state.settings, null, 2), "Settings copied");
   });
-  addEventListener("beforeunload", (e) => { if (view === "settings" && settingsDirty()) e.preventDefault(); });
 }
 
 VIEWS.settings = { title: "Settings", render: renderSettings, enter: loadPhone, leave: leaveSettings, setup: setupSettings };

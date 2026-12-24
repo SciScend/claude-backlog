@@ -42,7 +42,7 @@ from claude_backlog.usage import (
 )
 
 __all__ = ["Runner", "Attempt", "recover", "map_exit", "limits_of", "write_limits",
-           "session_plan"]
+           "current_limits", "session_plan"]
 
 logger = logging.getLogger(__name__)
 
@@ -74,8 +74,16 @@ WEEK_LIMIT = 100.0
 # The points that must be free below where the tasks stop, in the week and in
 # the 5-hour window, for a session to start (design section 4).
 ROOM_TO_START = 2
+# The result of a task that was not started: its thread could not use the database, or
+# the task had left the queue. Nothing was tried or changed, and there is no attempt.
+NOT_STARTED = "not-started"
+# The result of an attempt that an error of claude-backlog itself ended.
+ERROR = "error"
 # Where nightshift writes the id of the task's last Claude session.
 SESSION_FILE = "session-id"
+
+# How much of git's message a task's note has.
+MAX_WHY = 300
 
 # How long a task whose budget is spent rests when nightshift gave no
 # time to try again.
@@ -110,7 +118,8 @@ class Attempt:
     task_id: str
     title: str
     exit_code: int | None
-    # done, asked, deferred, attention, interrupted, limit, usage-unknown, budget
+    # done, asked, deferred, attention, interrupted, limit, usage-unknown, budget,
+    # error, not-started
     result: str
     status: str  # the task's status afterwards
     counted: bool  # whether it used up one of the task's attempts
@@ -247,6 +256,31 @@ def session_plan(conn, task, prompt, conf, agent=None) -> tuple[str | None, str]
     return session, session
 
 
+def keep_leftovers(task) -> tuple[list[str], str]:
+    """Commit what an attempt left in the task's worktree. Returns the new files that
+    were left out of the commit, and in words what is not on the task's branch."""
+    worktree, branch = task["worktree"], task["branch"]
+    committed, left_out = False, []
+    try:
+        # Another branch that is checked out there may be one of mine: beside() says
+        # what is not committed, and nothing is.
+        if gitops.current_branch(worktree) in (branch, ""):
+            committed, left_out = gitops.commit_all(
+                worktree, f"backlog: commit what attempt {task['attempts'] + 1} "
+                "left uncommitted")
+        if committed:
+            logger.info("committed leftover changes for %s", task["id"])
+        if left_out:
+            logger.info("left %d temporary or big new file(s) of %s out of the commit: %s",
+                        len(left_out), task["id"], ", ".join(left_out[:5]))
+        return left_out, gitops.beside(worktree, branch)
+    except (gitops.GitError, OSError) as exc:
+        logger.warning("could not commit leftovers for %s: %s", task["id"], exc)
+        why = " ".join(str(exc).split())
+        return left_out, ("what it left is not committed, it is still in the worktree: "
+                          + (why if len(why) <= MAX_WHY else why[:MAX_WHY] + "..."))
+
+
 def left_out_note(paths) -> str:
     """The task note for new files the leftover commit did not take."""
     if not paths:
@@ -284,34 +318,39 @@ def _clash(task, other) -> bool:
 
 
 def recover(conn) -> list[str]:
-    """Put back tasks left running when the service died. Returns their ids."""
+    """Put back tasks left running when the service died, and end their attempts when
+    they were last seen to work. Returns the tasks' ids."""
     ids = [r["id"] for r in conn.execute("SELECT id FROM tasks WHERE status = 'running'")]
-    now = db.now()
-    open_runs = conn.execute("SELECT id, task_id, started_at, log_path, agent FROM runs "
-                             "WHERE ended_at IS NULL").fetchall()
-    # The windows those attempts used stay counted.
+    open_runs = conn.execute("SELECT * FROM runs WHERE ended_at IS NULL").fetchall()
+    # What those attempts used, their windows too, stays counted.
     ledger = read_runs() if open_runs else {}
     steps.record_all(conn)
     with db.transaction(conn):
         for run in open_runs:
-            conn.execute("UPDATE runs SET waited = ? WHERE id = ?",
-                         (_waited(run["log_path"], run["started_at"], now), run["id"]))
-            used = (ledger.get(f"{run['task_id']}-{run['id']}") or {}).get("windows")
+            used = ledger.get(f"{run['task_id']}-{run['id']}") or {}
+            ended, slept = history.last_seen(conn, run)
+            _set(conn, "runs", run["id"], {
+                **_ending(run, used, ended, slept), "result": "interrupted"})
             conn.execute("UPDATE tasks SET windows_used = COALESCE(windows_used, 0) + ? "
-                         "WHERE id = ?", (used or 0, run["task_id"]))
+                         "WHERE id = ?", (used.get("windows") or 0, run["task_id"]))
         for task_id in ids:
-            conn.execute(
-                "UPDATE tasks SET status = 'queued', note = ?, updated_at = ? WHERE id = ?",
-                ("the service stopped while this task was running", now, task_id),
-            )
-        conn.execute(
-            "UPDATE runs SET ended_at = ?, result = 'interrupted' WHERE ended_at IS NULL",
-            (now,),
-        )
-    for run in open_runs:
-        history.record_cut_short(
-            conn, run, ledger.get(f"{run['task_id']}-{run['id']}") or {})
+            _set(conn, "tasks", task_id, {
+                "status": "queued", "updated_at": db.now(),
+                "note": "the service stopped while this task was running"})
     return ids
+
+
+def _set(conn, table, row_id, fields) -> None:
+    sets = ", ".join(f"{name} = ?" for name in fields)
+    conn.execute(f"UPDATE {table} SET {sets} WHERE id = ?", (*fields.values(), row_id))
+
+
+def _ending(run, used, ended, slept) -> dict:
+    """The columns of an attempt that ended at ``ended``, whatever its result: ``used``
+    is its run in nightshift's --runs-json."""
+    log_path, started = run["log_path"], run["started_at"]
+    return {"ended_at": ended, "waited": _waited(log_path, started, ended),
+            **history.figures(used, log_path, started, None if slept else ended)}
 
 
 def _waited(log_path, started, ended) -> float:
@@ -448,8 +487,8 @@ class Runner:
     def run_now(self, conn, task_id, confirmed=()) -> dict:
         """Run now on one task: start the queue with it, or start it next to
         the running tasks (design section 4, "Run now on a task"). The loop
-        does the starting; this decides, moves the task to the top of the
-        queue and records the wish.
+        does the starting; this decides, moves the task, also one on hold, to
+        the top of the queue and records the wish.
 
         Returns ``started`` (whether the queue was started) and ``message``,
         what happens to the task. With ``overlap`` nothing has changed: these
@@ -731,11 +770,16 @@ class Runner:
         return None
 
     def _loop(self) -> None:
-        conn = db.connect(self.db_path)
         attempts = []
         halt = None  # why no new task starts any more
         started = time.time()
         trigger = self.trigger
+        try:
+            conn = db.connect(self.db_path)
+        except Exception as exc:
+            logger.exception("the runner could not open the database")
+            self._finish(None, attempts, started, db.why_not_open(exc), trigger)
+            return
         try:
             self.inhibitor.start("working through the claude-backlog queue")
             while True:
@@ -769,10 +813,11 @@ class Runner:
                     continue
                 if attempt is None:
                     continue  # Run now on a task woke the loop
-                attempts.append(attempt)
-                with self._lock:
-                    self.slots.pop(attempt.task_id, None)
-                    self._changed()
+                self._take_back(attempt, attempts)
+                if attempt.result == NOT_STARTED:
+                    if attempt.stop_queue:  # the next one could not start either
+                        halt = halt or attempt.note
+                    continue
                 pool = self.pools.setdefault(attempt.agent, {
                     "blocked": None, "until": None, "retries": 0})
                 if attempt.result == "usage-unknown" and not halt:
@@ -825,9 +870,15 @@ class Runner:
                 attempt = self._finished.get(timeout=0.5)
                 if attempt is None:
                     continue
-                attempts.append(attempt)
-                with self._lock:
-                    self.slots.pop(attempt.task_id, None)
+                self._take_back(attempt, attempts)
+
+    def _take_back(self, attempt, attempts) -> None:
+        """A worker is done: its place is free, and what it did counts."""
+        if attempt.result != NOT_STARTED:
+            attempts.append(attempt)
+        with self._lock:
+            self.slots.pop(attempt.task_id, None)
+            self._changed()
 
     def _finish(self, conn, attempts, started, reason, trigger) -> None:
         self.inhibitor.stop()
@@ -842,7 +893,8 @@ class Runner:
                                                                            attempts))
         except Exception:
             logger.exception("could not write the report")
-        conn.close()
+        if conn:  # None: it could not be opened
+            conn.close()
         with self._lock:
             self.state = "idle"
             self.slots = {}
@@ -963,21 +1015,63 @@ class Runner:
                          name=f"backlog-{task['id']}", daemon=True).start()
 
     def _work(self, task, finished) -> None:
-        """One attempt, in a worker thread with its own database connection."""
-        conn = db.connect(self.db_path)
+        """One attempt, in a worker thread with its own database connection. The
+        loop always gets an Attempt back, or the task's place would stay taken."""
+        def not_started(note):
+            return Attempt(task["id"], task["title"], None, NOT_STARTED, "queued", False,
+                           bool(note), note, time.time(), time.time())
+
+        conn = None
         try:
-            attempt = self._run_task(conn, task)
+            conn = db.connect(self.db_path)
+            claimed = tasks.claim(conn, task["id"])
+        except Exception as exc:
+            logger.exception("%s could not start", task["id"])
+            if conn:
+                conn.close()
+            finished.put(not_started(db.why_not_open(exc)))
+            return
+        try:
+            # Without a claim I put it on hold or deleted it just now.
+            attempt = self._run_task(conn, claimed) if claimed else not_started("")
         except Exception as exc:
             logger.exception("the attempt at %s failed", task["id"])
-            note = f"internal error: {exc}"
-            with contextlib.suppress(Exception):
-                tasks.set_status(conn, task["id"], "attention", note=note,
-                                 finished_at=time.time())
-            attempt = Attempt(task["id"], task["title"], None, "attention", "attention",
-                              False, False, note, time.time(), time.time())
+            attempt = self._end_with_error(conn, claimed, exc)
         finally:
             conn.close()
         finished.put(attempt)
+
+    def _end_with_error(self, conn, task, exc) -> Attempt:
+        """An error of claude-backlog itself, before, during or after the work: the task
+        needs attention, and its attempt does not stay open."""
+        with self._lock:
+            slot = dict(self.slots.get(task["id"]) or {})
+        code, ended = slot.get("exit_code"), slot.get("ended_at") or time.time()
+        written = (paths.task_dir(task["id"]) / "SUMMARY.md").exists()
+        note = f"internal error: {exc}"
+        if code is not None:
+            note += (f"; the work had ended before it (exit {code}), "
+                     + ("and SUMMARY.md is written" if written else "without SUMMARY.md"))
+        counted = code == COMPLETED and written
+        try:
+            run = conn.execute("SELECT * FROM runs WHERE task_id = ? AND ended_at IS NULL",
+                               (task["id"],)).fetchone()
+            used = (read_runs().get(slot.get("run_key")) or {}) if run else {}
+            fields = {"status": "attention", "note": note, "finished_at": ended,
+                      "updated_at": db.now(), "attempts": task["attempts"] + counted}
+            if used.get("windows"):
+                fields["windows_used"] = (task["windows_used"] or 0) + used["windows"]
+            with db.transaction(conn):
+                if run:
+                    _set(conn, "runs", run["id"], {
+                        **_ending(run, used, ended, slot.get("slept")),
+                        "exit_code": code, "result": ERROR})
+                _set(conn, "tasks", task["id"], fields)
+        except Exception:
+            logger.exception("could not write the end of the attempt at %s", task["id"])
+        return Attempt(task["id"], task["title"], code, ERROR, "attention", counted, False,
+                       note, slot.get("started_at") or ended, ended,
+                       slot.get("log_path") or "")
 
     def _pick(self, conn, busy):
         """The next task: the first in the queue that can start now. An
@@ -1025,6 +1119,7 @@ class Runner:
             return self._repo_locks.setdefault(repo_root, threading.Lock())
 
     def _run_task(self, conn, task) -> Attempt:
+        """One attempt at ``task``, which is claimed: it counts as running already."""
         conf = settings.get_all(conn)
         task_id = task["id"]
         tdir = paths.task_dir(task_id)
@@ -1079,14 +1174,12 @@ class Runner:
             log_path = tdir / "logs" / f"{run_id}.log"
             conn.execute("UPDATE runs SET log_path = ? WHERE id = ?",
                          (str(log_path), run_id))
-            conn.execute(
-                "UPDATE tasks SET status = 'running', note = NULL, current_agent = ?, "
-                "updated_at = ? WHERE id = ?", (agent, started, task_id),
-            )
+            _set(conn, "tasks", task_id, {"current_agent": agent, "updated_at": started})
         forecast.store(conn, task, conf, agent, started)
 
         run_key = f"{task_id}-{run_id}"
-        task = dict(task, current_agent=agent)
+        # I may have changed them since the task was claimed.
+        conf, task, limits_file = current_limits(conn, task_id, agent)
         limits = limits_of(conf, task, agent)
         cmd = [*nightshift_command(), "-f", str(prompt_file),
                "--agent", agent,
@@ -1104,7 +1197,7 @@ class Runner:
             cmd += ["-m", model]
         if effort:
             cmd += ["-e", effort]
-        cmd += budget_args(conf, task, write_limits(conf, task, agent), agent)
+        cmd += budget_args(conf, task, limits_file, agent)
         if resume:
             cmd += ["--resume-session", resume]
 
@@ -1118,9 +1211,10 @@ class Runner:
         console = tdir / "logs" / f"{run_id}.console.log"
         code = self._run_nightshift(task_id, cmd, cwd, env, console)
         ended = time.time()
-        steps.record(conn, run_id, ended)
-        waited = _waited(log_path, started, ended)
         slept = history.slept_between(ended - started, time.monotonic() - clock)
+        with self._lock:  # for _end_with_error
+            self.slots[task_id].update(exit_code=code, ended_at=ended, slept=slept)
+        steps.record(conn, run_id, ended)
         events_log = log_path
         if code in KNOWN_EXITS and log_path.exists():
             # nightshift logged everything to the log file as well; the console
@@ -1139,27 +1233,14 @@ class Runner:
                              "WHERE id = ?",
                              (f"the session {resume} could not be continued", run_id))
 
-        commit_count = None
-        left_out = []
+        commit_count, left_out, problem = 0, [], ""
         if task["worktree"]:
-            try:
-                with self._repo_lock(task["repo_root"]):
-                    committed, left_out = gitops.commit_all(
-                        task["worktree"], f"backlog: commit what attempt "
-                        f"{task['attempts'] + 1} left uncommitted")
-                    if committed:
-                        logger.info("committed leftover changes for %s", task_id)
-                    if left_out:
-                        logger.info("left %d temporary or big new file(s) of %s out "
-                                    "of the commit: %s", len(left_out), task_id,
-                                    ", ".join(left_out[:5]))
-                    commit_count = len(gitops.commits(task["repo_root"],
-                                                      task["base_commit"], task["branch"]))
-            except gitops.GitError as exc:
-                logger.warning("could not commit leftovers for %s: %s", task_id, exc)
+            with self._repo_lock(task["repo_root"]):
+                left_out, problem = keep_leftovers(task)
+                commit_count = len(gitops.commits(task["repo_root"],
+                                                  task["base_commit"], task["branch"]))
 
         ledger_run = read_runs().get(run_key) or {}
-        spent = ledger_run.get("spent")
         windows = ledger_run.get("windows")
         # As it is now: I may have changed it during the run.
         max_windows = limits_of(settings.get_all(conn), tasks.get(conn, task_id),
@@ -1170,6 +1251,11 @@ class Runner:
         mapping, questions = map_questions(tdir, mode, code, ended)
         if mapping is None:
             mapping = map_exit(code, summary.exists(), windows_used, max_windows)
+        if problem:
+            # An unfinished task goes on in the same worktree, so it keeps its state.
+            mapping.note = "; ".join(filter(None, [mapping.note, problem]))
+            if mapping.status == "done":
+                mapping.result = mapping.status = "attention"
         note = "; ".join(filter(None, [mapping.note, left_out_note(left_out)]))
         fields = {"windows_used": windows_used, "note": note or None}
         if mapping.counted:
@@ -1193,18 +1279,19 @@ class Runner:
                                     or ended + REST_FALLBACK_SECONDS)
         else:
             fields["rest_until"] = None
+        ending = _ending({"log_path": events_log, "started_at": started}, ledger_run,
+                         ended, slept)
+        # In one piece: a finished attempt of a task that still counts as running would
+        # be repeated after a crash.
         with db.transaction(conn):
-            conn.execute(
-                "UPDATE runs SET ended_at = ?, exit_code = ?, result = ?, spent = ?, "
-                "waited = ? WHERE id = ?",
-                (ended, code, mapping.result, spent, waited, run_id),
-            )
-        history.record_attempt(conn, run_id, ledger_run, events_log, started,
-                               None if slept else ended)
-        tasks.set_status(conn, task_id, mapping.status, **fields)
+            _set(conn, "runs", run_id, {**ending, "exit_code": code,
+                                        "result": mapping.result})
+            _set(conn, "tasks", task_id, {"status": mapping.status, "updated_at": db.now(),
+                                          **fields})
         return Attempt(task_id, task["title"], code, mapping.result, mapping.status,
                        mapping.counted, mapping.stop_queue, mapping.note, started, ended,
-                       str(log_path), commit_count or 0, spent, agent, waited)
+                       str(log_path), commit_count, ending.get("spent"), agent,
+                       ending["waited"])
 
     def _switch_either(self, conn, task, agent, result):
         """The agent an "either" task goes on with after an attempt that
@@ -1275,19 +1362,22 @@ class Runner:
 
     def _run_nightshift(self, task_id, cmd, cwd, env, console_log) -> int:
         with open(console_log, "ab") as out:
-            try:
-                proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-                                        stdout=out, stderr=subprocess.STDOUT,
-                                        start_new_session=True)
-            except OSError as exc:
-                out.write(f"could not start nightshift: {exc}\n".encode())
-                return FAILED
             slot = self.slots[task_id]
-            with self._lock:
+            with self._lock:  # Pause and Stop now come before it or find the process
+                if self.stop_mode == "now" or slot.get("paused_at"):
+                    # It was only being prepared: there is nothing to stop.
+                    why = stop_note(slot, self.stop_mode, self.stop_cause)
+                    out.write(f"{why}\n".encode())
+                    return INTERRUPTED if self.stop_mode == "now" else PAUSED
+                try:
+                    proc = subprocess.Popen(cmd, cwd=cwd, env=env,
+                                            stdin=subprocess.DEVNULL,
+                                            stdout=out, stderr=subprocess.STDOUT,
+                                            start_new_session=True)
+                except OSError as exc:
+                    out.write(f"could not start nightshift: {exc}\n".encode())
+                    return FAILED
                 slot["proc"] = proc
-                stop_now = self.stop_mode == "now" or slot.get("paused_at")
-            if stop_now:
-                self._interrupt(proc)
             while True:
                 try:
                     code = proc.wait(timeout=1)
@@ -1422,6 +1512,20 @@ def write_limits(conf, task, agent=None) -> Path:
     tmp.write_text(json.dumps(limits_of(conf, task, agent)))
     tmp.replace(path)
     return path
+
+
+# The runner writes the limits of a task that it starts, and the API those of the running
+# ones when I change them. Reading and writing go together, or older limits could be
+# written over newer ones.
+_limits_lock = threading.Lock()
+
+
+def current_limits(conn, task_id, agent=None) -> tuple[dict, dict, Path]:
+    """Write the limits file of a task from what is saved now. Returns the settings and
+    the task that it was written from, and the file."""
+    with _limits_lock:
+        conf, task = settings.get_all(conn), tasks.get(conn, task_id)
+        return conf, task, write_limits(conf, task, agent)
 
 
 def budget_args(conf, task, limits_file, agent=None) -> list[str]:

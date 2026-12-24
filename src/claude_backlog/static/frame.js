@@ -677,8 +677,8 @@ function queueIsEmpty() {
   return true;
 }
 
-function startQueue() {
-  if (queueIsEmpty()) return null;
+async function startQueue() {
+  if (queueIsEmpty() || !(await mayStartQueue())) return null;
   const keep = state.runner.state !== "idle";
   return act(api("POST", "/api/run", {}), keep ? "It keeps running when you come back." : "The queue is started.");
 }
@@ -700,14 +700,14 @@ function setupRunControls() {
   setupMenu($("#run-menu-btn"), $("#run-menu"));
   setupMenu($("#stop-menu-btn"), $("#stop-menu"));
   $("#run-now").addEventListener("click", () => { if (state) startQueue(); });
-  const runUntil = () => {
+  const runUntil = async () => {
     const until = $("#run-until").value;
     if (!until) {
       toast("Pick a time first.", { error: true });
       return;
     }
     closeMenu(true);
-    if (queueIsEmpty()) return;
+    if (queueIsEmpty() || !(await mayStartQueue())) return;
     act(api("POST", "/api/run", { until }), `Started. No new task after ${until}.`);
   };
   $("#run-until-go").addEventListener("click", runUntil);

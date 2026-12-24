@@ -40,6 +40,7 @@ from claude_backlog import (
     merging,
     models,
     notes,
+    owner,
     paths,
     projects,
     report,
@@ -54,7 +55,7 @@ from claude_backlog.catalog import Catalog
 from claude_backlog.history import Recorder
 from claude_backlog.presence import Watcher
 from claude_backlog.prompt import decisions_count
-from claude_backlog.runner import WEEK_LIMIT, Runner, keep_args, write_limits
+from claude_backlog.runner import WEEK_LIMIT, Runner, current_limits, keep_args
 from claude_backlog.usage import (
     RunsCache,
     UsageCache,
@@ -154,7 +155,14 @@ class Service:
 
     def start_draft(self, task_id) -> None:
         """Have Claude write the task's prompt in the background."""
-        thread = threading.Thread(target=self._draft, args=(task_id,),
+        try:
+            conn = db.connect(self.db_path)
+        except Exception as exc:
+            logger.exception("the draft of %s could not start", task_id)
+            # The connection of this thread is open already.
+            tasks.fail_draft(self.conn(), task_id, db.why_not_open(exc))
+            return
+        thread = threading.Thread(target=self._draft, args=(task_id, conn),
                                   name=f"draft-{task_id}", daemon=True)
         with self._conns_lock:
             self._drafts = [t for t in self._drafts if t.is_alive()] + [thread]
@@ -163,12 +171,16 @@ class Service:
     def resume_drafts(self) -> None:
         """Draft again the tasks left drafting when the service stopped."""
         conn = self.conn()
-        for row in conn.execute("SELECT id FROM tasks WHERE status = 'drafting'"):
+        for row in conn.execute("SELECT id FROM tasks WHERE status = 'drafting'"
+                                ).fetchall():
             self.start_draft(row["id"])
 
     def retry_drafts(self) -> list[str]:
-        """Draft again the tasks whose draft waited for a usage limit to reset."""
+        """Draft again the tasks whose draft waited for a usage limit to reset. With a
+        newer database they wait on, for the service that knows it."""
         conn = self.conn()
+        if db.is_newer(conn):
+            return []
         started = []
         for task_id in tasks.due_drafts(conn):
             try:
@@ -229,8 +241,7 @@ class Service:
         for thread in threads:
             thread.join(timeout)
 
-    def _draft(self, task_id) -> None:
-        conn = db.connect(self.db_path)
+    def _draft(self, task_id, conn) -> None:
         try:
             task = tasks.get(conn, task_id)
             conf = settings.get_all(conn)
@@ -370,7 +381,7 @@ def _card(conn, task, spent=None) -> dict:
         card["commits"] = _commit_count(task)
     card["new"] = bool(task["finished_at"] and (task["seen_at"] or 0) < task["finished_at"])
     card["blocking"] = len(tasks.open_blocking(task))
-    card["paused"] = task["status"] == "hold" and task["note"] == tasks.PAUSED_NOTE
+    card["paused"] = tasks.is_paused(task)
     card["needs"] = _needs(card)
     return card
 
@@ -665,15 +676,27 @@ def _detail(svc: Service, task_id) -> dict:
 # --- endpoints -----------------------------------------------------------------
 
 
+def _newer(exc: db.NewerDatabase) -> JSONResponse:
+    """The answer of a service that is older than its database."""
+    return JSONResponse({"error": db.why_not_open(exc)}, status_code=503)
+
+
 def _handler(fn):
     async def endpoint(request: Request):
         try:
             body = await request.body() if request.method in UNSAFE else b""
             result = await asyncio.to_thread(fn, request, _json(body))
+        except tasks.NoTask as exc:  # the page closes what it shows of the task
+            return JSONResponse({"error": str(exc)}, status_code=404)
         except tasks.TaskError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
         except gitops.GitError as exc:
             return JSONResponse({"error": str(exc)}, status_code=409)
+        except WouldLose as exc:
+            return JSONResponse({"error": "The worktree has work that would be lost. "
+                                          f"{exc}", "unsaved": str(exc)}, status_code=409)
+        except db.NewerDatabase as exc:
+            return _newer(exc)
         if isinstance(result, Response):
             return result
         return JSONResponse(result)
@@ -758,9 +781,9 @@ def get_task(request, _):
 def _rewrite_limits(conn) -> None:
     """Write the limits files of the running tasks again, so nightshift picks
     up a changed budget or setting (design section 4, "Ceilings and budgets")."""
-    conf = settings.get_all(conn)
-    for row in conn.execute("SELECT * FROM tasks WHERE status = 'running'"):
-        write_limits(conf, tasks.to_dict(row))
+    for row in conn.execute("SELECT id FROM tasks WHERE status = 'running'").fetchall():
+        with contextlib.suppress(tasks.NoTask):  # it has just ended and was deleted
+            current_limits(conn, row["id"])
 
 
 def patch_task(request, data):
@@ -778,6 +801,51 @@ def move_task(request, data):
     return {"task": task}
 
 
+class WouldLose(Exception):
+    """The worktree has work that no branch has: in words, for the question whether
+    it may go."""
+
+
+def _ask_before_loss(task, agreed) -> None:
+    """Raise WouldLose, unless I ``agreed`` to lose just what is there now."""
+    try:
+        lost = str(gitops.unsaved(task["worktree"]))
+    except gitops.GitError as exc:
+        lost = f"Git cannot tell what is not committed there: {exc}"
+    if lost and agreed != lost:
+        raise WouldLose(lost)
+
+
+def _remove(svc: Service, task, action, agreed) -> dict:
+    """Archive, Delete the branch and Delete: what removes the task's worktree. The
+    folder goes last, so whatever refuses leaves it as it was."""
+    conn, task_id = svc.conn(), task["id"]
+    # The runner has a task before it is marked as running.
+    if task["status"] == "running" or task_id in svc.runner.slots:
+        raise tasks.TaskError(tasks.RUNNING)
+    if action == "delete-branch" and task["status"] not in ("archived", "done",
+                                                            "attention", "hold"):
+        raise tasks.TaskError("only a finished, held or archived task's branch "
+                              "can be deleted")
+    if task["worktree"]:
+        _ask_before_loss(task, agreed)
+    if action == "archive":
+        tasks.archive(conn, task_id)
+    elif action == "delete":
+        tasks.delete(conn, task_id)
+    if task["worktree"] and task["repo_root"]:
+        gitops.remove_worktree(task["repo_root"], task["worktree"])
+    if action == "delete":
+        return {"deleted": task_id}
+    if action == "delete-branch":
+        if task["branch"] and task["repo_root"]:
+            gitops.delete_branch(task["repo_root"], task["branch"])
+        tasks.set_status(conn, task_id, task["status"], worktree=None, branch=None,
+                         base_commit=None, base_ref=None, attempts=0,
+                         windows_used=None)
+    return {"task": tasks.get(conn, task_id)}
+
+
 def task_action(request, data):
     svc = _svc(request)
     conn = svc.conn()
@@ -787,9 +855,10 @@ def task_action(request, data):
     if action == "run-next":
         tasks.move(conn, task_id, "queued", 1, 0)
     elif action == "run-now":
-        # Like Run next, and the queue starts with it, or it starts next to the
-        # running tasks. "confirmed": the ids of the running tasks that I agreed
-        # to run it next to, although they may change the same files.
+        # Like Run next, also for a task on hold, and the queue starts with it, or it
+        # starts next to the running tasks. "confirmed": the ids of the running
+        # tasks that I agreed to run it next to, although they may change the same
+        # files.
         problem = tasks.run_now_problem(conn, task) or protocol_problem()
         if problem:
             raise tasks.TaskError(problem)
@@ -837,28 +906,9 @@ def task_action(request, data):
     elif action == "redraft":
         tasks.start_draft(conn, task_id)
         svc.start_draft(task_id)
-    elif action == "archive":
-        if task["status"] == "running":
-            raise tasks.TaskError("the task is running; stop it first")
-        if task["worktree"] and task["repo_root"]:
-            gitops.remove_worktree(task["repo_root"], task["worktree"])
-        tasks.set_status(conn, task_id, "archived", worktree=None)
-    elif action == "delete-branch":
-        if task["status"] not in ("archived", "done", "attention", "hold"):
-            raise tasks.TaskError("only a finished, held or archived task's branch "
-                                  "can be deleted")
-        if task["worktree"] and task["repo_root"]:
-            gitops.remove_worktree(task["repo_root"], task["worktree"])
-        if task["branch"] and task["repo_root"]:
-            gitops.delete_branch(task["repo_root"], task["branch"])
-        tasks.set_status(conn, task_id, task["status"], worktree=None, branch=None,
-                         base_commit=None, base_ref=None, attempts=0,
-                         windows_used=None)
-    elif action == "delete":
-        if task["worktree"] and task["repo_root"]:
-            gitops.remove_worktree(task["repo_root"], task["worktree"])
-        tasks.delete(conn, task_id)
-        return {"deleted": task_id}
+    elif action in ("archive", "delete-branch", "delete"):
+        # "discard": the "unsaved" of the answer that refused.
+        return _remove(svc, task, action, data.get("discard"))
     else:
         raise tasks.TaskError(f"unknown action {action!r}")
     return {"task": tasks.get(conn, task_id)}
@@ -1054,8 +1104,12 @@ def project_info(request, _):
     if not folder or not path.is_dir():
         return {"exists": False}
     info = gitops.repo_info(path)
-    branches = []
+    branches, dirty = [], False
     if info:
+        try:
+            dirty = gitops.is_dirty(path)
+        except gitops.GitError:
+            dirty = True  # "Commit now" of the form then shows what git says
         out = gitops.git("for-each-ref", "--format=%(refname:short)", "refs/heads",
                          cwd=info.root, check=False)
         branches = [b for b in out.splitlines() if not b.startswith("backlog/")]
@@ -1065,7 +1119,7 @@ def project_info(request, _):
         "root": info.root if info else str(path.resolve()),
         "branch": info.branch if info else None,
         "branches": branches,
-        "dirty": gitops.is_dirty(path) if info else False,
+        "dirty": dirty,
         "claude": models.defaults(path.resolve(), info.root if info else None,
                                   [conf["model"]]),
     }
@@ -1205,8 +1259,11 @@ class AccessGuard:
     The local port serves this computer only: the Host header must name
     localhost (against DNS rebinding) and a browser request that changes
     something must come from the board itself (against other web pages).
-    The phone port is only reached through ``tailscale serve``, which adds the
-    caller's login; it must be the one set in Settings.
+    The phone port is meant for ``tailscale serve``, which keeps the Host, the
+    computer's name in the tailnet, and adds the caller's login; it must be the
+    one set in Settings. A web page in a browser on this computer reaches the
+    port too and can send any login, but its Host is its own name, and nobody
+    can point a name in ts.net to this computer.
     """
 
     def __init__(self, app, service: Service):
@@ -1219,7 +1276,10 @@ class AccessGuard:
         headers = {k.decode("latin-1").lower(): v.decode("latin-1")
                    for k, v in scope["headers"]}
         server_port = (scope.get("server") or (None, None))[1]
-        error = await asyncio.to_thread(self.check, scope, headers, server_port)
+        try:
+            error = await asyncio.to_thread(self.check, scope, headers, server_port)
+        except db.NewerDatabase as exc:  # the phone port reads a setting
+            return await _newer(exc)(scope, receive, send)
         if error:
             response = PlainTextResponse(error, status_code=403)
             return await response(scope, receive, send)
@@ -1229,7 +1289,12 @@ class AccessGuard:
         host = headers.get("host", "")
         origin = headers.get("origin")
         method = scope["method"]
+        hostname = host.rsplit(":", 1)[0] if not host.startswith("[") else host
         if server_port == self.service.phone_port:
+            if not hostname.lower().endswith(".ts.net"):
+                return ("Phone access answers only at this computer's Tailscale address, "
+                        "https://<machine>.<tailnet>.ts.net. Open the one that the "
+                        "board's Settings show on the computer.")
             login = settings.get(self.service.conn(), "tailscale_login")
             caller = headers.get("tailscale-user-login", "")
             if not login:
@@ -1240,7 +1305,6 @@ class AccessGuard:
             if method in UNSAFE and origin and origin != f"https://{host}":
                 return "Cross-site request refused."
             return None
-        hostname = host.rsplit(":", 1)[0] if not host.startswith("[") else host
         if hostname not in ("127.0.0.1", "localhost", "[::1]"):
             return "The board answers only on localhost."
         if method in UNSAFE:
@@ -1318,8 +1382,16 @@ def serve(port=None, db_path=None) -> None:
 
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    try:
+        lock = owner.take()  # before anything else: another service may be at work
+    except owner.AlreadyRuns as exc:
+        raise SystemExit(f"claude-backlog: {exc}") from None
     conn = db.connect(db_path)
     port = port or settings.get(conn, "port")
+    # A service that cannot listen changes nothing, and the commands never read a port
+    # that is somebody else's.
+    sockets = [_socket(port), _socket(port + 1)]
+    lock.set_port(port)
     recovered = runner.recover(conn)
     if recovered:
         logger.info("put back in the queue after a crash: %s", ", ".join(recovered))
@@ -1346,7 +1418,9 @@ def serve(port=None, db_path=None) -> None:
     config = uvicorn.Config(app, log_level="warning", lifespan="on",
                             timeout_graceful_shutdown=3)
     server = uvicorn.Server(config)
-    sockets = [_socket(port), _socket(port + 1)]
     logger.info("claude-backlog %s: board at http://127.0.0.1:%s (phone port %s)",
                 __version__, port, port + 1)
-    server.run(sockets=sockets)
+    try:
+        server.run(sockets=sockets)
+    finally:
+        lock.release()
