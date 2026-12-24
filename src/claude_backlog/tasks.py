@@ -71,6 +71,10 @@ ENDS_REST = {"budget", "use_leftover"}
 FIXED_AFTER_START = {"project_dir", "base_branch", "after_task"}
 # A task that starts after another one may start once that one is in here.
 FINISHED = ("done", "archived")
+# The states that end a round of attempts. A task that leaves one of them begins a new
+# round, wherever it goes: with attempts at 0 the runner sets the old report aside.
+ENDED = ("done", "attention", "archived")
+NEW_ROUND = {"attempts": 0, "windows_used": None, "finished_at": None, "note": None}
 # The note of a task I paused while it ran (it is on hold).
 PAUSED_NOTE = "paused by you"
 RUNNING = "the task is running; stop it first"
@@ -510,47 +514,55 @@ def move(conn, task_id, status, priority=None, index=None) -> dict:
     """Put a task into ``status`` (and priority group) at ``index`` (None: the end).
 
     This is what dragging a card does. Only the moved task's position changes:
-    it gets a value between its new neighbours.
+    it gets a value between its new neighbours (but see _place).
     """
-    task = get(conn, task_id)
+    with db.transaction(conn):
+        _move(conn, get(conn, task_id), status, priority, index)
+    return get(conn, task_id)
+
+
+def _move(conn, task, status, priority=None, index=None) -> None:
+    """Move ``task``, which was read in the transaction of the caller."""
     if status not in ("hold", "queued"):
         raise TaskError("tasks can only be moved to the queue or on hold")
     if task["status"] == "running":
-        raise TaskError("the task is running; stop it first")
+        raise TaskError(RUNNING)
     if task["status"] == "drafting":
         raise TaskError("Claude is still writing the prompt; wait for the draft")
     problem = status == "queued" and _not_ready(task)
     if problem:
         raise TaskError(problem)
     prio = task["priority"] if priority is None else _priority(priority)
-    siblings = [
-        r["position"]
-        for r in conn.execute(
-            "SELECT position FROM tasks WHERE status = ? AND priority = ? AND id != ? "
-            "ORDER BY position, created_at",
-            (status, prio, task_id),
-        )
-    ]
-    if index is None or index >= len(siblings):
-        position = (siblings[-1] + 1.0) if siblings else 1.0
-    elif index <= 0:
-        position = siblings[0] - 1.0 if siblings else 1.0
-    else:
-        position = (siblings[index - 1] + siblings[index]) / 2.0
-    fields = {"status": status, "priority": prio, "position": position}
-    if task["status"] in ("done", "attention", "archived"):
-        fields["windows_used"] = None  # Run again: a new count
-    if task["status"] in ("done", "attention", "archived") and status == "queued":
-        # Running a finished task again: a fresh round of attempts.
-        fields["attempts"] = 0
-        fields["finished_at"] = None
-        fields["note"] = None
+    fields = {"status": status, "priority": prio,
+              "position": _place(conn, task["id"], status, prio, index)}
+    if task["status"] in ENDED:
+        fields.update(NEW_ROUND)
     if is_paused(task) and status == "queued":
         # It is not paused any more; the rest of the note still holds.
         fields["note"] = task["note"][len(PAUSED_NOTE):].lstrip("; ") or None
-    if not _write(conn, task_id, fields, NOT_RUNNING):
-        raise TaskError(RUNNING)
-    return get(conn, task_id)
+    _set(conn, task["id"], fields)
+
+
+def _place(conn, task_id, status, priority, index) -> float:
+    """The position for ``task_id`` at ``index`` of a group (None: the end). When there
+    is no number left between two neighbours, the group is numbered again from 1."""
+    rows = conn.execute(
+        "SELECT id, position FROM tasks WHERE status = ? AND priority = ? AND id != ? "
+        "ORDER BY position, created_at", (status, priority, task_id)).fetchall()
+    if not rows:
+        return 1.0
+    if index is None or index >= len(rows):
+        return rows[-1]["position"] + 1.0
+    if index <= 0:
+        return rows[0]["position"] - 1.0
+    before, after = rows[index - 1]["position"], rows[index]["position"]
+    middle = (before + after) / 2.0
+    if before < middle < after:
+        return middle
+    for place, row in enumerate(rows):
+        conn.execute("UPDATE tasks SET position = ? WHERE id = ?",
+                     (place + (1.0 if place < index else 2.0), row["id"]))
+    return index + 1.0
 
 
 def claim(conn, task_id) -> dict | None:
@@ -679,9 +691,15 @@ def answer(conn, task_id, answers: dict) -> dict:
     them left without an answer is accepted with its assumption, unless it blocks. With
     the last answer to what the task itself stopped to ask, it goes back to the queue,
     to the top of its priority group (design section 6, "Deciding or asking")."""
-    task = get(conn, task_id)
+    with db.transaction(conn):
+        _answer(conn, get(conn, task_id), answers)
+    return get(conn, task_id)
+
+
+def _answer(conn, task, answers) -> None:
+    """The same for ``task``, which was read in the transaction of the caller."""
     if task["status"] in ("running", "drafting"):
-        raise TaskError("the task is running; stop it first" if task["status"] == "running"
+        raise TaskError(RUNNING if task["status"] == "running"
                         else "Claude is still writing the prompt")
     questions = task["questions"]
     now_open = asking.open_round(questions)
@@ -702,12 +720,9 @@ def answer(conn, task_id, answers: dict) -> dict:
     fields = {"questions": json.dumps(questions)}
     if drafted:
         fields["prompt"] = with_answers(task["prompt"], drafted)
-    if not _write(conn, task_id, fields, NOT_RUNNING):
-        raise TaskError(RUNNING)
-    task = get(conn, task_id)
+    _set(conn, task["id"], fields)
     if now_open and task["status"] == "hold" and not open_blocking(task):
-        return move(conn, task_id, "queued", None, 0)
-    return task
+        _move(conn, get(conn, task["id"]), "queued", None, 0)
 
 
 def mark_seen(conn, task_id) -> None:
@@ -725,12 +740,10 @@ def archive(conn, task_id) -> None:
 
 
 def delete(conn, task_id) -> None:
-    get(conn, task_id)
     with db.transaction(conn):
-        gone = conn.execute("DELETE FROM tasks WHERE id = ? AND status != 'running'",
-                            (task_id,))
-        if not gone.rowcount:
+        if get(conn, task_id)["status"] == "running":
             raise TaskError(RUNNING)
+        conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
         # Tasks that waited for this one start from their base branch instead.
         conn.execute("UPDATE tasks SET after_task = NULL WHERE after_task = ?",
                      (task_id,))

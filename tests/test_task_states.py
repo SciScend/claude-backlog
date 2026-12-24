@@ -1,12 +1,14 @@
 """The states of a task: what a new round of attempts resets, and what stays fixed as long
 as the task has a branch. With the real runner behind the API; the page's part with node."""
 
+import json
 import shutil
 import subprocess
+import threading
 
 import pytest
 
-from claude_backlog import paths, tasks
+from claude_backlog import db, paths, tasks
 from conftest import git
 from page import run_page
 from test_keep_work import act, board, run, until  # noqa: F401 (board: a fixture)
@@ -88,6 +90,109 @@ def test_without_its_branch_a_task_can_begin_anew(board, conn, repo, plan,  # no
     assert act(board, t, "delete-branch").status_code == 200
     now = patch(board, t, project_dir=str(other_repo)).json()["task"]
     assert now["repo_root"] == str(other_repo) and now["fixed"] is False
+
+
+# --- a new round ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("ended", ["done", "attention", "archived"])
+@pytest.mark.parametrize("way", [["queued"], ["hold"], ["hold", "queued"]])
+def test_a_finished_task_that_moves_begins_a_new_round(conn, plain_dir, ended, way):
+    t = tasks.create(conn, "x", plain_dir)["id"]
+    tasks.set_status(conn, t, ended, attempts=2, windows_used=6, finished_at=5.0,
+                     note="Not finished after 6 five-hour windows.")
+    for status in way:
+        now = tasks.move(conn, t, status)
+    assert (now["attempts"], now["windows_used"], now["finished_at"], now["note"]) == (
+        0, None, None, None)
+
+
+@pytest.mark.parametrize("way", [["queue"], ["hold", "queue"]])
+def test_an_old_report_is_never_the_new_one(board, conn, repo, plan, way):  # noqa: F811
+    t = tasks.create(conn, "x", repo)
+    plan({"commit": True, **DONE}, NO_REPORT)
+    run(board)
+    assert tasks.get(conn, t["id"])["status"] == "done"
+    for action in way:
+        assert act(board, t, action).status_code == 200
+    run(board)
+    now = tasks.get(conn, t["id"])
+    assert (now["status"], now["attempts"]) == ("attention", 1)
+    assert not (paths.task_dir(t["id"]) / "SUMMARY.md").exists()
+
+
+def test_a_task_that_goes_on_keeps_its_round(conn, plain_dir):
+    t = tasks.create(conn, "x", plain_dir)["id"]
+    tasks.set_status(conn, t, "queued", attempts=1, windows_used=2, note="the week")
+    for status in ("hold", "queued"):
+        now = tasks.move(conn, t, status)
+        assert (now["attempts"], now["windows_used"], now["note"]) == (1, 2, "the week")
+
+
+# --- two changes at the same moment, and the order ------------------------------------
+
+
+def meanwhile(monkeypatch, name, change):
+    """While the function ``name`` of tasks works, another process does ``change``. It
+    gets half a second: a change that waits for the lock goes on after that."""
+    plain, others = getattr(tasks, name), []
+
+    def other():
+        own = db.connect()
+        try:
+            change(own)
+        finally:
+            own.close()
+
+    def slow(*args, **kwargs):
+        if not others:
+            others.append(threading.Thread(target=other))
+            others[0].start()
+            others[0].join(0.5)
+        return plain(*args, **kwargs)
+    monkeypatch.setattr(tasks, name, slow)
+    return lambda: others[0].join(20)
+
+
+def test_an_edit_of_the_prompt_survives_an_answer(conn, plain_dir, monkeypatch):
+    t = tasks.create(conn, "old prompt", plain_dir)["id"]
+    tasks.set_status(conn, t, "hold", questions=json.dumps(
+        [{"question": "Which?", "assumption": "A", "blocking": False, "answer": ""}]))
+    wait = meanwhile(monkeypatch, "with_answers",
+                     lambda own: tasks.update(own, t, {"prompt": "my edit"}))
+    tasks.answer(conn, t, {"0": "B"})
+    wait()
+    now = tasks.get(conn, t)
+    assert "my edit" in now["prompt"] and now["questions"][0]["answer"] == "B"
+
+
+def test_a_move_decides_by_what_the_task_is_now(conn, plain_dir, monkeypatch):
+    """A task that ends while it is moved: the move comes after the end or before it,
+    but does not leave a finished task's round in the queue."""
+    t = tasks.create(conn, "x", plain_dir)["id"]
+    tasks.set_status(conn, t, "hold")
+    wait = meanwhile(monkeypatch, "_not_ready", lambda own: tasks.set_status(
+        own, t, "done", attempts=1, finished_at=5.0))
+    tasks.move(conn, t, "queued")
+    wait()
+    now = tasks.get(conn, t)
+    assert (now["status"], now["attempts"]) in (("done", 1), ("queued", 0))
+
+
+def test_200_drops_at_the_same_place(conn, plain_dir):
+    ids = [tasks.create(conn, str(n), plain_dir)["id"] for n in range(4)]
+    for _ in range(200):
+        moved = ids.pop()
+        tasks.move(conn, moved, "queued", None, 1)
+        ids.insert(1, moved)
+        assert [t["id"] for t in tasks.queue(conn)] == ids
+
+
+def test_tasks_with_the_same_position_can_be_told_apart(conn, plain_dir):
+    a, b, c = (tasks.create(conn, n, plain_dir)["id"] for n in "abc")
+    conn.execute("UPDATE tasks SET position = 7")
+    tasks.move(conn, c, "queued", None, 1)
+    assert [t["id"] for t in tasks.queue(conn)] == [a, c, b]
 
 
 # --- the page -------------------------------------------------------------------------

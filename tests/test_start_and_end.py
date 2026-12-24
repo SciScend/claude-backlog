@@ -139,26 +139,37 @@ def test_a_task_that_left_the_queue_is_not_started(conn, repo, tmp_path, calls,
     assert (r.last_stop["tasks"], len(calls())) == (1, 1)
 
 
-@pytest.mark.parametrize("change", [
-    lambda conn, t: tasks.move(conn, t["id"], "hold"),
-    lambda conn, t: tasks.update(conn, t["id"], {"prompt": "y"}),
+@pytest.mark.parametrize("change, status, prompt", [
+    (lambda conn, t: tasks.move(conn, t["id"], "hold"), "hold", "x"),
+    (lambda conn, t: tasks.update(conn, t["id"], {"prompt": "new"}), "running", "new"),
 ])
-def test_a_change_does_not_overwrite_a_start_at_the_same_moment(conn, plain_dir,
-                                                                monkeypatch, change):
+def test_a_change_does_not_overwrite_a_start_at_the_same_moment(
+        conn, plain_dir, monkeypatch, change, status, prompt):
+    """The runner claims the task just after the change has read it: it has to wait, and
+    then sees the task as it is after the change."""
     t = tasks.create(conn, "x", plain_dir)
-    real = tasks.get
+    real, claims, threads = tasks.get, [], []
+
+    def claim():
+        own = db.connect()
+        claims.append(tasks.claim(own, t["id"]))
+        own.close()
 
     def get(conn, task_id):
         found = real(conn, task_id)
         monkeypatch.setattr(tasks, "get", real)
-        assert tasks.claim(conn, task_id)
+        threads.append(threading.Thread(target=claim))
+        threads[0].start()
+        threads[0].join(0.5)
+        assert not claims, "it was started between the reading and the writing"
         return found
 
     monkeypatch.setattr(tasks, "get", get)
-    with pytest.raises(tasks.TaskError, match="running"):
-        change(conn, t)
+    change(conn, t)
+    threads[0].join(20)
     now = tasks.get(conn, t["id"])
-    assert (now["status"], now["prompt"]) == ("running", "x")
+    assert (now["status"], now["prompt"]) == (status, prompt)
+    assert [c and c["prompt"] for c in claims] == [prompt if status == "running" else None]
 
 
 def test_the_worktrees_of_one_repository_are_made_one_after_another(
