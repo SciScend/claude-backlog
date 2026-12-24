@@ -111,4 +111,5 @@ said.push([...list.chosen]);""")
 def test_the_text_of_delete_says_what_goes():
     [question] = run('answers = [false]; await doAction("a-1", "delete");')["asked"]
     assert "worktree" in question["text"]
+    assert "prompt, notes, report and logs" in question["text"]
     assert "Archive keeps it all" not in question["text"]

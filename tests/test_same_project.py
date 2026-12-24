@@ -218,6 +218,16 @@ def test_the_board_shows_conflicts_with_the_base_branch_and_merges(client, conn,
     assert detail["task"]["conflicts"][0]["files"] == ["README.md"]
 
 
+def test_an_archived_task_knows_that_it_was_merged(client, conn, repo):  # noqa: F811
+    one = finished(conn, repo, "one", {"one.txt": "x\n"})
+    two = finished(conn, repo, "two", {"two.txt": "x\n"})
+    git(repo, "merge", "-q", "--no-edit", one["branch"])
+    for task, merged in ((one, True), (two, False)):
+        tasks.archive(conn, task["id"])
+        found = client.get(f"/api/tasks/{task['id']}").json()["task"]
+        assert (found["status"], found["merged"]) == ("archived", merged)
+
+
 def test_the_board_shows_who_a_task_waits_for(client, conn, repo):  # noqa: F811
     a = tasks.create(conn, "first", repo, status="hold")
     r = client.post("/api/tasks", json={"prompt": "second", "project_dir": str(repo),

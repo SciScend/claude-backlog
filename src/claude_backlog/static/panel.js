@@ -293,7 +293,7 @@ function renderFoot() {
   setHtml($("#panel-more-menu"), rare.map(([name, label]) => `<button type="button" class="${name.startsWith("delete") ? "danger" : ""}" data-action="${name}">${icon(ACTION_ICONS[name])}${label}</button>`).join(""));
 }
 
-const DELETE_TEXT = "The history, the figures in the statistics and the worktree are removed too. The branch is kept, with its commits. Archive keeps the history and the figures as well.";
+const DELETE_TEXT = "The history, the figures in the statistics, the worktree and the task's folder with its prompt, notes, report and logs are removed too. The branch is kept, with its commits. Archive keeps the history and the figures as well.";
 
 // Archive, Delete and Delete the branch remove the task's worktree. When it has work that
 // no branch has, the board refuses and says what: then this asks, and names just that

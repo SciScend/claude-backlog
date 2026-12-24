@@ -173,6 +173,50 @@ def test_create_move_and_act(client, plain_dir):
     assert client.get(f"/api/tasks/{task_id}").status_code == 404
 
 
+def test_delete_removes_the_folder_of_the_task(client, plain_dir, backlog_home):
+    made = [post(client, "/api/tasks", {"prompt": "x", "project_dir": str(plain_dir)}
+                 ).json()["task"]["id"] for _ in range(3)]
+    for task_id in made[:2]:
+        folder = backlog_home / "tasks" / task_id
+        (folder / "logs").mkdir(parents=True)
+        for name in ("prompt.md", "SUMMARY.md", "logs/1.log"):
+            (folder / name).write_text("x")
+    for task_id in (made[0], made[2]):  # the last one has no folder
+        r = post(client, f"/api/tasks/{task_id}/action", {"action": "delete"})
+        assert r.json() == {"deleted": task_id}
+    assert [f.name for f in (backlog_home / "tasks").iterdir()] == [made[1]]
+    post(client, f"/api/tasks/{made[1]}/action", {"action": "archive"})
+    assert (backlog_home / "tasks" / made[1] / "SUMMARY.md").exists(), "Archive keeps it"
+
+
+def test_delete_says_when_the_folder_stays(client, plain_dir, monkeypatch):
+    task = post(client, "/api/tasks", {"prompt": "x", "project_dir": str(plain_dir)})
+    task_id = task.json()["task"]["id"]
+    paths.task_dir(task_id).mkdir(parents=True)
+
+    def refuse(folder):
+        raise PermissionError(13, "Permission denied", str(folder))
+
+    monkeypatch.setattr("claude_backlog.server.shutil.rmtree", refuse)
+    r = post(client, f"/api/tasks/{task_id}/action", {"action": "delete"})
+    assert r.status_code == 400
+    assert str(paths.task_dir(task_id)) in r.json()["error"]
+    assert client.get("/api/state").json()["tasks"] == []
+
+
+def test_the_board_does_not_carry_the_texts_of_the_tasks(client, conn, plain_dir):
+    made = [tasks.create(conn, "the long prompt", plain_dir, title="t",
+                         description="my words") for _ in range(2)]
+    tasks.archive(conn, made[1]["id"])
+    for path in ("/api/state", "/api/archived"):
+        answer = client.get(path)
+        [card] = answer.json()["tasks"]
+        assert not {"prompt", "description"} & set(card) and "questions" in card
+        assert "the long prompt" not in answer.text and "my words" not in answer.text
+        found = client.get(f"/api/tasks/{card['id']}").json()["task"]
+        assert (found["prompt"], found["description"]) == ("the long prompt", "my words")
+
+
 def test_errors_are_json(client):
     r = post(client, "/api/tasks", {"prompt": "x", "project_dir": "/no/such"})
     assert r.status_code == 400

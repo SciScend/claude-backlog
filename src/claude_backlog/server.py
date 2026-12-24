@@ -407,6 +407,12 @@ def _cards(conn, spent) -> list[dict]:
     return cards
 
 
+def _without_texts(cards) -> list[dict]:
+    """The cards for the page, which reads the long texts with the detail of a task."""
+    return [{key: value for key, value in card.items()
+             if key not in ("prompt", "description")} for card in cards]
+
+
 def _one_card(conn, task_id, spent) -> dict:
     """The card of one task, as in _cards(). Of the others it needs only what the merge
     check compares: the tasks of the same repository as they are in the database."""
@@ -415,8 +421,9 @@ def _one_card(conn, task_id, spent) -> dict:
     task = next((t for t in all_tasks if t["id"] == task_id), None)
     if task is None:  # archived
         card = _card(conn, tasks.get(conn, task_id), spent, tips)
-        card.update(after_title=None, waiting=False, waits_in_vain=False, merged=False,
-                    conflicts=[], included_in=None, overlaps=[], followers=[])
+        card.update(after_title=None, waiting=False, waits_in_vain=False,
+                    merged=conflicts.is_merged(card, tips), conflicts=[],
+                    included_in=None, overlaps=[], followers=[])
         return card
     card = _card(conn, task, spent, tips)
     group = [card if t is task else t for t in all_tasks
@@ -538,7 +545,7 @@ def _state(svc: Service) -> dict:
     return {
         "version": __version__,
         "revision": db.revision(conn),
-        "tasks": cards,
+        "tasks": _without_texts(cards),
         "projects": projects.describe(conn),
         "spend": stats.spend(conn, live),
         "runner": _runner_status(svc),
@@ -738,7 +745,8 @@ def archived_tasks(request, _):
     rows = conn.execute("SELECT * FROM tasks WHERE status = 'archived' "
                         "ORDER BY updated_at DESC").fetchall()
     tips = conflicts.Tips()
-    return {"tasks": [_card(conn, tasks.to_dict(r), spent, tips) for r in rows]}
+    return {"tasks": _without_texts(
+        [_card(conn, tasks.to_dict(r), spent, tips) for r in rows])}
 
 
 def settled_decisions(request, _):
@@ -830,6 +838,17 @@ def _ask_before_loss(task, agreed) -> None:
         raise WouldLose(lost)
 
 
+def _remove_folder(folder) -> None:
+    """Remove the folder of a task that is deleted: its prompt, notes, report and logs."""
+    try:
+        shutil.rmtree(folder)
+    except FileNotFoundError:
+        pass  # it never ran
+    except OSError as exc:
+        raise tasks.TaskError(f"the task is deleted, but not all of its folder {folder}: "
+                              f"{exc.strerror or exc}") from None
+
+
 def _remove(svc: Service, task, action, agreed) -> dict:
     """Archive, Delete the branch and Delete: what removes the task's worktree. The
     folder goes last, so whatever refuses leaves it as it was."""
@@ -850,6 +869,7 @@ def _remove(svc: Service, task, action, agreed) -> dict:
     if task["worktree"] and task["repo_root"]:
         gitops.remove_worktree(task["repo_root"], task["worktree"])
     if action == "delete":
+        _remove_folder(paths.task_dir(task_id))
         return {"deleted": task_id}
     if action == "delete-branch":
         if task["branch"] and task["repo_root"]:
