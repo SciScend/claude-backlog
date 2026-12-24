@@ -686,7 +686,7 @@ tab that needs a fact of another one links to it.
   - **Task**: folder, "start after"; agent, model and effort on one line; priority,
     decisions ("Decide itself" or "Stop and ask me") and "Continue the previous
     session". Locked while the task runs, with a note that
-    says why; the folder and "start after" stay fixed once it has run.
+    says why; the folder and "start after" stay fixed as long as it has a branch.
   - **Limits**: weekly budget, "Max 5-hour windows" and "Use what I leave
     unused". They can be changed while the task runs too. An empty field is the
     default, which is named.
@@ -1380,7 +1380,7 @@ board asks with a dialog:
   task that is not among them is a new question. So a page that knows
   nothing of the question cannot skip it.
 - **Start after it** sets "start after" to that task; a task on hold then also
-  goes to the queue. A task that has run before has a fixed "start after", so
+  goes to the queue. A task that has a branch has a fixed "start after", so
   the dialog leaves this out.
 - **Cancel** changes nothing.
 
@@ -1718,7 +1718,7 @@ Which tasks may run together:
   and one inside it, never run together, not by hand either; the second
   waits for the first.
 - A task that starts after another one waits until that one is done, as
-  before.
+  before; one that was archived unfinished does not count as done.
 
 Stop after this task, Stop now, and coming back while away apply to all
 running tasks. When one task reports that the week is used up (exit 3) or
@@ -1769,29 +1769,30 @@ The service does not restart itself: that would interrupt the tasks that run.
 | `title`, `prompt` | |
 | `project_dir` | absolute path of the project as I chose it |
 | `subdir` | the project folder inside `repo_root`, when it is a subfolder of the repository |
-| `repo_root`, `base_branch`, `base_commit` | empty when the project is not a git repository; `base_commit` is fixed at the first attempt |
-| `after_task` | the task this one starts after, or empty (section 6, "Tasks on the same project"); fixed at the first attempt |
+| `repo_root`, `base_branch`, `base_commit` | empty when the project is not a git repository; `base_commit` is fixed at the first attempt, and the project and `base_branch` with it (section 6, "A new round") |
+| `after_task` | the task this one starts after, or empty (section 6, "Tasks on the same project"); fixed as `base_branch` is |
 | `base_ref` | the branch `base_commit` was taken from when it is not the base branch: the branch of the task this one starts after; empty otherwise |
 | `merge_ref` | for a task made by "Update with Claude" or "Combine with Claude": the branch it merges into its own branch (the base branch, or the other task's branch); empty otherwise |
 | `branch`, `worktree` | `backlog/<id>` and `~/.local/share/claude-backlog/worktrees/<id>`, once created |
 | `status` | `drafting`, `hold`, `queued`, `running`, `done`, `attention`, `archived` |
+| `archived_from` | the status the task had when it was archived (schema 28): only one that was `done` lets the tasks after it start |
 | `description` | what I asked for in my own words, when Claude wrote the prompt from it |
 | `draft_target` | where a drafting task goes when its prompt is written: `queued` or `hold` |
 | `draft_error` | why the last draft failed, or empty |
 | `draft_retry_at` | when a draft stopped by a usage limit is tried again by itself, or empty |
 | `questions` | Claude's questions from the draft (JSON: question, assumption, blocking, answer), and those the task itself stopped with (question, answers, recommended, why, blocking, answer, and `asked`: when it asked; the questions of one stop have the same time) |
 | `decision_mode` | `auto` or `ask`; empty means "use the setting" (section 6, "Deciding or asking") |
-| `note` | why the task is where it is ("paused by you", "the week is used up"), shown on the card |
+| `note` | why the task is where it is ("paused by you", "the week is used up"), shown on the card. It is only text: nothing is decided by it |
 | `priority` | 1 high, 2 normal, 3 low |
-| `position` | order within the priority group (a float, so a drop between two cards only changes the dropped one) |
+| `position` | order within the priority group (a float, so a drop between two cards only changes the dropped one; when there is no number left between them, the group is numbered again) |
 | `model`, `effort`, `max_windows`, `budget` | settings; empty means "use the default", which is looked up when the task starts, never copied here |
-| `windows_used` | the 5-hour windows used since the count began (section 4, "How long a task may work"); empty before the first attempt and after Run again |
+| `windows_used` | the 5-hour windows used since the count began (section 4, "How long a task may work"); empty before the first attempt and in a new round |
 | `agent`, `current_agent` | who does the task: `claude`, `codex` or `either`, empty means the setting; and which of the two an `either` task uses now (section 15) |
 | `use_leftover` | 1 when the task may use what I leave unused (section 4, "Ceilings and budgets") |
 | `resume_session` | 1 or 0: the task's own "Continue the previous session"; empty means "use the setting" (section 6, "Continuing the session") |
 | `rest_until` | when a task whose weekly budget is spent may try again, or empty |
-| `paused` | 1 when I paused the task (section 4, "Pausing one task"). Schema 27 fills it from the note, which until then was the only place that said it; the board still reads the note |
-| `attempts` | attempts counted so far; history, not a limit |
+| `paused` | 1 when I paused the task (section 4, "Pausing one task"). The runner sets it, and a move to the queue clears it |
+| `attempts` | attempts counted in this round (section 6, "A new round"); not a limit |
 | `created_at`, `updated_at`, `finished_at`, `seen_at` | `seen_at` drives the "new" mark |
 
 Schema 27 (2026-12-24) dropped the columns that nothing used any more: `spend`,
@@ -1799,6 +1800,11 @@ Schema 27 (2026-12-24) dropped the columns that nothing used any more: `spend`,
 5-hour ceiling; `window_budget` and `rest_for`, from when a task could have a 5-hour
 budget; and `max_attempts`, from when `max_windows` was per attempt. With an SQLite
 older than 3.35, which cannot drop a column, they stay and do no harm.
+
+Schema 28 (2026-12-24) added `archived_from`; for a task archived before that, it is
+`done` when its last attempt was. It also fills `paused` once more from the notes,
+since nothing kept that column up to date in schema 27, and begins a new round for the
+tasks on hold or in the queue that still had the round of a finished one.
 
 **runs**: one row per attempt; a task has at most one that is open (without
 `ended_at`), which a unique index ensures: `task_id`, `started_at`, `ended_at`,
@@ -2305,6 +2311,27 @@ one keeps its state, since its next attempt goes on in the same worktree:
   committed on it. The note has its name, how many commits are only there and
   how many files are not committed.
 
+### A new round
+
+The attempts of a task until it is done or needs attention are one round. A finished
+task (done, needs attention or archived) that goes back to the queue **or to On hold**
+begins a new round, in one place (`tasks.NEW_ROUND`): `attempts` is 0, and
+`windows_used`, `finished_at`, `note` and `paused` are empty. The first attempt of a
+round sets the old `SUMMARY.md` aside, so an attempt that ends without a report needs
+attention and never counts as done with the report of an earlier round. A task that
+was only paused, stopped or deferred goes on with its round.
+
+A new round keeps the branch and the worktree. So **the project, the base
+branch and "start after" are fixed as long as the task has a branch** (or a counted
+attempt, outside git), not only while `attempts` is above 0: otherwise the next merge
+would bring other work into the new base branch, or the task would go on in the old
+repository. Delete the branch is the way to begin anew. The API gives this as `fixed`,
+and the page offers the fields and "Start after it" by it. The one exception is a
+"start after" that waits in vain (below), which can be taken out.
+
+Moving, editing, answering and deleting a task read it in the same transaction in
+which they write, so none of them works from what another change has just replaced.
+
 ### Continuing the session
 
 Every attempt used to start a new Claude session. Sub-agents that the
@@ -2373,7 +2400,11 @@ branches can conflict when both are merged. Five rules handle that:
    to start after another task of the same repository (the form's "Start
    from" list, the panel's tab Settings, `add --after ID`, `after:` in a task file).
    It stays in the queue, marked "Waits for ...", and the runner skips it
-   until that task is done (or archived after it was done). Its first
+   until that task is done (or archived after it was done). One that was
+   archived unfinished will not come: the card then says "Waits for ...,
+   which was archived before it was done", and nothing starts until I run
+   that task again, delete it, or take out "start after", which is possible
+   then even if this task has a branch already. Its first
    attempt then starts from the other task's branch, so its own branch
    contains both; merging it brings in both. If that branch is already
    merged into the base branch, or was deleted, it starts from the base

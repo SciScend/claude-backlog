@@ -1265,6 +1265,8 @@ class Runner:
         if questions:
             set_aside(summary)  # the task is not done
             fields["questions"] = json.dumps(task["questions"] + questions)
+        if mapping.result == "paused":
+            fields["paused"] = 1
         if mapping.status == "hold":  # paused, or it asks: at the end of On hold
             fields["position"] = tasks.end_position(conn, "hold", task["priority"])
         switch = self._switch_either(conn, task, agent, mapping.result)

@@ -456,6 +456,8 @@ function heldBy(task) {
   return (task.status === "queued" && !task.waiting && (state.runner.held || {})[task.id]) || [];
 }
 
+// What a task that starts after another one waits for.
+const waitsFor = (t) => `waits for ${numbered(t.after_task, t.after_title)}${t.waits_in_vain ? ", which was archived before it was done" : ""}`;
 const isBlocked = (t) => Boolean(t.waiting || heldBy(t).length || (t.status === "hold" && t.blocking));
 
 // Finished work that is still only on its own branch, not even in that of another task.

@@ -289,6 +289,39 @@ def test_schema_27_drops_what_nothing_uses_and_notes_the_paused_tasks(tmp_path):
     conn.close()
 
 
+def test_schema_28_brings_the_states_up_to_date(tmp_path):
+    path = tmp_path / "backlog.db"
+    old_database(path, 27)
+    old = sqlite3.connect(path)
+    for name, status, paused, note, attempts, finished_at in (
+            ("paused", "hold", 0, "paused by you; 1 temporary file", 1, None),
+            ("resumed", "hold", 1, None, 0, None),
+            ("given-up", "archived", 0, None, 1, 5),
+            ("was-done", "archived", 0, None, 2, 5),
+            ("never-ran", "archived", 0, None, 0, None),
+            ("old-report", "hold", 0, None, 1, 5),
+            ("done", "done", 0, None, 1, 5)):
+        old.execute("INSERT INTO tasks (id, title, prompt, project_dir, created_at, "
+                    "updated_at, status, paused, note, attempts, finished_at) "
+                    "VALUES (?, ?, 'p', '/', 1, 1, ?, ?, ?, ?, ?)",
+                    (name, name, status, paused, note, attempts, finished_at))
+    old.executemany("INSERT INTO runs (task_id, started_at, ended_at, result) "
+                    "VALUES (?, ?, ?, ?)", [
+                        ("given-up", 1, 2, "done"), ("given-up", 3, 4, "attention"),
+                        ("was-done", 1, 2, "attention"), ("was-done", 3, 4, "done")])
+    old.commit()
+    old.close()
+    conn = db.connect(path)
+    got = {row["id"]: (row["paused"], row["archived_from"], row["attempts"],
+                       row["finished_at"]) for row in conn.execute("SELECT * FROM tasks")}
+    conn.close()
+    assert got == {
+        "t": (0, None, 0, None), "paused": (1, None, 1, None),
+        "resumed": (0, None, 0, None), "given-up": (0, None, 1, 5),
+        "was-done": (0, "done", 2, 5), "never-ran": (0, None, 0, None),
+        "old-report": (0, None, 0, None), "done": (0, None, 1, 5)}
+
+
 def test_a_task_has_at_most_one_open_attempt(tmp_path):
     path = tmp_path / "backlog.db"
     before_27(path)

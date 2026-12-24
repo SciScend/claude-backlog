@@ -393,6 +393,7 @@ def _cards(conn, spent=None) -> list[dict]:
     for card in cards:
         card["after_title"] = None
         card["waiting"] = False
+        card["waits_in_vain"] = False
         if not card["after_task"]:
             continue
         before = by_id.get(card["after_task"])
@@ -401,8 +402,9 @@ def _cards(conn, spent=None) -> list[dict]:
                 before = tasks.get(conn, card["after_task"])
         if before is not None:
             card["after_title"] = before["title"]
-            card["waiting"] = (before["status"] not in tasks.FINISHED
+            card["waiting"] = (not tasks.is_finished(before)
                                and card["status"] in ("queued", "hold"))
+            card["waits_in_vain"] = card["waiting"] and tasks.is_given_up(before)
     conflicts.annotate(cards)
     return cards
 
@@ -624,8 +626,8 @@ def _detail(svc: Service, task_id) -> dict:
     task = next((c for c in _cards(conn, spent) if c["id"] == task_id), None)
     if task is None:  # archived
         task = _card(conn, tasks.get(conn, task_id), spent)
-        task.update(after_title=None, waiting=False, merged=False, conflicts=[],
-                    included_in=None, overlaps=[], followers=[])
+        task.update(after_title=None, waiting=False, waits_in_vain=False,
+                    merged=False, conflicts=[], included_in=None, overlaps=[], followers=[])
     rows = conn.execute("SELECT * FROM runs WHERE task_id = ? ORDER BY started_at DESC",
                         (task_id,)).fetchall()
     runs = [_run(svc, r) for r in rows]

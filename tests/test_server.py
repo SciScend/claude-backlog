@@ -987,9 +987,9 @@ def test_pause_and_resume(client, plain_dir):
     assert client.service.runner.paused == t["id"]
     assert post(client, f"/api/tasks/{first['id']}/action",
                 {"action": "pause"}).status_code == 400
-    # The runner puts it on hold with this note when nightshift has stopped.
+    # The runner puts it on hold like this when nightshift has stopped.
     client.service.runner.tasks = []
-    tasks.set_status(conn, t["id"], "hold", note=tasks.PAUSED_NOTE)
+    tasks.set_status(conn, t["id"], "hold", note=tasks.PAUSED_NOTE, paused=1)
     card = next(c for c in client.get("/api/state").json()["tasks"] if c["id"] == t["id"])
     assert card["paused"]
     data = post(client, action, {"action": "resume"}).json()

@@ -455,7 +455,8 @@ function nowHtml(detail) {
   const lines = [];
   if (task.status === "drafting") lines.push(["plum", "", "Claude is writing the prompt from your description. This usually takes 10 to 20 seconds."]);
   if (task.draft_error && task.draft_retry_at) lines.push(["plum", "alert", `${esc(sentence(task.draft_error))} ${esc(draftRetryText(task))} Or retry the draft now, or write the prompt yourself.`]);
-  if (task.waiting) lines.push(["", "lock", `Waits for "${esc(numbered(task.after_task, task.after_title))}"${task.fixed ? "" : ": its branch starts from that task's branch, unless that one is merged already"}.`]);
+  if (task.waits_in_vain) lines.push(["", "lock", `${esc(capital(waitsFor(task)))}. Run that one again, or take it out of "Start after" in <button type="button" class="link" data-key="start-after-link" data-open-tab="settings">the tab Settings</button>.`]);
+  else if (task.waiting) lines.push(["", "lock", `Waits for "${esc(numbered(task.after_task, task.after_title))}"${task.fixed ? "" : ": its branch starts from that task's branch, unless that one is merged already"}.`]);
   if (limit && !inBanner) lines.push(["", "clock", `${esc(limit.text)}${limit.usage ? `${/[.]$/.test(limit.text) ? "" : "."} ${usageLink()}` : ""}`]);
   if (limit && inBanner && limit.usage) lines.push(["", "clock", `Its limits can be raised in ${limitsLink("the tab Settings")}.`]);
   if (note && !inBanner) lines.push(["", task.paused ? "pause" : "note", esc(capital(note))]);
@@ -491,7 +492,7 @@ function notesHtml(notes) {
 function branchHtml(detail) {
   const { task, commits, merge } = detail;
   if (!task.branch) return task.in_git ? "" : '<h3>Branch</h3><p class="hint">This folder is not a git repository, so the task runs in the folder itself, without a branch.</p>';
-  const from = task.base_ref ? `<p class="hint">It started from the branch of "${esc(task.after_title ? numbered(task.after_task, task.after_title) : task.after_task || "")}", not merged into ${esc(task.base_branch || "the base branch")} when this task started, so merging this branch brings in that task's work too.</p>` : "";
+  const from = task.base_ref ? `<p class="hint">It started from the branch of "${esc(task.after_title ? numbered(task.after_task, task.after_title) : task.after_task || task.base_ref)}", not merged into ${esc(task.base_branch || "the base branch")} when this task started, so merging this branch brings in that task's work too.</p>` : "";
   const list = commits.length ? `<details class="commits"><summary>${plural(commits.length, "commit")} since ${esc((task.base_commit || "").slice(0, 10))} of ${esc(task.base_ref || task.base_branch || "the base")}</summary>
     <ul>${commits.map((c) => `<li><code>${esc(c.sha.slice(0, 10))}</code> ${esc(c.subject || "")}</li>`).join("")}</ul></details>`
     : `<p class="hint">No commits yet; it starts at ${esc((task.base_commit || "").slice(0, 10))} of ${esc(task.base_ref || task.base_branch || "the base")}.</p>`;
@@ -840,10 +841,10 @@ function settingsFieldsHtml(t) {
   return `<fieldset class="edit-group"><legend>Task</legend>
     ${locked ? `<p class="line">${icon("lock")}<span>The task is running with these; pause it to change them. The limits below can change now.</span></p>` : ""}
     <label>Project folder <input name="project_dir" class="mono" value="${esc(t.project_dir)}" ${fixed}>
-      ${t.fixed ? '<small class="hint">Fixed once the task has run, because its branch depends on it. So is "Start after".</small>' : ""}</label>
-    <label>Start after <select name="after_task" ${fixed}>
+      ${t.fixed ? `<small class="hint">Fixed once the task has run, because its branch depends on it. ${t.waits_in_vain ? '"Start after" can only be taken out: that task was archived before it was done.' : 'So is "Start after".'}</small>` : ""}</label>
+    <label>Start after <select name="after_task" ${t.waits_in_vain && !locked ? "" : fixed}>
       ${opt("", t.in_git ? `No, start from ${esc(t.base_branch || "the current branch")}` : "No", t.after_task)}
-      ${afterChoices(t.repo_root || t.project_dir, t.id, t.after_task).map((o) => opt(esc(o.id), esc(o.label), t.after_task)).join("")}
+      ${afterChoices(t.repo_root || t.project_dir, t.id, t.after_task).filter((o) => !t.fixed || o.id === t.after_task).map((o) => opt(esc(o.id), esc(o.label), t.after_task)).join("")}
     </select></label>
     <div class="fields even">
       <label>Agent <select name="agent" title="Who does the task: Claude Code, OpenAI's Codex CLI, or either, whichever has usage left. Another agent starts a new session." ${off}>${opt("", `Default (${esc(AGENT_NAMES[s.default_agent] || "Claude")})`, t.agent)}${Object.entries(AGENT_NAMES).map(([v, l]) => opt(v, l, t.agent)).join("")}</select></label>

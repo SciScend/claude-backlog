@@ -116,6 +116,12 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   run again. After an error of the board itself ("internal error: ...") the attempt does
   not stay open, and the note says whether the report is written.
 
+- A finished task that goes back to the queue begins a new round, also when it was on
+  hold in between: an attempt without a report is never "done" with the old one.
+- A paused task keeps Resume when files were left out of its commit. An answer no
+  longer overwrites an edit of the prompt that is saved at the same moment, and a card
+  stays where it is dropped, however often.
+
 ### Limits
 
 - The same for all tasks, running ones too (design section 4, "Ceilings and budgets"):
@@ -149,7 +155,11 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   be marked as settled.
 - The board checks finished branches for merge conflicts with their base branch and
   with each other, and warns before a task runs that it may change the same files as
-  another one. A task can start after another one, from its branch.
+  another one. A task can start after another one, from its branch. When that one is
+  archived before it was done, the task does not start: its card says that it waits in
+  vain, and "Start after" can be taken out.
+- The project, the base branch and "Start after" are fixed as long as a task has a
+  branch, also after Run again or a pause, so a merge never brings in other work.
 - "Merge into <base branch>" merges a finished branch in the project folder, only when
   that is safe, and never pushes. "Update with Claude" and "Combine with Claude" queue
   a task that resolves a conflict on a branch of its own.
@@ -189,7 +199,7 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 
 ### Updating from an earlier checkout
 
-- The database (now schema 27) is migrated when the service starts, or by the first
+- The database (now schema 28) is migrated when the service starts, or by the first
   command of the new version. It is copied to `backlog.db.schema-<version>` first, and a
   migration that is cut short or started by several processes at once does no harm.
 - A service that still runs the old version after an update says "claude-backlog was

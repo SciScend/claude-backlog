@@ -317,7 +317,7 @@ Uses what you leave unused: yes                    Change in Settings
 | "Waiting until ..., for the 5-hour reset" | прозорецът е изчерпан докрай | изчакай нулирането |
 | задачата е в Queue, но не тръгва | няма свободно място: Parallel tasks е стигнат | вдигни Parallel tasks или сложи другата на Pause |
 | "Not finished after N five-hour windows. Run again to continue." | задачата използва всичките си 5-часови прозорци | **Run again** продължава с ново броене; за голяма задача увеличи "Max 5-hour windows" в таба Usage |
-| задачата чака друга | има "Start after" | изчакай другата задача или махни зависимостта |
+| задачата чака друга | има "Start after" | изчакай другата задача или махни зависимостта в таба Settings; ако другата е архивирана незавършена, тази няма да тръгне сама |
 
 ## 12. Шпаргалка
 

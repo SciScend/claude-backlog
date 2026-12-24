@@ -19,7 +19,7 @@ from claude_backlog import paths
 __all__ = ["SCHEMA_VERSION", "NewerDatabase", "connect", "is_newer", "why_not_open",
            "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 27
+SCHEMA_VERSION = 28
 # How long a process waits for another one that writes.
 BUSY_SECONDS = 30
 
@@ -161,6 +161,22 @@ def _one_open_attempt(conn) -> None:
                  "WHERE ended_at IS NULL AND id NOT IN "
                  "(SELECT MAX(id) FROM runs WHERE ended_at IS NULL GROUP BY task_id)")
     conn.execute("CREATE UNIQUE INDEX runs_open ON runs (task_id) WHERE ended_at IS NULL")
+
+
+def _states(conn) -> None:
+    """Schema 28 (design section 5, "Tables"): what a task was when it was archived; for
+    those from before, its last attempt says whether it was done. The column paused is
+    kept from now on, so it is filled once more from the notes of schema 27. And a
+    finished task that went on hold kept its round of attempts, and with it its old
+    report: it begins a new round."""
+    conn.execute("ALTER TABLE tasks ADD COLUMN archived_from TEXT")
+    conn.execute("UPDATE tasks SET archived_from = 'done' WHERE status = 'archived' AND "
+                 "(SELECT result FROM runs WHERE task_id = tasks.id "
+                 "ORDER BY started_at DESC, id DESC LIMIT 1) = 'done'")
+    conn.execute("UPDATE tasks SET paused = (status = 'hold' "
+                 "AND COALESCE(note, '') LIKE 'paused by you%')")
+    conn.execute("UPDATE tasks SET attempts = 0, finished_at = NULL "
+                 "WHERE status IN ('hold', 'queued') AND finished_at IS NOT NULL")
 
 
 MIGRATIONS = {
@@ -387,6 +403,7 @@ MIGRATIONS = {
     """,
     26: _only_own_settings,
     27: _one_open_attempt,
+    28: _states,
 }
 
 

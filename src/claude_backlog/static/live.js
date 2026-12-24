@@ -43,7 +43,7 @@ function freePlace(free) {
   if (!ready.length) {
     const why = queued.slice(0, 3).map((t) => {
       const [first] = heldBy(t);
-      const reason = t.waiting ? `waits for ${numbered(t.after_task, t.after_title)}` : first ? `waits for ${after(first)}, ${first.files.length ? "which changes the same files" : "because its files are not known"}` : restText(t).replace(/^./, (c) => c.toLowerCase());
+      const reason = t.waiting ? waitsFor(t) : first ? `waits for ${after(first)}, ${first.files.length ? "which changes the same files" : "because its files are not known"}` : restText(t).replace(/^./, (c) => c.toLowerCase());
       return `${numbered(t.id, t.title)}: ${reason}.`;
     });
     return { title: `${place}, and nothing in the queue can start`, text: why.join("\n"), button: add };

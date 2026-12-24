@@ -486,6 +486,10 @@ independent: you can merge or drop each one on its own.
 - When a task builds on another one, set **Start from** to "after" that
   task (or `add --after ID`). It waits in the queue until the other task is
   done, then starts from that task's branch, so merging it brings in both.
+  If you archive the other task before it is done, this one does not start: run
+  that one again, or take it out of "Start after" in the tab Settings.
+- The project folder, the base branch and "Start after" are fixed as long as the
+  task has a branch. To begin anew with others, use **Delete the branch** first.
 - The board checks every finished, unmerged branch against its base branch
   and against the other finished branches of the same repository (with
   `git merge-tree`, which touches no files; git 2.38 or later). A card that

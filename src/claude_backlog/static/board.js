@@ -35,7 +35,7 @@ function marksOf(task) {
   if (task.needs === "decision") {
     add("amber", "question", `${plural(task.decisions, "decision")} for you${task.decision ? `: ${task.decision}` : ""}`, { tab: "decisions" });
   }
-  if (task.waiting) add("", "lock", `Waits for ${numbered(task.after_task, task.after_title)}`);
+  if (task.waiting) add("", "lock", capital(waitsFor(task)));
   const held = heldBy(task);
   for (const o of held) add("", "lock", `Waits for ${after(o)} (${o.files.length ? "same files" : "files unknown"})`, { title: o.files.join("\n") });
   const rest = restText(task);

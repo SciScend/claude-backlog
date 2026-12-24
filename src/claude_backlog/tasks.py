@@ -69,13 +69,12 @@ ENDS_REST = {"budget", "use_leftover"}
 # Fields fixed once the task has started, because its branch depends on them: as long
 # as it has a branch, also when a new round of attempts begins (to_dict, "fixed").
 FIXED_AFTER_START = {"project_dir", "base_branch", "after_task"}
-# A task that starts after another one may start once that one is in here.
-FINISHED = ("done", "archived")
 # The states that end a round of attempts. A task that leaves one of them begins a new
 # round, wherever it goes: with attempts at 0 the runner sets the old report aside.
 ENDED = ("done", "attention", "archived")
-NEW_ROUND = {"attempts": 0, "windows_used": None, "finished_at": None, "note": None}
-# The note of a task I paused while it ran (it is on hold).
+NEW_ROUND = {"attempts": 0, "windows_used": None, "finished_at": None, "note": None,
+             "paused": 0}
+# The note of a task I paused while it ran. It is only text: the column "paused" says it.
 PAUSED_NOTE = "paused by you"
 RUNNING = "the task is running; stop it first"
 # For _write: a task that runs is not changed.
@@ -168,8 +167,20 @@ def other_agent(agent: str) -> str:
 
 
 def is_paused(task) -> bool:
-    """Did I pause this task? Its note may go on with what is left in the worktree."""
-    return task["status"] == "hold" and (task["note"] or "").startswith(PAUSED_NOTE)
+    """Did I pause this task while it ran?"""
+    return task["status"] == "hold" and bool(task["paused"])
+
+
+def is_finished(task) -> bool:
+    """May a task that starts after this one start? It is done, or was when I archived
+    it."""
+    return task["status"] == "done" or (task["status"] == "archived"
+                                        and task["archived_from"] == "done")
+
+
+def is_given_up(task) -> bool:
+    """Was it archived before it was done? Then what starts after it waits in vain."""
+    return task["status"] == "archived" and not is_finished(task)
 
 
 def agent_of(task: dict, default_agent: str = "claude") -> str:
@@ -246,7 +257,7 @@ def waits_for(conn, task) -> dict | None:
     if not task.get("after_task"):
         return None
     row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task["after_task"],)).fetchone()
-    if row is None or row["status"] in FINISHED:
+    if row is None or is_finished(row):
         return None
     return to_dict(row)
 
@@ -275,6 +286,9 @@ def run_now_problem(conn, task) -> str | None:
     if task["status"] == "hold" and _not_ready(task):
         return _not_ready(task)
     before = waits_for(conn, task)
+    if before and is_given_up(before):
+        return (f"the task waits for \"{before['title']}\", which was archived before it "
+                "was done")
     if before:
         return f"the task waits for \"{before['title']}\" to finish first"
     if resting(task):
@@ -454,6 +468,9 @@ def _update(conn, task, changes, project) -> None:
                         "is done")
     if task["fixed"]:
         fixed = FIXED_AFTER_START & set(changes)
+        before = waits_for(conn, task)
+        if before and is_given_up(before) and not changes.get("after_task"):
+            fixed.discard("after_task")  # or the task could never go on
         if any((changes[key] or None) != task[key] for key in fixed):
             raise TaskError("the project, base branch and 'start after' are fixed once "
                             "a task has run"
@@ -539,7 +556,8 @@ def _move(conn, task, status, priority=None, index=None) -> None:
         fields.update(NEW_ROUND)
     if is_paused(task) and status == "queued":
         # It is not paused any more; the rest of the note still holds.
-        fields["note"] = task["note"][len(PAUSED_NOTE):].lstrip("; ") or None
+        fields["paused"] = 0
+        fields["note"] = (task["note"] or "").removeprefix(PAUSED_NOTE).lstrip("; ") or None
     _set(conn, task["id"], fields)
 
 
@@ -578,10 +596,7 @@ def claim(conn, task_id) -> dict | None:
 def set_status(conn, task_id, status, **fields) -> dict:
     if status not in STATUSES:
         raise TaskError(f"unknown status {status!r}")
-    fields = {"status": status, "updated_at": db.now(), **fields}
-    sets = ", ".join(f"{k} = ?" for k in fields)
-    with db.transaction(conn):
-        conn.execute(f"UPDATE tasks SET {sets} WHERE id = ?", (*fields.values(), task_id))
+    _write(conn, task_id, {"status": status, **fields})
     return get(conn, task_id)
 
 
@@ -595,6 +610,9 @@ def _set(conn, task_id, fields, where="") -> bool:
     """The same in a transaction of the caller."""
     fields = {**fields, "updated_at": db.now()}
     sets = ", ".join(f"{k} = ?" for k in fields)
+    if fields.get("status") == "archived":  # what it was, but for one archived already
+        sets += (", archived_from = CASE status WHEN 'archived' THEN archived_from "
+                 "ELSE status END")
     cur = conn.execute(f"UPDATE tasks SET {sets} WHERE id = ? {where}",
                        (*fields.values(), task_id))
     return cur.rowcount > 0
