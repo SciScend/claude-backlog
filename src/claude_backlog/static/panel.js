@@ -988,9 +988,10 @@ async function saveEdit() {
 // --- Changes ---------------------------------------------------------------------------------------------------------
 
 // The diff of the open task, and the file of it that is shown.
-let changes = { id: null, stamp: "", files: null, error: "", chosen: null, whole: false };
+const noChanges = () => ({ id: null, stamp: "", files: null, cut: false, error: "", chosen: null, whole: false });
+let changes = noChanges();
 
-const resetChanges = () => { changes = { id: null, stamp: "", files: null, error: "", chosen: null, whole: false }; };
+const resetChanges = () => { changes = noChanges(); };
 
 // A unified diff as files with numbered lines: [{name, added, removed, binary, lines}].
 function parseDiff(text) {
@@ -1051,19 +1052,23 @@ function renderChanges(body) {
     return;
   }
   if (!changes.files.length) {
-    empty("No changes yet.");
+    empty(changes.cut ? "The changes are too long to show here." : "No changes yet.");
     return;
   }
-  const sum = (key) => changes.files.reduce((total, f) => total + f[key], 0);
+  // The list of the task has all files, also those after the place where the diff is cut.
+  const all = changes.cut ? files : changes.files;
+  const sum = (key) => all.reduce((total, f) => total + (f[key] || 0), 0);
   const chosen = changes.files.find((f) => f.name === changes.chosen) || changes.files[0];
   const figures = (f) => (f.binary ? "binary" : `<span class="plus">+${f.added}</span> <span class="minus">-${f.removed}</span>`);
-  setHtml(body, `<div class="diff-head"><span>${plural(changes.files.length, "file")} changed</span><span class="mono">${figures({ added: sum("added"), removed: sum("removed") })}</span></div>
+  setHtml(body, `<div class="diff-head"><span>${plural(all.length, "file")} changed</span><span class="mono">${figures({ added: sum("added"), removed: sum("removed") })}</span></div>
+    ${changes.cut ? `<p class="line tone-amber diff-cut">${icon("alert")}<span>The diff is too long to show whole. Here are the first ${changes.files.length} of the ${all.length} files, and the last of these may miss its end.</span></p>` : ""}
     <div class="diff-files" role="group" aria-label="Changed files">${changes.files.map((f) => `<button type="button" data-key="file-${esc(f.name)}" data-file="${esc(f.name)}" aria-pressed="${f === chosen}" title="${esc(f.name)}"><span class="truncate"><bdi>${esc(f.name)}</bdi></span><span class="mono">${figures(f)}</span></button>`).join("")}</div>
     ${diffHtml(chosen)}`);
 }
 
 function diffHtml(file) {
   if (file.binary) return '<p class="hint">A binary file: there are no lines to show.</p>';
+  if (!file.lines.length && changes.cut && file === changes.files[changes.files.length - 1]) return '<p class="hint">The diff is cut before the lines of this file.</p>';
   if (!file.lines.length) return `<p class="hint">${file.from ? `Renamed from ${esc(file.from)}.` : "No lines changed."}</p>`;
   const lines = changes.whole ? file.lines : file.lines.slice(0, MOST_LINES);
   const rest = file.lines.length - lines.length;
@@ -1076,7 +1081,8 @@ function diffHtml(file) {
 async function loadDiff(id, stamp) {
   let found;
   try {
-    found = { files: parseDiff(await api("GET", taskPath(id, "/diff"))), error: "" };
+    const { text, cut } = await api("GET", taskPath(id, "/diff"));
+    found = { files: parseDiff(text), cut, error: "" };
   } catch (err) {
     found = { files: null, error: err.message };
   }

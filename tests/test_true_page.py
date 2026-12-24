@@ -196,3 +196,48 @@ $("dialog[open]").close();
 toast("after it");
 return [$("#toasts").isConnected, $$(".toast").map((t) => t.textContent)];""") == [
         True, ["over the list", "after it"]]
+
+
+# --- what is cut ----------------------------------------------------------------------
+
+
+def test_a_log_that_is_cut_says_so_and_can_be_read_whole(board):  # noqa: F811
+    cut, whole, whole_head = page(board, """
+change(one, { status: "done" });
+board.details[one].runs = [{ id: 5, started_at: 1000, ended_at: 1100 }];
+const all = "first\\nsecond\\nthird\\n";
+reply = (method, path) => {
+  if (!path.includes("/log?")) return undefined;
+  const asked = Number(new URLSearchParams(path.split("?")[1]).get("offset"));
+  const from = asked < 0 ? 0 : asked || 13;
+  const to = asked ? Math.min(from + 6, all.length) : all.length;
+  return { run: 5, text: all.slice(from, to), offset: to, cut: !asked,
+    more: to < all.length, running: false };
+};
+await update(); await open(one, "log"); await press("[data-log-full='1']");
+const cut = [text(".log"), text("#log-box .activity-head")];
+await press("[data-log-whole]"); await settle();
+return [cut, text(".log"), text("#log-box .activity-head")];""")
+    assert cut[0] == "third\n" and "beginning" in cut[1]
+    assert whole == "first\nsecond\nthird\n" and whole_head == ""
+
+
+def test_a_diff_that_is_cut_says_so(board):  # noqa: F811
+    cut, whole = page(board, """
+change(one, { status: "done", branch: "b" });
+board.details[one].files = ["a", "b", "c"].map((file) => ({ file, added: 1, removed: 0 }));
+const diff = `diff --git a/a b/a
+--- a/a
++++ b/a
+@@ -1 +1,2 @@
+ x
++y
+`;
+let cut = true;
+reply = (method, path) => (path.endsWith("/diff") ? { text: diff, cut } : undefined);
+await update(); await open(one, "changes");
+const first = text("#panel-body");
+cut = false; resetChanges(); renderPanel(); await settle();
+return [first, text("#panel-body")];""")
+    assert "3 files changed" in cut and "+3" in cut and "first 1 of" in cut
+    assert "1 file changed" in whole and "first 1 of" not in whole

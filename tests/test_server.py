@@ -7,7 +7,7 @@ import time
 import pytest
 from starlette.testclient import TestClient
 
-from claude_backlog import db, paths, settings, tasks
+from claude_backlog import db, paths, server, settings, tasks
 from claude_backlog.runner import Runner
 from claude_backlog.server import MAX_CHANGED_FILES, STATIC, Service, create_app
 from claude_backlog.usage import UsageCache
@@ -981,6 +981,36 @@ def test_a_running_task_says_until_when_nightshift_waits(client, plain_dir, back
     assert client.get(f"/api/tasks/{t['id']}").json()["waiting"]["reason"] == "weekly"
     conn.execute("UPDATE runs SET ended_at = 2")
     assert client.get(f"/api/tasks/{t['id']}/log").json()["waiting"] is None
+
+
+def test_a_long_log_says_that_it_is_cut_and_can_be_read_whole(
+        client, plain_dir, backlog_home, monkeypatch):
+    monkeypatch.setattr(server, "LOG_CHUNK", 1000)
+    conn = client.service.conn()
+    t = tasks.create(conn, "x", plain_dir)
+    path = backlog_home / "1.log"
+    whole = "".join(f"{n} \u20ac\u20ac\u20ac\n" for n in range(300))
+    conn.execute("INSERT INTO runs (task_id, started_at, ended_at, log_path) "
+                 "VALUES (?, 1, 2, ?)", (t["id"], str(path)))
+
+    def read(offset=None):
+        params = {} if offset is None else {"offset": offset}
+        return client.get(f"/api/tasks/{t['id']}/log", params=params).json()
+
+    path.write_text("short\n", encoding="utf-8")
+    assert (read()["text"], read()["cut"], read()["more"]) == ("short\n", False, False)
+    path.write_text(whole, encoding="utf-8")
+    end = read()
+    assert end["cut"] and not end["more"] and end["text"][0].isdigit()
+    assert whole.endswith("\n" + end["text"])
+    found, piece = "", read(-1)
+    while True:
+        assert not piece["cut"]
+        found += piece["text"]
+        if not piece["more"]:
+            break
+        piece = read(piece["offset"])
+    assert found == whole
 
 
 def test_the_running_time_leaves_the_waits_out(client, plain_dir, backlog_home):

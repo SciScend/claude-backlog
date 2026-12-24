@@ -106,10 +106,14 @@ const MOST_ROWS = 400;
 
 let logTab = null; // what the tab shows
 
+// The text of the full log. offset: where the next piece of it begins, 0 for the end of the
+// log and -1 for its start. cut: its beginning was left out. toStart: I asked for that.
+const noText = () => ({ text: "", offset: 0, cut: false, toStart: false, textRun: null, textRunning: false });
+
 // run: the attempt that I chose, null for the newest. shown: the attempt whose rows and
 // text these are.
 function resetLog() {
-  logTab = { run: null, shown: null, full: false, only: "all", rows: MOST_ROWS, activity: null, text: "", offset: 0, textRun: null, textRunning: false };
+  logTab = { run: null, shown: null, full: false, only: "all", rows: MOST_ROWS, activity: null, ...noText() };
 }
 
 function chooseRun(run) {
@@ -120,7 +124,7 @@ function chooseRun(run) {
 // Another attempt begins anew, also when it is the next one of a task that I watch.
 function showRun(run) {
   if (logTab.shown === run) return;
-  Object.assign(logTab, { shown: run, rows: MOST_ROWS, activity: null, text: "", offset: 0, textRun: null, textRunning: false });
+  Object.assign(logTab, { shown: run, rows: MOST_ROWS, activity: null, ...noText() });
   $("#log-box")?.replaceChildren();
 }
 
@@ -160,9 +164,10 @@ function drawLog() {
   if (showsFull()) {
     let pre = $(".log", box);
     if (!pre) {
-      box.replaceChildren(element('<pre class="log"></pre>'));
-      pre = box.firstElementChild;
+      box.replaceChildren(element('<div class="activity-head"></div>'), element('<pre class="log"></pre>'));
+      pre = $(".log", box);
     }
+    setHtml($(".activity-head", box), logTab.cut ? '<p class="hint">The log is long: its beginning is not here. <button type="button" class="btn small" data-key="log-whole" data-log-whole>Show it from the start</button></p>' : "");
     const text = logTab.text || (logTab.textRun ? "No log yet." : "Reading the log...");
     if (pre.textContent !== text) pre.textContent = text;
   } else {
@@ -182,7 +187,12 @@ function drawLog() {
     setChildren(list, rows);
     steadyPulses(list);
   }
-  if (following) box.scrollTop = box.scrollHeight;
+  if (showsFull() && logTab.toStart) {
+    box.scrollTop = 0;
+    if (logTab.text) logTab.toStart = false;
+  } else if (following) {
+    box.scrollTop = box.scrollHeight;
+  }
 }
 
 async function readLog() {
@@ -196,28 +206,36 @@ async function readLog() {
     const { activity } = tab;
     const changed = await activity.update();
     if (!same() || activity !== tab.activity) return;
-    if (showsFull()) await readFullLog(tab, id, run);
+    if (showsFull()) await readFullLog(tab, id);
     if (!same()) return;
     if (changed && !activity.known) renderPanel(); // there is only the full log
     else if (changed || showsFull()) drawLog();
   } catch (err) { /* the next turn tries again */ }
 }
 
-async function readFullLog(tab, id, run) {
+// Reads the log to its end, a piece at a time. What I choose meanwhile (another attempt,
+// the start of the log) begins anew here.
+async function readFullLog(tab, id) {
   if (tab.reading) return;
   tab.reading = true;
   try {
-    const params = new URLSearchParams({ run });
-    if (tab.offset) params.set("offset", tab.offset);
-    const data = await api("GET", `${taskPath(id, "/log")}?${params}`);
-    if (run !== tab.shown) return;
-    tab.text += data.text;
-    tab.offset = data.offset;
-    tab.textRun = data.run;
-    tab.textRunning = data.running;
+    for (let more = true; more && tab === logTab;) {
+      const { shown: run, offset } = tab;
+      const params = new URLSearchParams({ run });
+      if (offset) params.set("offset", offset);
+      const data = await api("GET", `${taskPath(id, "/log")}?${params}`);
+      if (run !== tab.shown || offset !== tab.offset) continue;
+      tab.text += data.text;
+      tab.offset = data.offset;
+      tab.cut = tab.cut || data.cut;
+      tab.textRun = data.run;
+      tab.textRunning = data.running;
+      more = data.more;
+    }
   } finally {
     tab.reading = false;
   }
+  if (tab === logTab && openTab === "log" && showsFull()) drawLog();
 }
 
 setInterval(() => {
@@ -234,7 +252,9 @@ function logClick(target) {
   if (on("log-more")) logTab.rows += MOST_ROWS;
   const start = on("log-start");
   if (start) logTab.activity = new Activity(openTaskId, logTab.shown, true);
-  if (!full && !only && !on("log-more") && !start) return false;
+  const whole = on("log-whole");
+  if (whole) Object.assign(logTab, noText(), { offset: -1, toStart: true });
+  if (!full && !only && !on("log-more") && !start && !whole) return false;
   if (full || only) {
     const box = $("#log-box");
     box.replaceChildren(); // the other list begins at its end

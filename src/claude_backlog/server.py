@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import codecs
 import contextlib
 import datetime
 import hashlib
@@ -954,10 +955,10 @@ def answer_questions(request, data):
 
 def task_diff(request, _):
     task = tasks.get(_svc(request).conn(), request.path_params["task_id"])
-    if not (task["branch"] and task["repo_root"]):
-        return PlainTextResponse("")
-    return PlainTextResponse(gitops.diff(task["repo_root"], task["base_commit"],
-                                         task["branch"]))
+    text, cut = "", False
+    if task["branch"] and task["repo_root"]:
+        text, cut = gitops.diff(task["repo_root"], task["base_commit"], task["branch"])
+    return {"text": text, "cut": cut}
 
 
 def _asked_run(request):
@@ -986,26 +987,36 @@ def task_activity(request, _):
 
 
 def task_log(request, _):
+    """A piece of an attempt's log from ``offset`` on, and whether there is ``more``.
+    Without an offset it is the end of the log, and ``cut`` says whether something is
+    before it; -1 reads from the start."""
     row = _asked_run(request)
     if row is None or not row["log_path"]:
-        return {"run": None, "text": "", "offset": 0}
+        return {"run": None, "text": "", "offset": 0, "cut": False, "more": False}
     offset = int(request.query_params.get("offset", 0) or 0)
     path = Path(row["log_path"])
-    text = ""
+    text, cut, more = "", False, False
     try:
         size = path.stat().st_size
         if offset == 0 and size > LOG_CHUNK:
-            offset = size - LOG_CHUNK
+            offset, cut = size - LOG_CHUNK, True
         with open(path, "rb") as f:
-            f.seek(offset)
+            f.seek(max(0, offset))
+            if cut:
+                f.readline(LOG_CHUNK // 2)  # the rest of a line
             data = f.read(LOG_CHUNK)
-        text = data.decode("utf-8", errors="replace")
-        offset += len(data)
+            offset = f.tell()
+        more = offset < size
+        # A character on the border of two pieces comes whole with the next one.
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        text = decoder.decode(data, final=not more)
+        offset -= len(decoder.getstate()[0])
     except OSError:
         pass
     running = row["ended_at"] is None
     now = time.time()
     return {"run": row["id"], "text": text, "offset": offset, "running": running,
+            "cut": cut, "more": more,
             "waiting": read_wait(path) if running else None,
             # The time the attempt worked, without its waits, at worked_at.
             "worked": (worked_seconds(path, row["started_at"], now) if running

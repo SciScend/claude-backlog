@@ -653,10 +653,21 @@ def test_a_name_that_is_not_ascii_is_shown_as_it_is(client, repo, plain_git):  #
     (worktree / NOT_ASCII).write_text("new\n")
     git(worktree, "add", ".")
     git(worktree, "commit", "-q", "-m", "work")
-    diff = client.get(f"/api/tasks/{task['id']}/diff").text
+    diff = client.get(f"/api/tasks/{task['id']}/diff").json()["text"]
     assert f"+++ b/{NOT_ASCII}\n" in diff
     [file] = client.get(f"/api/tasks/{task['id']}").json()["files"]
     assert file["file"] == NOT_ASCII
+
+
+def test_a_diff_that_is_too_long_says_that_it_is_cut(client, repo, monkeypatch):  # noqa: F811
+    task = finished(client.service.conn(), repo, "one", {"long.txt": "line\n" * 100})
+    path = f"/api/tasks/{task['id']}/diff"
+    whole = client.get(path).json()
+    monkeypatch.setattr(gitops, "MAX_DIFF_BYTES", 203)
+    cut = client.get(path).json()
+    assert (whole["cut"], cut["cut"]) == (False, True)
+    assert whole["text"].startswith(cut["text"]) and len(cut["text"]) <= 203
+    assert cut["text"].endswith("+line\n")
 
 
 def test_conflicts_in_a_file_whose_name_is_not_ascii(repo, plain_git):

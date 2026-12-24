@@ -465,13 +465,14 @@ def diff_stat(repo_root, base_commit, branch) -> list[dict]:
     return files
 
 
-def diff(repo_root, base_commit, branch) -> str:
+def diff(repo_root, base_commit, branch) -> tuple[str, bool]:
+    """What a branch changed, and whether that was cut because it is too long."""
     if not (base_commit and branch_exists(repo_root, branch)):
-        return ""
+        return "", False
     out = git("diff", base_commit, branch, cwd=repo_root, check=False)
-    if len(out) > MAX_DIFF_BYTES:
-        out = out[:MAX_DIFF_BYTES] + "\n\n[diff truncated]\n"
-    return out
+    if len(out) <= MAX_DIFF_BYTES:
+        return out, False
+    return out[:out.rfind("\n", 0, MAX_DIFF_BYTES) + 1], True
 
 
 def remove_worktree(repo_root, path) -> None:
