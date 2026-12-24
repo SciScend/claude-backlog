@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 - unreleased
+## 1.1.0 - 2026-12-24
 
 - `-w` no longer turns on `--no-overshoot`: it refused a start within 8 points of the
   ceiling. A run with `-w` now starts windows that it refused before; give
@@ -200,7 +200,7 @@
 ## 1.0.0 - never tagged
 
 The first public version, installed from the former repository `claude-nightshift`
-(now archived). It has no tag; the first tagged release will be 1.1.0 or later.
+(now archived). It has no tag; the first tagged release is 1.1.0.
 
 - Runs a Claude Code task across 5-hour limits: waits for the reset and resumes.
 - Weekly budget: `--threshold`, `--max-windows N` and `--max-windows auto --horizon`.

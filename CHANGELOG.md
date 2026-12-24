@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 - unreleased
+## 0.1.0 - 2026-12-24
 
 First version: a backlog board for Claude Code (and Codex) on Linux with systemd.
 

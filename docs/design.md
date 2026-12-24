@@ -1,7 +1,7 @@
 # claude-backlog - design
 
 Status: reviewed (2026-10-18) and implemented: phase 1 (section 11) and what the
-decisions of section 14 added since. Version 0.1.0 is not released yet.
+decisions of section 14 added since. Version 0.1.0 was released on 2026-12-24.
 
 This version replaces the CLI-only draft of 2026-10-17. It keeps what was
 good there (claude-nightshift as the engine, the unattended preamble,
