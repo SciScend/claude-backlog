@@ -856,6 +856,15 @@ def test_settings_take_parallel_tasks_and_budgets(client):
     assert client.put("/api/settings", json={"budget": "lots"}).status_code == 400
 
 
+@pytest.mark.parametrize("port, status", [
+    (1023, 400), (1024, 200), (65534, 200), (65535, 400), (99999999, 400), (-1, 400)])
+def test_the_port_and_the_phone_port_after_it_must_exist(client, port, status):
+    r = client.put("/api/settings", json={"port": port})
+    assert r.status_code == status
+    saved = client.get("/api/state").json()["settings"]["port"]
+    assert saved == (port if status == 200 else 8765)
+
+
 def test_a_changed_budget_reaches_a_running_task(client, plain_dir):
     from claude_backlog import paths
     conn = client.service.conn()

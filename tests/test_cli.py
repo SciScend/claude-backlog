@@ -72,7 +72,7 @@ def test_go_without_the_service(conn, monkeypatch):
 
     from claude_backlog import settings
 
-    settings.update(conn, {"port": 1})  # nothing listens there
+    settings.update(conn, {"port": 1024})  # nothing listens there
     with pytest.raises(SystemExit, match="no service runs"):
         cli.main(["go"])
 
@@ -98,6 +98,16 @@ def test_unit_file_runs_this_python_with_path():
     assert "KillMode=mixed" in unit
     assert "WantedBy=default.target" in unit
     assert "http://127.0.0.1:8765/" in desktop_text(8765)
+
+
+def test_unit_file_keeps_spaces_and_percent_signs():
+    from claude_backlog.install import unit_text
+
+    unit = unit_text(python="/opt/my py%h/python",
+                     path_env='/usr/bin:/mnt/c/Program Files/x:/100%/bin:/q"q:/b\\b')
+    assert 'ExecStart="/opt/my py%%h/python" -m claude_backlog serve\n' in unit
+    assert ('Environment="PATH=/usr/bin:/mnt/c/Program Files/x:/100%%/bin:/q\\"q:/b\\\\b"\n'
+            in unit)
 
 
 def test_report_quotes_summaries(conn, plain_dir, backlog_home):

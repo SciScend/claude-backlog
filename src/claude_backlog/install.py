@@ -40,6 +40,15 @@ def desktop_path() -> Path:
     return _data_home() / "applications" / "claude-backlog.desktop"
 
 
+def _unit_value(text) -> str:
+    """``text`` as one word of a unit file: "%" begins a specifier there, and a
+    space ends the word outside quotes."""
+    text = str(text).replace("%", "%%")
+    if not any(c.isspace() or c in "\"'\\" for c in text):
+        return text
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def unit_text(python=None, path_env=None) -> str:
     python = python or sys.executable
     path_env = path_env if path_env is not None else os.environ.get("PATH", "")
@@ -48,10 +57,10 @@ Description=claude-backlog: board and runner for unattended Claude Code tasks
 After=network-online.target
 
 [Service]
-ExecStart={python} -m claude_backlog serve
+ExecStart={_unit_value(python)} -m claude_backlog serve
 # A user service does not see the login shell's PATH; claude and git must be
 # found as they are in a terminal.
-Environment=PATH={path_env}
+Environment={_unit_value(f"PATH={path_env}")}
 Restart=on-failure
 RestartSec=5
 # Stop only the service itself at first; it stops the running task cleanly

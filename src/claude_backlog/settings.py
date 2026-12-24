@@ -133,6 +133,9 @@ def _validate(key, value):
             raise ValueError("window_limit must be more than 0 and at most 100")
         if key in ("away_minutes", "max_windows", "parallel") and value < 1:
             raise ValueError(f"{key} must be at least 1")
+        # Below 1024 only root may listen, and the phone port is the next one.
+        if key == "port" and not 1024 <= value <= 65534:
+            raise ValueError("port must be between 1024 and 65534")
         value = type(default)(value)
     elif isinstance(default, list):
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
