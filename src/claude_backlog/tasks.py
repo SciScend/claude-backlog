@@ -65,7 +65,7 @@ EDITABLE = {"title", "prompt", "priority", "model", "effort", "max_windows", "bu
 # from the task's limits file (design section 4, "Ceilings and budgets").
 RUNNING_EDITABLE = {"budget", "use_leftover", "max_windows"}
 # A change to one of these lets a resting task try again at once.
-ENDS_REST = {"budget", "use_leftover"}
+ENDS_REST = {"budget", "use_leftover", "model"}
 # Fields fixed once the task has started, because its branch depends on them.
 FIXED_AFTER_START = {"project_dir", "base_branch", "after_task"}
 # A task that starts after another one may start once that one is in here.
@@ -246,7 +246,8 @@ def waits_for(conn, task) -> dict | None:
 
 
 def resting(task, now=None) -> bool:
-    """Does the task rest until its weekly budget allows it again?"""
+    """Does the task rest until its weekly budget, or the weekly limit of its
+    model, allows it again?"""
     return bool(task.get("rest_until")) and task["rest_until"] > (now or time.time())
 
 
@@ -273,8 +274,9 @@ def run_now_problem(conn, task) -> str | None:
         return f"the task waits for \"{before['title']}\" to finish first"
     if resting(task):
         ends = datetime.datetime.fromtimestamp(task["rest_until"])
-        return ("the task has spent its weekly budget and rests until "
-                f"{ends:%a %d %b %H:%M}; raise its budget to run it now")
+        return ("the task has reached its weekly budget or the weekly limit of its "
+                f"model and rests until {ends:%a %d %b %H:%M}; raise its budget or "
+                "change its model to run it now")
     return None
 
 
@@ -482,7 +484,7 @@ def update(conn, task_id, changes: dict) -> dict:
         clean["draft_error"] = None  # written by hand instead
         clean["draft_retry_at"] = None
     if task["rest_until"] and ENDS_REST & set(clean):
-        # A new budget: try again at once.
+        # A new budget or model: try again at once.
         clean["rest_until"] = None
     if not clean:
         return task

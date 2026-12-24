@@ -38,7 +38,7 @@ function freePlace(free) {
   if (runner.stop_mode === "after") return { title: place, text: "Nothing new starts: the queue stops after what runs now." };
   if (runner.until && runner.until < nowSeconds()) return { title: place, text: `Nothing new starts after ${when(runner.until)}.` };
   if (runner.paused_until) {
-    return { title: place, text: runner.pause_reason === "budget" ? `The tasks left have spent their budgets. The first tries again ${when(runner.paused_until)}.` : `The weekly usage could not be read. It tries again at ${when(runner.paused_until)}.` };
+    return { title: place, text: runner.pause_reason === "budget" ? `The tasks left wait for their weekly budget or model limit. The first tries again ${when(runner.paused_until)}.` : `The weekly usage could not be read. It tries again at ${when(runner.paused_until)}.` };
   }
   if (!ready.length) {
     const why = queued.slice(0, 3).map((t) => {

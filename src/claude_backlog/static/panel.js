@@ -542,7 +542,7 @@ function limitsLink(text) {
 }
 
 // The notes of a task that a limit of its own or of the week stopped.
-const LIMIT_NOTE = /^(?:Not finished after \d+ five-hour windows?[.] Run again to continue[.]|weekly budget spent|the week is used up|weekly ceiling reached[^;]*)(; )?/;
+const LIMIT_NOTE = /^(?:Not finished after \d+ five-hour windows?[.] Run again to continue[.]|weekly budget (?:spent|or model limit reached)|the week is used up|weekly ceiling reached[^;]*)(; )?/;
 
 // What a task waits for or was stopped by, in the words of its card, and what
 // its note says besides; null when there is no such thing. "usage": it is a

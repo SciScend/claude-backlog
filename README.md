@@ -265,8 +265,8 @@ is not finished keeps its place in the queue; tasks do not take turns.
 The queue stops when the week is used up, when it is
 empty, when claude-backlog was updated and the service not restarted yet, or
 when you press **Stop after this task** or **Stop now**. When
-the tasks left have spent their budgets, it waits for the first one that
-may go on.
+the tasks left have spent their budgets, or their model is at its weekly
+limit, it waits for the first one that may go on.
 
 To stop one task without stopping the queue, press **Pause** on its card:
 it goes On hold, marked "Paused by you", and the other tasks go on. Its

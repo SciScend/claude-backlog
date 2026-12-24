@@ -29,6 +29,7 @@ __all__ = [
     "codex_event",
     "is_limit_message",
     "record_session_id",
+    "refused_limit",
     "run_session",
     "set_session_file",
     "usage_from_rate_limit_event",
@@ -105,6 +106,11 @@ class SessionResult:
         # end with a "success" result after that, e.g. when background agents
         # report back, so the last result alone does not tell.
         self.limit_seen = False
+        # Which limit refused the session last, as the stream names it
+        # (``five_hour``, ``seven_day``, ``seven_day_opus`` ...), and when it
+        # resets (epoch seconds); None when it did not say.
+        self.refused_type = None
+        self.refused_resets = None
         self.duration = 0.0  # wall-clock seconds the claude process ran
         # Did Claude answer at all? A resume that fails at start-up does not.
         self.assistant_seen = False
@@ -203,6 +209,17 @@ def usage_from_rate_limit_event(event):
         status=info.get("status"),
         source="stream",
     )
+
+
+def refused_limit(event):
+    """The limit that a rejected ``rate_limit_event`` names, and when it
+    resets: ``(type, epoch seconds)``, each None when it does not say."""
+    info = event.get("rate_limit_info") or {}
+    kind = info.get("rateLimitType")
+    if not isinstance(kind, str):
+        kind = None
+    window = (info.get("unifiedWindows") or {}).get(kind) or {}
+    return kind, _reset_epoch(info.get("resetsAt")) or _reset_epoch(window.get("resetsAt"))
 
 
 def is_limit_message(event) -> bool:
@@ -475,11 +492,12 @@ def _read_output(proc, session, collected, structured, ledger) -> None:
             session.session_id = event["session_id"]
 
         if etype == "rate_limit_event":
+            if (event.get("rate_limit_info") or {}).get("status") == "rejected":
+                session.limit_seen = True
+                session.refused_type, session.refused_resets = refused_limit(event)
             usage = usage_from_rate_limit_event(event)
             if usage:
                 session.usage = usage
-                if usage.status == "rejected":
-                    session.limit_seen = True
                 if ledger:
                     ledger.observe(usage)
             continue

@@ -656,6 +656,11 @@ Gate open: 7-day usage 22.0%, run ceiling 39.3%, window 1/2</code></pre>
               <td><code>--task-budget</code> is spent (exit <code>7</code>).</td>
             </tr>
             <tr data-sev="budget">
+              <td>The weekly limit of this model is reached (seven_day_opus); try again at &lt;time&gt;</td>
+              <td><span class="sev sev-budget">budget</span></td>
+              <td>Claude refused the session, and only this model is used up (exit <code>7</code>). A task with another model can run.</td>
+            </tr>
+            <tr data-sev="budget">
               <td>5-hour window limit reached. Resuming at &lt;time&gt;</td>
               <td><span class="sev sev-budget">wait</span></td>
               <td>Not a stop: <code>--window-threshold</code> leaves the rest of the window for you; the session goes on after the reset.</td>
@@ -678,11 +683,11 @@ Gate open: 7-day usage 22.0%, run ceiling 39.3%, window 1/2</code></pre>
             <tr><td><code>0</code></td><td>The task completed.</td></tr>
             <tr><td><code>1</code></td><td>Failed: Claude error, retries exhausted, or the API down for an hour of waiting.</td></tr>
             <tr><td><code>2</code></td><td>Usage error: bad arguments, unreadable or empty <code>--task-file</code>.</td></tr>
-            <tr><td><code>3</code></td><td>Weekly limit: <code>--threshold</code> reached. Nothing else should start this week.</td></tr>
+            <tr><td><code>3</code></td><td>Weekly limit: <code>--threshold</code> reached, or Claude refused a session at the limit of the whole week. Nothing else should start this week.</td></tr>
             <tr><td><code>4</code></td><td>Run budget spent (<code>-w N</code>, <code>-w auto</code> or <code>--spend</code>), task not finished. Run it again later.</td></tr>
             <tr><td><code>5</code></td><td>Weekly usage could not be read (after an hour of waiting); no session started.</td></tr>
             <tr><td><code>6</code></td><td>The week ended: the weekly limit reset after <code>--week-of</code> (with <code>--next-threshold</code>: a second time).</td></tr>
-            <tr><td><code>7</code></td><td>The task's weekly budget (<code>--task-budget</code>) is spent. Let it rest until the <code>retry_at</code> in <code>--runs-json</code>.</td></tr>
+            <tr><td><code>7</code></td><td>The task's weekly budget (<code>--task-budget</code>) is spent, or Claude refused a session at the weekly limit of this model. Let it rest until the <code>retry_at</code> in <code>--runs-json</code>.</td></tr>
             <tr><td><code>130</code></td><td>Interrupted.</td></tr>
           </tbody>
         </table>

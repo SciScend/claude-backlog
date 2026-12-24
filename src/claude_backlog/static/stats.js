@@ -6,7 +6,7 @@ const PERIODS = [[7, "7 days"], [30, "30 days"], [90, "90 days"], [0, "All"]];
 
 const OUTCOME_NAMES = {
   done: "Finished", running: "Running now", windows: "Windows used up", attention: "Did not finish", limit: "Week used up",
-  budget: "Weekly budget spent", "window-budget": "5-hour budget spent", "usage-unknown": "Usage not readable",
+  budget: "Weekly budget or model limit reached", "window-budget": "5-hour budget spent", "usage-unknown": "Usage not readable",
   "week-ended": "The week ended", deferred: "Goes on later", interrupted: "Stopped", paused: "Paused",
   asked: "Stopped to ask you", error: "Internal error",
 };

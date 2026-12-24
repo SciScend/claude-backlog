@@ -140,6 +140,9 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   the task got at least half of it. Run again starts a new count.
 - The limits can change while a task runs. What a task used is an estimate and is shown
   with a tilde ("~4% of 25%").
+- A task whose model is at a weekly limit of its own (Claude has one for some models)
+  rests until that resets, and tasks with another model go on. It tries again at once
+  when you give it another model.
 - When the usage cannot be read, nothing starts; the queue tries again after 30
   minutes, up to 3 times.
 

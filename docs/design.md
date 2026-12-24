@@ -173,9 +173,10 @@ SciScend/claude-nightshift repository is archived and points here.
 files, never in its log text:
 
 - Options: what the runner passes (section 6, step 4).
-- Exit codes: section 6, step 5. `7` is the task's weekly budget. `8`
-  (protocol 3) is nightshift's 5-hour budget of a task (`--window-budget`),
-  which backlog does not use (section 14, item 16).
+- Exit codes: section 6, step 5. `7` is the task's weekly budget, or the
+  weekly limit of its model (below, change 16). `8` (protocol 3) is
+  nightshift's 5-hour budget of a task (`--window-budget`), which backlog
+  does not use (section 14, item 16).
 - Files nightshift reads or writes for backlog: the limits file
   (`--limits-file`, read again during the run), the status file
   (`--status-file`), the session file (`--session-file`) and the events
@@ -313,6 +314,12 @@ Changes backlog needed from nightshift so far, all made in nightshift:
      counts for `--max-retries`. The events file does not name this wait.
    - The prompt goes to both agents on stdin: an argument has at most 128 KB, and
      every user of the computer can read it.
+16. Which limit refused a session (no change of the protocol). Claude names it in its
+   output, with its reset time. The 5-hour limit is waited out as before. The limit of
+   the whole week ends the run with exit `3`. The weekly limit of one model ends it with
+   exit `7` and its reset time in the ledger: the task rests, and tasks with another
+   model go on. Before, nightshift took each of them for the 5-hour limit and started a
+   session at every 5-hour reset, only to be refused again.
 
 ## 3. The board
 
@@ -1607,6 +1614,7 @@ A pool without a 5-hour window (some Codex plans) has no 5-hour rules.
 | Weekly line, some of it kept for me | waits in its slot (`reserve`) until the plan leaves 2 points free; with a value set by hand, until the weekly reset | at that time, or when I change the value |
 | The week is used up (less than 2 points would be free with nothing kept: above 97% with the default margin) | exit `3`, back to the queue; the queue stops | after the reset, with Run now or when I am away |
 | The task's weekly budget | exit `7`, rests; the next task starts | at the weekly reset; with "Use what I leave unused" it does not stop here |
+| The weekly limit of the task's model (Claude has one for some models) | exit `7`, rests; the next task starts | when that limit resets, or when I give the task another model |
 
 **The budget** counts how much the week's usage rose while the task
 worked, over all its attempts since the weekly reset. nightshift's ledger
@@ -1635,7 +1643,7 @@ session, every 15 seconds during one and every 30 seconds while it waits
 for a ceiling (`--limits-file`): a lower ceiling stops a running session,
 a higher one ends the wait, and so does a lower "keep for me" or going back to
 automatic. A changed
-budget wakes a resting task. Only a queue that has stopped does not start by
+budget or model wakes a resting task. Only a queue that has stopped does not start by
 itself when there is more room: the board then says to press Run now.
 
 All of it is nightshift's to measure and enforce (section 2): backlog
@@ -1807,7 +1815,7 @@ The service does not restart itself: that would interrupt the tasks that run.
 | `agent`, `current_agent` | who does the task: `claude`, `codex` or `either`, empty means the setting; and which of the two an `either` task uses now (section 15) |
 | `use_leftover` | 1 when the task may use what I leave unused (section 4, "Ceilings and budgets") |
 | `resume_session` | 1 or 0: the task's own "Continue the previous session"; empty means "use the setting" (section 6, "Continuing the session") |
-| `rest_until` | when a task whose weekly budget is spent may try again, or empty |
+| `rest_until` | when a task whose weekly budget is spent, or whose model is at its weekly limit, may try again, or empty |
 | `paused` | 1 when I paused the task (section 4, "Pausing one task"). Schema 27 fills it from the note, which until then was the only place that said it; the board still reads the note |
 | `attempts` | attempts counted so far; history, not a limit |
 | `created_at`, `updated_at`, `finished_at`, `seen_at` | `seen_at` drives the "new" mark |
@@ -2260,11 +2268,11 @@ one. The database is the only source of truth; files are not watched.
 | `0`, no `SUMMARY.md` | ended without finishing the convention | attention | next task |
 | `1` | failure: Claude error, retries used up, the API down for more than an hour, session interrupted from outside again and again (section 2, change 9) | attention | next task |
 | `2` | bad arguments | attention | next task |
-| `3` | the week is used up: under 2 points would be free with nothing kept for me | queued (deferred, keeps its place) | **stop** |
+| `3` | the week is used up: under 2 points would be free with nothing kept for me, or Claude refused a session at the limit of the whole week | queued (deferred, keeps its place) | **stop** |
 | `4` | the task's 5-hour windows are used up, unfinished | attention, "Not finished after N five-hour windows. Run again to continue." | next task |
 | `5` | usage unreadable (new in nightshift) | queued (not counted) | **pause** 30 minutes and go on; **stop** after 3 in a row |
 | `6` | the weekly limit reset since `--week-of` (backlog no longer passes it) | queued (not counted) | **stop** |
-| `7` | the task's weekly budget is spent (and it may not use what I leave unused) | queued (not counted), rests until the time nightshift gives | next task |
+| `7` | the task's weekly budget is spent (and it may not use what I leave unused), or Claude refused a session at the weekly limit of its model | queued (not counted), rests until the time nightshift gives | next task |
 | `130` | stopped by me, or because I came back | queued (not counted) | **stop** |
 | `130` after Pause | I paused this task | hold, "paused by you" (not counted) | next task |
 | other | killed or crashed (or `8`, a 5-hour budget, which backlog never passes) | attention | next task |
@@ -3355,8 +3363,8 @@ it acts on exit codes only:
 - The task starts with its **current agent**: the agent of its last
   attempt, or `default_agent` for the first one. The run records it.
 - When nightshift exits `3` (that pool's week is used up), `7`
-  (the task's weekly budget in that pool is spent) or `5` (that pool's usage cannot
-  be read) for it, the task's current agent becomes the other one, and
+  (the task's weekly budget in that pool is spent, or its model is at its
+  weekly limit) or `5` (that pool's usage cannot be read) for it, the task's current agent becomes the other one, and
   the task goes back to the queue without counting an attempt. It starts
   again at its place in the queue, with the other agent. A task that must rest (exit
   `7`) does not rest when the other agent may still take it.

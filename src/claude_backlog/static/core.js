@@ -563,7 +563,7 @@ function waitText(wait) {
 // Which limit a queued task waits for, and when it tries again.
 function restText(task) {
   if (task.status !== "queued") return "";
-  if (task.rest_until && task.rest_until > nowSeconds()) return `Weekly budget spent; tries again ${when(task.rest_until)}`;
+  if (task.rest_until && task.rest_until > nowSeconds()) return `Weekly budget or model limit reached; tries again ${when(task.rest_until)}`;
   // The second form is from before 2026-12-23, in notes that are kept.
   if (/^(the week is used up|weekly ceiling reached)/.test(task.note || "")) {
     return `The week is used up; goes on after the reset with Run now${state.settings.away_enabled ? ", or when you are away" : ""}`;

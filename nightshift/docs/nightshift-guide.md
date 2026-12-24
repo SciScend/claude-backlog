@@ -397,6 +397,7 @@ enforced — always the *lower* of your threshold and the auto allowance.
 | `the usage endpoint is rate limited (HTTP 429)` or `could not be reached (network). Asking again in ~N minutes` | Not a stop: the endpoint is busy or the network is down. The gate waits 5, 10, 15, 15 ... minutes (up to 15 if the endpoint's `Retry-After` asks for longer) and gives up after an hour. An expired access token gets 429 too: nightshift refreshes it first with one tiny `claude -p` call. |
 | `... would reach the X% kept for you ... Looking again at <time>` | Not a stop: `--keep` or `--reserve` keeps part of the week for you, and that part shrinks as the week goes by (a `--keep PCT` holds until the reset). |
 | `this task spent X% of the week, its budget is Y%; try again at <time>` | `--task-budget` is spent (exit `7`). |
+| `The weekly limit of this model is reached (seven_day_opus); try again at <time>` | Claude refused the session, and only this model is used up (exit `7`). A task with another model can run. |
 | `5-hour window limit reached. Resuming at <time>` | Not a stop: `--window-threshold` leaves the rest of the window for you; the session goes on after the reset. |
 | `The Claude session was interrupted from outside, not by nightshift` | Another process sent `claude` SIGINT or SIGTERM. The same session is continued, at most twice in a row; after that the run fails (exit `1`). |
 | `Transient error ... Retrying in Ns` | Not a stop: the API is down or overloaded (HTTP 500, 502, 503, 529) or refuses the connection. The same session goes on after 1, 2, 3, 4, 5, 5 ... minutes; after an hour of waiting without an answer the run fails (exit `1`). |
@@ -410,11 +411,11 @@ why the run stopped, so a script can decide what to do next:
 | `0` | The task completed. | Mark it done. |
 | `1` | Failed: Claude exited with an error, `--max-retries` ran out, the API stayed down for an hour of waiting, or the Claude session was interrupted from outside three times in a row (it is continued twice). | Look at the log. |
 | `2` | Usage error: bad arguments (argparse), unreadable or empty `--task-file`. | Fix the command. |
-| `3` | Weekly limit: `--threshold` reached (also by `--hard-stop`). No budget left this week. | Stop; nothing else should start either. |
+| `3` | Weekly limit: `--threshold` reached (also by `--hard-stop`), or Claude refused a session at the limit of the whole week. No budget left this week. | Stop; nothing else should start either. |
 | `4` | Run budget spent: the `-w N` window count, the `-w auto` run ceiling or `--spend`, task not finished. | Run it again later; it resumes from the status file. |
 | `5` | Weekly usage could not be read (a rate-limited or unreachable endpoint after an hour of waiting), so no session was started. | Stop; it is an environment problem (login, network), not the task. |
 | `6` | The week ended: the weekly limit reset after `--week-of` (with `--next-threshold`: reset a second time). | Stop; start again when you want to spend the new week. |
-| `7` | The task's weekly budget (`--task-budget`) is spent (with `--use-leftover`: and nothing of the `--reserve` is released for it). | Let the task rest until the `retry_at` the ledger gives (`--runs-json`), and run other tasks meanwhile. |
+| `7` | The task's weekly budget (`--task-budget`) is spent (with `--use-leftover`: and nothing of the `--reserve` is released for it), or Claude refused a session at the weekly limit of this model. | Let the task rest until the `retry_at` the ledger gives (`--runs-json`), and run other tasks meanwhile. |
 | `8` | The task's 5-hour budget (`--window-budget`) is spent in this window. | The same: `retry_at` is just after the window's reset. |
 | `130` | Interrupted (Ctrl-C). | Stop. |
 
