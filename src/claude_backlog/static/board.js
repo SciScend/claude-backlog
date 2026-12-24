@@ -316,10 +316,10 @@ function askOverlap(task, overlap) {
   const one = overlap.length === 1;
   $("#overlap-body").innerHTML = `<p><strong>${esc(numbered(task.id, task.title))}</strong></p>${about.join("")}
     <p class="hint"><b>Start now</b>: each task works on its own branch, so nothing breaks, but merging both may give a conflict to resolve.</p>
-    <p class="hint">${task.attempts
+    <p class="hint">${task.fixed
     ? "It cannot be set to start after another task any more, because it has run before."
     : `<b>${one ? "Start after it" : "Start after ..."}</b>: it waits until that task is done and starts from its branch.`}</p>`;
-  $("#overlap-after").innerHTML = task.attempts ? "" : overlap.map((o) => `<button class="btn" value="${esc(o.task_id)}" type="submit">${one ? "Start after it" : `Start after ${esc(after(o))}`}</button>`).join("");
+  $("#overlap-after").innerHTML = task.fixed ? "" : overlap.map((o) => `<button class="btn" value="${esc(o.task_id)}" type="submit">${one ? "Start after it" : `Start after ${esc(after(o))}`}</button>`).join("");
   dialog.returnValue = "";
   dialog.showModal();
   return new Promise((resolve) => {

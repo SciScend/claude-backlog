@@ -66,7 +66,8 @@ EDITABLE = {"title", "prompt", "priority", "model", "effort", "max_windows", "bu
 RUNNING_EDITABLE = {"budget", "use_leftover", "max_windows"}
 # A change to one of these lets a resting task try again at once.
 ENDS_REST = {"budget", "use_leftover"}
-# Fields fixed once the task has started, because its branch depends on them.
+# Fields fixed once the task has started, because its branch depends on them: as long
+# as it has a branch, also when a new round of attempts begins (to_dict, "fixed").
 FIXED_AFTER_START = {"project_dir", "base_branch", "after_task"}
 # A task that starts after another one may start once that one is in here.
 FINISHED = ("done", "archived")
@@ -209,6 +210,7 @@ def to_dict(row: sqlite3.Row) -> dict:
     task["priority_name"] = PRIORITY_NAMES[task["priority"]]
     task["project_name"] = Path(task["project_dir"]).name
     task["in_git"] = bool(task["repo_root"])
+    task["fixed"] = bool(task["attempts"] or task["branch"])  # see FIXED_AFTER_START
     return task
 
 
@@ -416,22 +418,44 @@ def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
 
 
 def update(conn, task_id, changes: dict) -> dict:
-    task = get(conn, task_id)
     unknown = set(changes) - EDITABLE
     if unknown:
         raise TaskError(f"cannot change {', '.join(sorted(unknown))}")
+    # Git is asked before the transaction, which keeps the others from writing.
+    project = _project_fields(changes["project_dir"]) if "project_dir" in changes else {}
+    with db.transaction(conn):
+        _update(conn, get(conn, task_id), changes, project)
+    return get(conn, task_id)
+
+
+def _project_fields(folder) -> dict:
+    """The columns of a task that works in ``folder``."""
+    project = Path(os.path.expanduser(folder)).resolve()
+    if not project.is_dir():
+        raise TaskError(f"project folder {folder!r} does not exist")
+    info = gitops.repo_info(project)
+    return {"project_dir": str(project), "repo_root": info.root if info else None,
+            "subdir": info.subdir if info else None,
+            "base_branch": (info.branch or "HEAD") if info else None}
+
+
+def _update(conn, task, changes, project) -> None:
+    """Change ``task``, which was read in the transaction of the caller. ``project``:
+    the columns of a new project folder."""
     if task["status"] == "running" and set(changes) - RUNNING_EDITABLE:
         raise TaskError("the task is running; stop it before editing (only its "
                         "weekly budget and 5-hour windows can change while it runs)")
     if task["status"] == "drafting" and {"title", "prompt"} & set(changes):
         raise TaskError("Claude is still writing the prompt; edit it once the draft "
                         "is done")
-    if task["attempts"] and FIXED_AFTER_START & set(changes):
-        changed = {k for k in FIXED_AFTER_START & set(changes)
-                   if (changes[k] or None) != task[k]}
-        if changed:
+    if task["fixed"]:
+        fixed = FIXED_AFTER_START & set(changes)
+        if any((changes[key] or None) != task[key] for key in fixed):
             raise TaskError("the project, base branch and 'start after' are fixed once "
-                            "a task has run")
+                            "a task has run"
+                            + (", as long as it has a branch" if task["branch"] else ""))
+        # The same values: nothing that follows from them is worked out anew.
+        changes = {key: value for key, value in changes.items() if key not in fixed}
     clean = {}
     for key, value in changes.items():
         if key == "priority":
@@ -457,15 +481,9 @@ def update(conn, task_id, changes: dict) -> dict:
             if not value:
                 raise TaskError(f"the {key} is empty")
         elif key == "project_dir":
-            project = Path(os.path.expanduser(value)).resolve()
-            if not project.is_dir():
-                raise TaskError(f"project folder {value!r} does not exist")
-            info = gitops.repo_info(project)
-            value = str(project)
-            clean["repo_root"] = info.root if info else None
-            clean["subdir"] = info.subdir if info else None
-            if "base_branch" not in changes:
-                clean["base_branch"] = (info.branch or "HEAD") if info else None
+            clean.update({column: found for column, found in project.items()
+                          if column not in changes})
+            value = project["project_dir"]
         elif key == "after_task":
             continue  # checked below, once the project is known
         elif value == "":
@@ -473,7 +491,7 @@ def update(conn, task_id, changes: dict) -> dict:
         clean[key] = value
     if "after_task" in changes or ("project_dir" in clean and task["after_task"]):
         clean["after_task"] = _clean_after(
-            conn, changes.get("after_task", task["after_task"]), task_id,
+            conn, changes.get("after_task", task["after_task"]), task["id"],
             clean.get("repo_root", task["repo_root"]),
             clean.get("project_dir", task["project_dir"]))
     if "priority" in clean and clean["priority"] != task["priority"]:
@@ -484,13 +502,8 @@ def update(conn, task_id, changes: dict) -> dict:
     if task["rest_until"] and ENDS_REST & set(clean):
         # A new budget: try again at once.
         clean["rest_until"] = None
-    if not clean:
-        return task
-    # The runner may have started it since it was read above.
-    still = "" if set(changes) <= RUNNING_EDITABLE else NOT_RUNNING
-    if not _write(conn, task_id, clean, still):
-        raise TaskError(RUNNING)
-    return get(conn, task_id)
+    if clean:
+        _set(conn, task["id"], clean)
 
 
 def move(conn, task_id, status, priority=None, index=None) -> dict:
@@ -562,11 +575,16 @@ def set_status(conn, task_id, status, **fields) -> dict:
 
 def _write(conn, task_id, fields, where="") -> bool:
     """Set ``fields`` on the task; False when ``where`` did not match."""
+    with db.transaction(conn):
+        return _set(conn, task_id, fields, where)
+
+
+def _set(conn, task_id, fields, where="") -> bool:
+    """The same in a transaction of the caller."""
     fields = {**fields, "updated_at": db.now()}
     sets = ", ".join(f"{k} = ?" for k in fields)
-    with db.transaction(conn):
-        cur = conn.execute(f"UPDATE tasks SET {sets} WHERE id = ? {where}",
-                           (*fields.values(), task_id))
+    cur = conn.execute(f"UPDATE tasks SET {sets} WHERE id = ? {where}",
+                       (*fields.values(), task_id))
     return cur.rowcount > 0
 
 

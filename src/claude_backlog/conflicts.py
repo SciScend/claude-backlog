@@ -203,7 +203,7 @@ def _merge_check(root, group, tips) -> None:
 
 
 def _not_started(card) -> bool:
-    return (card["status"] in ("queued", "hold") and not card.get("attempts")
+    return (card["status"] in ("queued", "hold") and not card.get("fixed")
             and not card.get("after_task") and bool((card.get("prompt") or "").strip()))
 
 

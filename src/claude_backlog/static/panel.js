@@ -455,7 +455,7 @@ function nowHtml(detail) {
   const lines = [];
   if (task.status === "drafting") lines.push(["plum", "", "Claude is writing the prompt from your description. This usually takes 10 to 20 seconds."]);
   if (task.draft_error && task.draft_retry_at) lines.push(["plum", "alert", `${esc(sentence(task.draft_error))} ${esc(draftRetryText(task))} Or retry the draft now, or write the prompt yourself.`]);
-  if (task.waiting) lines.push(["", "lock", `Waits for "${esc(numbered(task.after_task, task.after_title))}"${task.attempts ? "" : ": its branch starts from that task's branch, unless that one is merged already"}.`]);
+  if (task.waiting) lines.push(["", "lock", `Waits for "${esc(numbered(task.after_task, task.after_title))}"${task.fixed ? "" : ": its branch starts from that task's branch, unless that one is merged already"}.`]);
   if (limit && !inBanner) lines.push(["", "clock", `${esc(limit.text)}${limit.usage ? `${/[.]$/.test(limit.text) ? "" : "."} ${usageLink()}` : ""}`]);
   if (limit && inBanner && limit.usage) lines.push(["", "clock", `Its limits can be raised in ${limitsLink("the tab Settings")}.`]);
   if (note && !inBanner) lines.push(["", task.paused ? "pause" : "note", esc(capital(note))]);
@@ -602,7 +602,7 @@ function overlapsHtml(task) {
   if (!held.length && !others.length) return "";
   const statusOf = (id) => (taskById(id) || {}).status;
   // "Start after" is fixed once a task has run.
-  const button = (o) => (task.attempts ? "" : `<button type="button" class="btn small" data-key="after-${esc(o.task_id)}" data-start-after="${esc(o.task_id)}">Start after it</button>`);
+  const button = (o) => (task.fixed ? "" : `<button type="button" class="btn small" data-key="after-${esc(o.task_id)}" data-start-after="${esc(o.task_id)}">Start after it</button>`);
   const boxes = held.map((o) => {
     const more = o.files.length - 5;
     const reason = o.files.length
@@ -615,7 +615,7 @@ function overlapsHtml(task) {
   }));
   return `<h3>Same files as other tasks</h3>
     ${boxes.join("")}
-    ${task.attempts ? "" : '<p class="hint">Start after it: this task waits for that one and starts from its branch, so merging this one brings in both. Leave it as it is if the tasks change different parts of these files.</p>'}`;
+    ${task.fixed ? "" : '<p class="hint">Start after it: this task waits for that one and starts from its branch, so merging this one brings in both. Leave it as it is if the tasks change different parts of these files.</p>'}`;
 }
 
 // --- questions, here and in the Inbox -----------------------------------------------------------
@@ -834,13 +834,13 @@ const DECISION_HINT = "Decide itself: the task makes every choice alone and repo
 function settingsFieldsHtml(t) {
   const locked = t.status === "running";
   const off = locked ? "disabled" : "";
-  const fixed = locked || t.attempts > 0 ? "disabled" : "";
+  const fixed = locked || t.fixed ? "disabled" : "";
   const s = state.settings;
   const opt = (value, label, current) => `<option value="${value}"${String(current ?? "") === value ? " selected" : ""}>${label}</option>`;
   return `<fieldset class="edit-group"><legend>Task</legend>
     ${locked ? `<p class="line">${icon("lock")}<span>The task is running with these; pause it to change them. The limits below can change now.</span></p>` : ""}
     <label>Project folder <input name="project_dir" class="mono" value="${esc(t.project_dir)}" ${fixed}>
-      ${t.attempts > 0 ? '<small class="hint">Fixed once the task has run, because its branch depends on it. So is "Start after".</small>' : ""}</label>
+      ${t.fixed ? '<small class="hint">Fixed once the task has run, because its branch depends on it. So is "Start after".</small>' : ""}</label>
     <label>Start after <select name="after_task" ${fixed}>
       ${opt("", t.in_git ? `No, start from ${esc(t.base_branch || "the current branch")}` : "No", t.after_task)}
       ${afterChoices(t.repo_root || t.project_dir, t.id, t.after_task).map((o) => opt(esc(o.id), esc(o.label), t.after_task)).join("")}
