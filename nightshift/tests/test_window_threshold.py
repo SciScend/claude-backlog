@@ -238,6 +238,26 @@ def test_a_new_window_limit_ends_the_wait_before_a_session(monkeypatch, tmp_path
     assert len(commands) == 1
 
 
+def test_the_time_the_computer_slept_is_part_of_the_wait(monkeypatch, tmp_path):
+    path = tmp_path / "limits.json"
+    limits(path, 50)
+    start = now = 1_800_000_000.0
+
+    def sleep(seconds):
+        nonlocal now
+        before, now = now, now + seconds
+        if before < start + 1800 <= now:
+            now += 3 * 3600  # the lid is closed for 3 hours
+        return False
+
+    monkeypatch.setattr(runner.time, "time", lambda: now)
+    monkeypatch.setattr(control, "interruptible_sleep", sleep)
+    budget = Budget(95, limits_file=str(path))
+    budget.reload_limits()
+    assert runner._window_limit_wait(budget, 4 * 3600) is None
+    assert now - start == pytest.approx(4 * 3600, abs=runner.LIMITS_CHECK_SECONDS)
+
+
 def test_without_a_limits_file_the_wait_is_one_sleep(monkeypatch):
     sleeps = []
     monkeypatch.setattr(control, "interruptible_sleep",

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import enum
-import math
 import time
 
 from claude_nightshift import agents, control, events
@@ -151,18 +150,21 @@ def _wait(reason, seconds, message, sleep=None):
 def _window_limit_wait(budget, seconds):
     """Sleep out a wait that one of the limits set. ``"stop"`` if a stop was
     requested, ``"limits"`` if ``--limits-file`` changed a limit meanwhile
-    (the caller looks again at once), None when the time is up."""
-    chunks = 1
-    if budget.limits_file:
-        chunks = max(1, math.ceil(seconds / LIMITS_CHECK_SECONDS))
+    (the caller looks again at once), None when the time is up: by the clock,
+    which also goes on while the computer sleeps."""
+    end = time.time() + seconds
     limits = budget.limits()
-    for _ in range(chunks):
-        if control.interruptible_sleep(seconds / chunks):
+    while seconds > 0:
+        part = min(seconds, LIMITS_CHECK_SECONDS) if budget.limits_file else seconds
+        if control.interruptible_sleep(part):
             return "stop"
         budget.reload_limits()
         if budget.limits() != limits:
             logger.info("The limits changed; looking again instead of waiting on")
             return "limits"
+        if not budget.limits_file:
+            break  # that one sleep was all of it
+        seconds = end - time.time()
     return None
 
 
