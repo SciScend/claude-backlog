@@ -349,6 +349,28 @@ def test_guard_refuses_cross_site_writes(client):
     assert r.status_code == 200
 
 
+def test_phone_port_refuses_a_host_that_is_not_a_tailscale_name(backlog_home):
+    """A web page whose name is made to point to this computer (DNS rebinding) can
+    send any header, so the login alone does not keep it out."""
+    service = Service(runner_=IdleRunner(), usage=NoUsage(), port=8765)
+    settings.update(service.conn(), {"tailscale_login": "me@example.com"})
+    login = {"Tailscale-User-Login": "me@example.com"}
+    with TestClient(create_app(service), base_url="http://evil.example:8766") as c:
+        for path in ("/", "/api/state", "/static/core.js"):
+            r = c.get(path, headers=login)
+            assert r.status_code == 403
+        assert ".ts.net" in r.text and "Settings" in r.text, "it says what to do"
+        assert c.get("/api/state").text == r.text, "nothing about the login"
+        for host in ("127.0.0.1:8766", "localhost:8766", "ts.net", "evilts.net",
+                     "box.tailnet.ts.net.evil.example", "evil.example:.ts.net", ""):
+            r = c.get("/api/state", headers={**login, "Host": host})
+            assert r.status_code == 403, host
+        for host in ("box.tailnet.ts.net", "Box.Tailnet.ts.net", "box.tailnet.ts.net:8443"):
+            r = c.get("/api/state", headers={**login, "Host": host})
+            assert r.status_code == 200, host
+    service.close()
+
+
 def test_phone_port_needs_the_right_tailscale_login(backlog_home):
     # The phone port is the board port + 1; make it 443 to match the test URL.
     service = Service(runner_=IdleRunner(), usage=NoUsage(), port=442)

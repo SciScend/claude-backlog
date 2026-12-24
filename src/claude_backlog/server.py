@@ -1239,8 +1239,11 @@ class AccessGuard:
     The local port serves this computer only: the Host header must name
     localhost (against DNS rebinding) and a browser request that changes
     something must come from the board itself (against other web pages).
-    The phone port is only reached through ``tailscale serve``, which adds the
-    caller's login; it must be the one set in Settings.
+    The phone port is meant for ``tailscale serve``, which keeps the Host, the
+    computer's name in the tailnet, and adds the caller's login; it must be the
+    one set in Settings. A web page in a browser on this computer reaches the
+    port too and can send any login, but its Host is its own name, and nobody
+    can point a name in ts.net to this computer.
     """
 
     def __init__(self, app, service: Service):
@@ -1263,7 +1266,12 @@ class AccessGuard:
         host = headers.get("host", "")
         origin = headers.get("origin")
         method = scope["method"]
+        hostname = host.rsplit(":", 1)[0] if not host.startswith("[") else host
         if server_port == self.service.phone_port:
+            if not hostname.lower().endswith(".ts.net"):
+                return ("Phone access answers only at this computer's Tailscale address, "
+                        "https://<machine>.<tailnet>.ts.net. Open the one that the "
+                        "board's Settings show on the computer.")
             login = settings.get(self.service.conn(), "tailscale_login")
             caller = headers.get("tailscale-user-login", "")
             if not login:
@@ -1274,7 +1282,6 @@ class AccessGuard:
             if method in UNSAFE and origin and origin != f"https://{host}":
                 return "Cross-site request refused."
             return None
-        hostname = host.rsplit(":", 1)[0] if not host.startswith("[") else host
         if hostname not in ("127.0.0.1", "localhost", "[::1]"):
             return "The board answers only on localhost."
         if method in UNSAFE:

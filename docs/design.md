@@ -1254,6 +1254,10 @@ internet or the local network.
     header that `tailscale serve` adds, and it must match my login (set in
     Settings). So even a device on the tailnet that is not mine gets
     nothing.
+  - A web page open in the browser of this computer can reach that port too: its
+    name is made to point to 127.0.0.1 (DNS rebinding), and then it may send any
+    header. So the `Host` must also be a name in `.ts.net`, which `tailscale
+    serve` passes on as it came; everything else is refused, reading too.
   - `claude-backlog install --phone` runs the `tailscale serve` command
     once; it persists across reboots. The board's Settings show the phone
     address as a QR code to open it on the phone the first time and add it
