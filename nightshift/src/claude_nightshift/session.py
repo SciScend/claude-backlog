@@ -49,6 +49,10 @@ CODEX_TRANSIENT = ("stream disconnected", "connection reset", "timed out",
 INTERRUPTED_CODES = (-signal.SIGINT, -signal.SIGTERM,
                      128 + signal.SIGINT, 128 + signal.SIGTERM)
 
+# Claude Code's message for an error of the API that is no fault of the request
+# (500, 529 "overloaded"), when its result has no status of its own.
+_API_DOWN_RE = re.compile(r"\s*API Error: 5\d\d\b", re.IGNORECASE)
+
 _MAX_TURNS_RE = re.compile(r"reached max turns", re.IGNORECASE)
 
 # Where the id of the current Claude session is written (--session-file), or None.
@@ -94,6 +98,9 @@ class SessionResult:
         self.duration = 0.0  # wall-clock seconds the claude process ran
         # Did Claude answer at all? A resume that fails at start-up does not.
         self.assistant_seen = False
+        # Did the model itself answer? Claude Code's own message about an error
+        # is an answer for assistant_seen, but not here.
+        self.answered = False
         # Codex: a turn that completed, and the message of the last
         # turn.failed or error event.
         self.turn_completed = False
@@ -247,12 +254,14 @@ def codex_event(event, session, ledger=None):
         return None
     if etype.startswith("item."):
         session.assistant_seen = True
+        if (event.get("item") or {}).get("type") != "error":
+            session.answered = True
         activity.codex_activity(event, session.open_items)
         if etype == "item.completed":
             return _codex_item_line(event.get("item") or {})
         return None
     if etype == "turn.completed":
-        session.assistant_seen = True
+        session.assistant_seen = session.answered = True
         session.turn_completed = True
         usage = event.get("usage") or {}
         if ledger and usage:
@@ -428,10 +437,13 @@ def _read_output(proc, session, collected, structured, ledger) -> None:
 
         if etype == "assistant":
             session.assistant_seen = True
+            message = event.get("message") or {}
+            if message.get("model") != "<synthetic>" and not event.get("error"):
+                session.answered = True
             if is_limit_message(event):
                 session.limit_seen = True
             if ledger:
-                ledger.message(event.get("message") or {})
+                ledger.message(message)
 
         activity.claude_activity(event)
         rendered = _render_stream_event(event)
@@ -439,6 +451,15 @@ def _read_output(proc, session, collected, structured, ledger) -> None:
             out = rendered + "\n"
             print(out, end="", flush=True)
             log_output(out)
+
+
+def _api_down(result) -> bool:
+    """Did the session end with an error of the API itself (HTTP 5xx)?"""
+    status = result.get("api_error_status")
+    if isinstance(status, int):
+        return status >= 500
+    return bool(result.get("is_error")
+                and _API_DOWN_RE.match(str(result.get("result") or "")))
 
 
 def classify(session: SessionResult) -> str:
@@ -468,6 +489,8 @@ def classify(session: SessionResult) -> str:
             # Transient 429s unrelated to your plan limit are already retried
             # internally for subscribers, so a 429 surfacing here is the real one.
             return "limit"
+        if _api_down(result):
+            return "transient"
         errors = " ".join(str(e) for e in (result.get("errors") or []))
         if errors and looks_like_limit(errors):
             return "limit"
@@ -492,7 +515,8 @@ def classify(session: SessionResult) -> str:
         return "max_turns"
 
     lowered = session.output_text.lower()
-    if any(pattern in lowered for pattern in TRANSIENT_PATTERNS):
+    if (result is None and _API_DOWN_RE.match(session.output_text)) or any(
+            pattern in lowered for pattern in TRANSIENT_PATTERNS):
         return "transient"
 
     return "failed"

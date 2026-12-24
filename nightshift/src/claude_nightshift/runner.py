@@ -76,6 +76,11 @@ INTERRUPTED_PROMPT = (
 RATE_LIMIT_PATIENCE = 3600
 RATE_LIMIT_STEP = 300
 RATE_LIMIT_MAX_STEP = 900
+# The same for the agent's own API (HTTP 500, 529, no connection): how long the
+# run waits in all before it fails, and the steps: 1, 2, 3, 4, 5, 5 ... minutes.
+OUTAGE_PATIENCE = 3600
+OUTAGE_STEP = 60
+OUTAGE_MAX_STEP = 300
 
 
 class Outcome(enum.IntEnum):
@@ -488,6 +493,8 @@ def run(
     window_start_usage = None
     rate_limit_waited = 0.0  # time spent waiting out a rate-limited endpoint
     rate_limit_waits = 0
+    outage_waited = 0.0  # time spent waiting for the agent's API to answer again
+    outage_waits = 0
 
     while retries < max_retries:
         if _stop_requested():
@@ -775,15 +782,28 @@ def run(
             continue
 
         if outcome == "transient":
-            retries += 1
-            backoff = min(300, 60 * retries)
+            if session.answered:
+                # It worked before it broke off: a new outage. --max-retries
+                # bounds how often.
+                outage_waited, outage_waits = 0.0, 0
+                retries += 1
+            left = OUTAGE_PATIENCE - outage_waited
+            if left <= 0:
+                logger.error(f"The errors went on for {OUTAGE_PATIENCE / 60:.0f} "
+                             f"minutes of waiting (exit code {session.returncode}).")
+                return Outcome.FAILED
+            outage_waits += 1
+            backoff = min(left, OUTAGE_MAX_STEP, OUTAGE_STEP * outage_waits)
+            outage_waited += backoff
             logger.warning(
                 f"Transient error (exit code {session.returncode}). "
-                f"Retrying in {backoff}s (attempt {retries}/{max_retries})..."
+                f"Retrying in {backoff:.0f}s (wait {outage_waits}, gives up after "
+                f"{OUTAGE_PATIENCE / 60:.0f} minutes)..."
             )
             if control.interruptible_sleep(backoff):
                 logger.info(f"Stopped during backoff: {control.stop_reason()}")
                 return _stopped_outcome()
+            paused = session_id is not None  # an outage is no reason to compress
             continue
 
         logger.error(f"Claude exited with code {session.returncode}.")
