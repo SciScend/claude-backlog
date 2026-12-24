@@ -344,6 +344,7 @@ function siblings(task) {
 async function moveTask(id, how) {
   const task = taskById(id);
   if (!task) return null;
+  if (["top", "resume", "queue", "retry", "redraft"].includes(how) && !(await mayStart([id]))) return null;
   if (how === "top") return act(taskAction(id, { action: "run-next" }), "Moved to the top of the queue.");
   if (how === "pause") return pauseTask(id);
   if (how === "resume") return resumeTask(id);
@@ -427,10 +428,12 @@ function showDropLine(place) {
   line.style.top = `${top}px`;
 }
 
-function dropped(task, place) {
-  if (place.status === "running") return runTaskNow(task.id);
+async function dropped(task, place) {
   if (task.status === "running") return pauseTask(task.id);
-  return act(api("POST", taskPath(task.id, "/move"), dropBody(place)));
+  const now = place.status === "running";
+  const body = now ? null : dropBody(place); // before a question: then nothing is dragged
+  if ((now || (place.status === "queued" && task.status !== "queued")) && !(await mayStart([task.id]))) return null;
+  return now ? runTaskNow(task.id) : act(api("POST", taskPath(task.id, "/move"), body));
 }
 
 function setupDragging() {

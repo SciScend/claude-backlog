@@ -197,6 +197,8 @@ function formHasWork() {
   return Boolean(form.description.value.trim()) || !untouched.includes(prompt);
 }
 
+UNSAVED.new = { what: () => ($("#new-dialog").open && formHasWork() ? "The new task is not added." : "") };
+
 // --- the project folder picker ---
 
 const picker = { projects: [], folders: new Map(), items: [], active: -1, seq: 0, home: "" };

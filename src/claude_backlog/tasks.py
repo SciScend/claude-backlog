@@ -88,6 +88,10 @@ class TaskError(ValueError):
     pass
 
 
+class NoTask(TaskError):
+    """There is no task with this id (any more)."""
+
+
 def slugify(text: str, limit: int = 32) -> str:
     text = "".join(_CYRILLIC.get(c, c) for c in text.lower())
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
@@ -208,7 +212,7 @@ def to_dict(row: sqlite3.Row) -> dict:
 def get(conn, task_id) -> dict:
     row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
     if row is None:
-        raise TaskError(f"no task {task_id!r}")
+        raise NoTask(f"no task {task_id!r}")
     return to_dict(row)
 
 

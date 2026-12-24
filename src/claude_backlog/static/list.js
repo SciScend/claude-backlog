@@ -189,6 +189,7 @@ async function bulk(name) {
     return;
   }
   const tasks = chosen.filter(BULK.find(([key]) => key === name)[3]);
+  if (["run", "queue"].includes(name) && !(await mayStart(tasks.map((t) => t.id)))) return;
   const action = (task, body) => taskAction(task.id, body);
   if (name === "run") {
     // Each goes to the top, so the last one goes first.

@@ -57,6 +57,8 @@ function hideTask() {
   detail = null;
   $("#panel").hidden = true;
   $("#app").classList.remove("with-panel");
+  $("#panel-body").replaceChildren(); // nothing typed is left in it
+  $("#panel-body").drawn = null;
   markOpen();
 }
 
@@ -76,7 +78,14 @@ async function loadDetail() {
     detail = found;
   } catch (err) {
     if (id !== openTaskId) return;
+    const gone = err.status === 404;
+    if (gone && unsavedIn(["task", "note"]).length) {
+      if (!detail.gone) toast("This task no longer exists. What you typed is still here: copy it before you close the panel.", { error: true });
+      detail.gone = true;
+      return;
+    }
     toast(err.message, { error: true });
+    if (!gone && detail) return; // the next state reads it again
     hideTask();
     history.replaceState(null, "", addressOf(view));
     return;
@@ -308,6 +317,9 @@ async function removeTask(id, name) {
   }
 }
 
+// The actions after which a task runs, or may at any moment; a new draft replaces its prompt.
+const STARTING = ["run-now", "run-next", "queue", "resume", "retry", "retry-note", "redraft"];
+
 // Does something with a task by the name of the action, from any view. Asks before
 // what cannot be undone. Gives null when nothing happened.
 async function doAction(id, name) {
@@ -337,12 +349,14 @@ async function doAction(id, name) {
     return null;
   }
   if (name === "pause") return pauseTask(id);
+  if (STARTING.includes(name) && !(await mayStart([id]))) return null;
   if (name === "resume") return resumeTask(id);
   if (name === "run-now") return runTaskNow(id);
   if (name === "merge") return mergeBranch(id);
   if (name === "retry-note") return runAgainWithNote(id);
   if (name === "delete" && !(await confirmIt({ title: "Delete this task?", text: DELETE_TEXT, ok: "Delete", danger: true }))) return null;
   if (name === "delete-branch" && !(await confirmIt({ title: "Delete the branch and its worktree?", text: "Commits that are not merged are lost.", ok: "Delete the branch", danger: true }))) return null;
+  if (["archive", "delete"].includes(name) && !(await mayGoOn([...placesOf([id]), ...(id === openTaskId ? ["note"] : [])]))) return null;
   const result = REMOVING[name] ? await act(removeTask(id, name)) : await act(taskAction(id, { action: name }), done[name]);
   if (result && REMOVING[name]) toast(done[name]); // null: I did not agree
   if (result && id === openTaskId) {
@@ -404,10 +418,7 @@ async function runAgainWithNote(id) {
 // --- Overview ----------------------------------------------------------------------------------------
 
 function renderOverview(body) {
-  // Keep answers being typed when the questions are drawn again.
-  const typed = typedAnswers(body);
-  setChildren(body, sections(overviewHtml(detail)));
-  keepAnswers(body, typed);
+  drawWithAnswers(body, sections(overviewHtml(detail)));
 }
 
 function overviewHtml(detail) {
@@ -651,7 +662,8 @@ function questionsHtml(task) {
   </div>`;
 }
 
-const typedAnswers = (root) => $$("[data-q]", root).filter((el) => el.value !== el.defaultValue).map((el) => [el.dataset.q, el.value]);
+// The answers that were changed: [the number of the question, the text, what is saved].
+const typedAnswers = (root) => $$("[data-q]", root).filter((el) => el.value !== el.defaultValue).map((el) => [el.dataset.q, el.value, el.defaultValue]);
 
 function keepAnswers(root, typed) {
   for (const [q, value] of typed) {
@@ -661,21 +673,46 @@ function keepAnswers(root, typed) {
   markChosen(root);
 }
 
+// Draws the parts of a task. The answers that I type stay, and when the task does not ask
+// for them any more, its questions stay with them until I save or leave them.
+function drawWithAnswers(root, items) {
+  const typed = typedAnswers(root);
+  const at = items.findIndex(([name]) => name === "questions");
+  if (typed.length && !(at >= 0 && typed.every(([q]) => items[at][1].includes(`data-q="${q}"`)))) {
+    const kept = ["questions", $('[data-child="questions"]', root).drawn];
+    if (at >= 0) items[at] = kept;
+    else items.splice(items.findIndex(([name]) => !["head", "now"].includes(name)), 0, kept);
+  }
+  setChildren(root, items, () => keepAnswers(root, typed));
+}
+
+// Whether an answer was chosen or typed and is not saved.
+const answersTyped = (root) => typedAnswers(root).some(([, value, saved]) => value.trim() !== saved.trim());
+
+function dropAnswers(root) {
+  for (const el of $$("[data-q]", root)) el.value = el.defaultValue;
+}
+
+// Gives whether it worked.
 async function saveAnswers(task, root, queue) {
+  const typed = $$("[data-q]", root).map((el) => [el, el.value]);
   const answers = {};
-  for (const el of $$("[data-q]", root)) {
-    const value = el.value.trim();
-    if (value !== (task.questions[Number(el.dataset.q)].answer || "")) answers[el.dataset.q] = value;
+  for (const [el, text] of typed) {
+    const value = text.trim();
+    if (value !== ((task.questions[Number(el.dataset.q)] || {}).answer || "")) answers[el.dataset.q] = value;
   }
   const some = Object.keys(answers).length;
   const asked = askedNow(task).length;
+  // Both put the task in the queue, which may have a changed prompt in the other place.
+  if ((queue || asked) && !(await mayStart([task.id], root.closest("#inbox-detail") ? "inbox" : "task"))) return false;
   // Saving also accepts the assumptions of the questions of the draft left empty.
   const accepts = !asked && openQuestions(task).some((q) => !q.blocking);
   let now = null;
+  let good = true;
   try {
     if (some || accepts) {
       now = (await api("POST", taskPath(task.id, "/answers"), { answers })).task;
-      for (const el of $$("[data-q]", root)) el.defaultValue = el.value; // it is saved now
+      for (const [el, text] of typed) el.defaultValue = text; // it is saved now
       // The questions go from above what is in sight.
       if (now.status !== task.status) root.closest("#panel-body, #inbox-detail").scrollTop = 0;
     }
@@ -685,8 +722,10 @@ async function saveAnswers(task, root, queue) {
     else toast(queue ? "Saved and added to the queue." : some ? "The answers are in the prompt." : accepts ? "Saved. The prompt keeps its assumptions." : "Nothing changed.");
   } catch (err) {
     toast(err.message, { error: true });
+    good = false;
   }
   await refresh();
+  return good;
 }
 
 // A click in the questions; true when it was one of their buttons.
@@ -755,10 +794,14 @@ function renderEdit(body) {
     <p class="form-error" id="edit-error" role="alert" hidden></p></form>`;
   const form = $("#edit-form", body);
   if (!form || form.dataset.id !== detail.task.id || form.dataset.tab !== openTab || (form.drawn !== html && !editDirty() && !menuHolds(body))) {
-    body.innerHTML = html;
-    body.drawn = null;
-    $("#edit-form").drawn = html;
-    dressSelects(body);
+    keepFocus(body, () => {
+      body.innerHTML = html;
+      body.drawn = null;
+      const fresh = $("#edit-form");
+      fresh.drawn = html;
+      for (const field of fresh.elements) if (field.name) field.dataset.key = `edit-${field.name}`;
+      dressSelects(body);
+    });
   }
   nameTaskDefaults();
 }
@@ -839,8 +882,10 @@ function afterChoices(root, exceptId, current) {
   return choices;
 }
 
-// What a field had when the form was drawn.
+// What a field had when the form was drawn, or was saved with since.
 function drawnValue(field) {
+  const { saved } = field.form;
+  if (saved && field.name in saved) return saved[field.name];
   if (field.type === "checkbox") return field.defaultChecked;
   if (field.tagName === "SELECT") return ([...field.options].find((o) => o.defaultSelected) || field.options[0]).value;
   return field.defaultValue.replace(/\r\n/g, "\n");
@@ -863,20 +908,31 @@ function editChanges() {
 
 const editDirty = () => Object.keys(editChanges()).length > 0;
 
-async function mayLeaveTask() {
-  if (!editDirty()) return true;
-  const what = openTab === "edit" ? "The title or the prompt" : "A setting";
-  return confirmIt({ title: "Discard the changes?", text: `${what} of this task was changed and is not saved.`, ok: "Discard", danger: true });
-}
+UNSAVED.task = {
+  id: () => openTaskId,
+  what() {
+    if (editDirty()) return `${openTab === "edit" ? "The title or the prompt" : "A setting"} of this task was changed and is not saved.`;
+    return openTaskId && answersTyped($("#panel-body")) ? "An answer to a question of this task is not saved." : "";
+  },
+  drop() {
+    if ($("#edit-form")) $("#edit-form").remove();
+    dropAnswers($("#panel-body"));
+    renderPanel();
+  },
+  save: () => (editDirty() ? saveEdit() : saveAnswers(detail.task, $("#panel-body .questions"), false)),
+};
 
+const mayLeaveTask = () => mayGoOn(["task", "note"]);
+
+// Gives whether it is saved.
 async function saveEdit() {
   const form = $("#edit-form");
   const changes = editChanges();
   if (!Object.keys(changes).length) {
     toast("Nothing changed.");
-    return;
+    return true;
   }
-  if (!form.reportValidity()) return; // it goes to the field and says why
+  if (!form.reportValidity()) return false; // it goes to the field and says why
   const show = (message) => {
     const box = $("#edit-error");
     box.textContent = message;
@@ -886,17 +942,21 @@ async function saveEdit() {
   const problem = "prompt" in changes ? templateProblem(changes.prompt) : "";
   if (problem) {
     show(problem);
-    return;
+    return false;
   }
   try {
     await api("PATCH", taskPath(form.dataset.id), changes);
-    toast("Saved.");
-    form.remove(); // so that drawing the panel again fills it with what is saved
-    await loadDetail();
-    await refresh();
   } catch (err) {
     show(err.message);
+    return false;
   }
+  toast("Saved.");
+  // The panel fills the form with what is saved, unless I typed more meanwhile.
+  form.saved = { ...form.saved, ...changes };
+  form.drawn = null;
+  await loadDetail();
+  await refresh();
+  return true;
 }
 
 // --- Changes ---------------------------------------------------------------------------------------------------------
@@ -1088,10 +1148,7 @@ function setupPanelClicks() {
       changes.whole = true;
       return void renderPanel();
     }
-    if (on("edit-discard")) {
-      $("#edit-form").remove();
-      return void renderPanel();
-    }
+    if (on("edit-discard")) return void UNSAVED.task.drop();
     const resolve = on("resolve");
     if (resolve) {
       const result = await act(taskAction(openTaskId, { action: "resolve", with: resolve.dataset.resolve || null }));

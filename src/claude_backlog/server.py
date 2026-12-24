@@ -670,6 +670,8 @@ def _handler(fn):
         try:
             body = await request.body() if request.method in UNSAFE else b""
             result = await asyncio.to_thread(fn, request, _json(body))
+        except tasks.NoTask as exc:  # the page closes what it shows of the task
+            return JSONResponse({"error": str(exc)}, status_code=404)
         except tasks.TaskError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
         except gitops.GitError as exc:

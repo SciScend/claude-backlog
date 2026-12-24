@@ -106,13 +106,21 @@ const MOST_ROWS = 400;
 
 let logTab = null; // what the tab shows
 
+// run: the attempt that I chose, null for the newest. shown: the attempt whose rows and
+// text these are.
 function resetLog() {
-  logTab = { run: null, full: false, only: "all", rows: MOST_ROWS, activity: null, text: "", offset: 0, textRun: null, textRunning: false };
+  logTab = { run: null, shown: null, full: false, only: "all", rows: MOST_ROWS, activity: null, text: "", offset: 0, textRun: null, textRunning: false };
 }
 
-// Shows another attempt.
 function chooseRun(run) {
-  Object.assign(logTab, { run, rows: MOST_ROWS, activity: null, text: "", offset: 0, textRun: null });
+  logTab.run = run;
+  showRun(run);
+}
+
+// Another attempt begins anew, also when it is the next one of a task that I watch.
+function showRun(run) {
+  if (logTab.shown === run) return;
+  Object.assign(logTab, { shown: run, rows: MOST_ROWS, activity: null, text: "", offset: 0, textRun: null, textRunning: false });
   $("#log-box")?.replaceChildren();
 }
 
@@ -130,6 +138,7 @@ function renderLog(body) {
     body.innerHTML = '<div class="log-tab" id="log-tab"><div class="log-bar" id="log-bar"></div><div class="log-box" id="log-box" tabindex="0" aria-label="What the attempt did"></div><div id="note-place"></div></div>';
   }
   const run = runs.find((r) => r.id === logTab.run) || runs[0];
+  showRun(run.id);
   const full = showsFull();
   const none = logTab.activity && logTab.activity.read && !logTab.activity.known;
   const pressed = (on) => `aria-pressed="${on}"`;
@@ -140,7 +149,7 @@ function renderLog(body) {
       <button type="button" data-key="log-full" data-log-full="1" ${pressed(full)}>Full log</button></div>
     ${full ? "" : `<div class="group-buttons quiet" role="group" aria-label="Which actions">${Object.entries(ACTIVITY_FILTERS).map(([name, [label]]) => `<button type="button" data-key="only-${name}" data-log-only="${name}" ${pressed(logTab.only === name)}>${label}</button>`).join("")}</div>`}`);
   drawLog();
-  setHtml($("#note-place"), noteFormHtml(task));
+  renderNote(task);
   readLog();
 }
 
@@ -180,8 +189,8 @@ async function readLog() {
   if (openTab !== "log" || !detail || !logTab) return;
   const tab = logTab;
   const id = openTaskId;
-  const { run } = tab;
-  const same = () => tab === logTab && run === tab.run && id === openTaskId && openTab === "log";
+  const run = tab.shown;
+  const same = () => tab === logTab && run === tab.shown && id === openTaskId && openTab === "log";
   try {
     if (!tab.activity) tab.activity = new Activity(id, run);
     const { activity } = tab;
@@ -198,11 +207,10 @@ async function readFullLog(tab, id, run) {
   if (tab.reading) return;
   tab.reading = true;
   try {
-    const params = new URLSearchParams();
-    if (run) params.set("run", run);
+    const params = new URLSearchParams({ run });
     if (tab.offset) params.set("offset", tab.offset);
     const data = await api("GET", `${taskPath(id, "/log")}?${params}`);
-    if (run !== tab.run) return;
+    if (run !== tab.shown) return;
     tab.text += data.text;
     tab.offset = data.offset;
     tab.textRun = data.run;
@@ -225,7 +233,7 @@ function logClick(target) {
   if (only) Object.assign(logTab, { only: only.dataset.logOnly, rows: MOST_ROWS });
   if (on("log-more")) logTab.rows += MOST_ROWS;
   const start = on("log-start");
-  if (start) logTab.activity = new Activity(openTaskId, logTab.run, true);
+  if (start) logTab.activity = new Activity(openTaskId, logTab.shown, true);
   if (!full && !only && !on("log-more") && !start) return false;
   if (full || only) {
     const box = $("#log-box");
@@ -243,14 +251,29 @@ document.addEventListener("change", (e) => {
 
 // --- a note to the task that runs ------------------------------------------------------------------
 
-function noteFormHtml(task) {
-  if (task.status !== "running") return "";
-  const last = detail.notes[detail.notes.length - 1];
-  return `<form id="note-form" class="note-form"><label for="note-text">Note to the task</label>
+const NOTE_FORM = `<form id="note-form" class="note-form"><label for="note-text">Note to the task</label>
     <div class="note-line"><textarea id="note-text" name="text" rows="2" placeholder="For example: keep the old route as an alias."></textarea>
     <button class="btn" type="submit">Send</button></div>
-    <small class="hint">${last ? `Your last note, ${esc(when(last.at))}: ${last.read ? "the task has read it" : "not read yet"}. ` : ""}The task reads it when it finishes the step it is at.</small></form>`;
+    <small class="hint" id="note-hint"></small></form>`;
+
+// The form is the same all the time, since I may be typing in it; only the hint changes.
+// When the task ends it stays as long as there is something in it.
+function renderNote(task) {
+  const running = task.status === "running";
+  if (!running && !UNSAVED.note.what()) return void setHtml($("#note-place"), "");
+  setHtml($("#note-place"), NOTE_FORM);
+  const last = detail.notes[detail.notes.length - 1];
+  setHtml($("#note-hint"), running
+    ? `${last ? `Your last note, ${esc(when(last.at))}: ${last.read ? "the task has read it" : "not read yet"}. ` : ""}The task reads it when it finishes the step it is at.`
+    : "The task is not running now, so the note cannot be sent. You can copy it, for example into Run again with a note.");
+  $("#note-form button").disabled = !running || sendingNotes.has(task.id);
+  return undefined;
 }
+
+UNSAVED.note = {
+  what: () => (openTaskId && $("#note-text") && $("#note-text").value.trim() ? "A note to the task is not sent." : ""),
+  drop() { $("#note-text").value = ""; },
+};
 
 const sendingNotes = new Set(); // the tasks that a note is on its way to
 

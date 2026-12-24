@@ -166,7 +166,7 @@ def test_create_move_and_act(client, plain_dir):
     assert detail["runs"] == []
     r = post(client, f"/api/tasks/{task_id}/action", {"action": "delete"})
     assert r.status_code == 200
-    assert client.get(f"/api/tasks/{task_id}").status_code == 400
+    assert client.get(f"/api/tasks/{task_id}").status_code == 404
 
 
 def test_errors_are_json(client):
