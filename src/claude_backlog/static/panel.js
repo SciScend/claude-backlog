@@ -6,20 +6,38 @@
 let openTaskId = null;
 let openTab = "overview";
 let detail = null; // the answer of /api/tasks/{id} for the open task
+let opener = null; // what had the focus when the panel opened: [element, its data-key]
+let byKeys = false; // whether the last thing I did was with the keyboard
+
+document.addEventListener("keydown", () => { byKeys = true; }, true);
+document.addEventListener("pointerdown", () => { byKeys = false; }, true);
 
 // --- opening and closing -------------------------------------------------------------
 
 // Opens a task over the view. Back closes the panel; another task takes its place.
+// It is done when the panel is filled, so what comes next finds its fields.
 async function openTask(id, tab = "overview") {
   if (id === openTaskId) {
     if (tab !== openTab && await mayLeaveTask()) showTab(tab);
+    if (!detail) await loadDetail();
     return;
   }
   if (openTaskId && !(await mayLeaveTask())) return;
   const address = addressOf(view, id);
   if (openTaskId) history.replaceState(history.state, "", address);
   else history.pushState({ over: true }, "", address);
-  showTask(id, tab);
+  const from = document.activeElement;
+  if (!openTaskId) opener = [from, (from.closest("[data-key]") || from).dataset.key];
+  const filled = showTask(id, tab);
+  // The keyboard goes with me, else Tab goes through the whole page first.
+  if (byKeys) $("#panel-title").focus({ preventScroll: true });
+  await filled;
+}
+
+// Whether the panel now shows this task: I may have stayed at another one.
+async function opened(id, tab) {
+  await openTask(id, tab);
+  return openTaskId === id && Boolean(detail);
 }
 
 async function closeTask() {
@@ -30,8 +48,17 @@ async function closeTask() {
   if (over) history.back();
   else history.replaceState(null, "", addressOf(view));
   if (card && card.tabIndex >= 0) card.focus({ preventScroll: true });
+  else giveFocusBack();
 }
 
+// To the button that opened the panel, or the one that is there in its place now.
+function giveFocusBack() {
+  const [from, key] = opener || [];
+  const again = from && from.isConnected ? from : key && $(`.view:not([hidden]) [data-key="${CSS.escape(key)}"]`);
+  if (again && again !== document.body) again.focus({ preventScroll: true });
+}
+
+// Gives the promise that the panel is filled.
 function showTask(id, tab = "overview") {
   openTaskId = id;
   openTab = tab;
@@ -46,7 +73,7 @@ function showTask(id, tab = "overview") {
   $("#app").classList.add("with-panel");
   renderPanel();
   markOpen();
-  loadDetail().then(() => {
+  return loadDetail().then(() => {
     const task = taskById(id);
     if (task && task.new) taskAction(id, { action: "seen" }).catch(() => {});
   });
@@ -327,26 +354,24 @@ async function doAction(id, name) {
   const done = { redraft: "Claude is writing the prompt again.", "run-next": "It runs next.", hold: "Put on hold.", queue: "Added to the queue.", retry: "Back in the queue.", fresh: "The next attempt starts a new session.", archive: "Archived. List shows it under the filter Archived.", delete: "Deleted.", "delete-branch": "The branch is deleted." };
   if (name === "open") return openTask(id);
   if (name === "answer") {
-    await openTask(id, "overview");
+    if (!(await opened(id, "overview"))) return null;
     const field = $("#panel .ask-answer") || $("#panel .question-blocking input") || $("#panel [data-q]");
     if (field) field.focus();
     return null;
   }
   if (name === "decide") return openTask(id, "decisions");
   if (name === "conflict") {
-    await openTask(id, "overview");
+    if (!(await opened(id, "overview"))) return null;
     const part = $("#panel .part-merge");
     if (part) part.scrollIntoView({ behavior: "smooth", block: "start" });
     return null;
   }
   if (name === "write") {
-    await openTask(id, "edit");
-    if ($("#edit-form")) selectHint($("#edit-form").prompt);
+    if (await opened(id, "edit") && $("#edit-form")) selectHint($("#edit-form").prompt);
     return null;
   }
   if (name === "note") {
-    await openTask(id, "log");
-    if ($("#note-form")) $("#note-form").text.focus();
+    if (await opened(id, "log") && $("#note-form")) $("#note-form").text.focus();
     return null;
   }
   if (name === "pause") return pauseTask(id);
@@ -1092,7 +1117,7 @@ function setupPanelWidth() {
 
 function setupPanel() {
   $("#panel-head").innerHTML = `<div class="panel-top-line"><div class="panel-top" id="panel-top"></div><button type="button" class="btn ghost icon-only small" id="panel-close" aria-label="Close" title="Close (Esc)">${icon("close")}</button></div>
-    <h2 id="panel-title"></h2><div class="panel-meta"><span id="panel-status"></span><span id="panel-facts"></span></div>`;
+    <h2 id="panel-title" tabindex="-1"></h2><div class="panel-meta"><span id="panel-status"></span><span id="panel-facts"></span></div>`;
   $("#panel").insertAdjacentHTML("afterbegin", '<div class="panel-edge" id="panel-edge" aria-hidden="true" title="Drag to change the width"></div>');
   $("#panel-foot").innerHTML = `<div class="actions" id="panel-save" hidden><button type="button" class="btn ghost" data-edit-discard>Discard</button><button class="btn primary" type="submit" form="edit-form">Save changes</button></div>
     <div class="actions start" id="panel-actions"></div>

@@ -352,8 +352,7 @@ async function moveTask(id, how) {
   if (how === "queue") return act(taskAction(id, { action: "queue" }), "Added to the queue.");
   if (how === "retry") return act(taskAction(id, { action: "retry" }), "Back in the queue.");
   if (how === "redraft") return act(taskAction(id, { action: "redraft" }), "Claude is writing the prompt again.");
-  if (how === "write") return openTask(id, "edit");
-  if (how === "answer") return openTask(id, "overview");
+  if (how === "write" || how === "answer") return doAction(id, how);
   const move = (priority, index) => act(api("POST", taskPath(id, "/move"), { status: "queued", priority, index }));
   const list = siblings(task);
   const index = list.findIndex((t) => t.id === id);

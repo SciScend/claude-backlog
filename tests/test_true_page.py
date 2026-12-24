@@ -120,3 +120,66 @@ return [$("#usage-line").innerText ?? $("#usage-line").textContent,
   $("#usage-line").getAttribute("aria-label"), text("#codex-line")];""")
     assert "old" in line and "2h 01m" in label
     assert "41%" in codex and "no answer" in codex and "2h 01m" in codex
+
+
+# --- the keyboard ---------------------------------------------------------------------
+
+KEYS = """
+const key = (el, name) => {
+  el.focus();
+  el.dispatchEvent(new Event("keydown", { key: name, bubbles: true }));
+};
+const focus = () => document.activeElement;
+"""
+
+
+@pytest.mark.parametrize("name, field", [
+    ("answer", ".ask-answer"), ("write", "#edit-form textarea"),
+    ("note", "#note-form textarea"),
+])
+def test_an_action_finds_its_field_the_first_time(board, name, field):  # noqa: F811
+    status = "running" if name == "note" else "hold"
+    assert page(board, KEYS + f"""
+change(one, {{ status: "{status}", needs: "question", blocking: 1, questions: [{{
+  question: "Which?", answers: ["A", "B"], recommended: 1, why: "W", answer: "",
+  blocking: true, asked: 1 }}] }});
+board.details[one].runs = [{{ id: 5, started_at: 1000, ended_at: null }}];
+await update();
+await doAction(one, "{name}");
+return focus() === $("#panel {field}");""")
+
+
+def test_answer_on_a_card_goes_to_the_answer(board):  # noqa: F811
+    assert page(board, KEYS + """
+change(one, { status: "hold", needs: "question", blocking: 1,
+  questions: [{ question: "Which?", assumption: "A", answer: "", blocking: true }] });
+await update();
+await moveTask(one, "answer");
+return focus() === $("#panel [data-q]");""")
+
+
+def test_enter_on_a_card_goes_to_the_panel_and_back(board):  # noqa: F811
+    assert page(board, KEYS + """
+const card = $(`.card[data-id="${one}"]`);
+key(card, "Enter"); await settle();
+const there = focus().id;
+await closeTask();
+return [there, focus().dataset.id === one];""") == ["panel-title", True]
+
+
+def test_a_button_that_opened_the_panel_gets_the_focus_back(board):  # noqa: F811
+    assert page(board, KEYS + """
+const button = $("#palette-open");
+key(button, "Enter"); openTask(one); await settle();
+const there = focus().id;
+await closeTask();
+return [there, focus().id];""") == ["panel-title", "palette-open"]
+
+
+def test_the_mouse_leaves_the_focus_where_it_is(board):  # noqa: F811
+    assert page(board, KEYS + """
+const card = $(`.card[data-id="${one}"]`);
+key(card, "ArrowDown"); card.focus();
+card.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+card.click(); await settle();
+return [openTaskId === one, focus() === card];""") == [True, True]
