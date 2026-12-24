@@ -167,9 +167,10 @@
   it; it is not an exit. Such a window counts towards `-w`. It can change
   through `--limits-file` (`window_threshold`).
 
-## 1.0.0 - unreleased
+## 1.0.0 - never tagged
 
-First public release.
+The first public version, installed from the former repository `claude-nightshift`
+(now archived). It has no tag; the first tagged release will be 1.1.0 or later.
 
 - Runs a Claude Code task across 5-hour limits: waits for the reset and resumes.
 - Weekly budget: `--threshold`, `--max-windows N` and `--max-windows auto --horizon`.
