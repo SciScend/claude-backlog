@@ -370,7 +370,7 @@ def _card(conn, task, spent=None) -> dict:
         card["commits"] = _commit_count(task)
     card["new"] = bool(task["finished_at"] and (task["seen_at"] or 0) < task["finished_at"])
     card["blocking"] = len(tasks.open_blocking(task))
-    card["paused"] = task["status"] == "hold" and task["note"] == tasks.PAUSED_NOTE
+    card["paused"] = tasks.is_paused(task)
     card["needs"] = _needs(card)
     return card
 
@@ -1063,8 +1063,12 @@ def project_info(request, _):
     if not folder or not path.is_dir():
         return {"exists": False}
     info = gitops.repo_info(path)
-    branches = []
+    branches, dirty = [], False
     if info:
+        try:
+            dirty = gitops.is_dirty(path)
+        except gitops.GitError:
+            dirty = True  # "Commit now" of the form then shows what git says
         out = gitops.git("for-each-ref", "--format=%(refname:short)", "refs/heads",
                          cwd=info.root, check=False)
         branches = [b for b in out.splitlines() if not b.startswith("backlog/")]
@@ -1074,7 +1078,7 @@ def project_info(request, _):
         "root": info.root if info else str(path.resolve()),
         "branch": info.branch if info else None,
         "branches": branches,
-        "dirty": gitops.is_dirty(path) if info else False,
+        "dirty": dirty,
         "claude": models.defaults(path.resolve(), info.root if info else None,
                                   [conf["model"]]),
     }

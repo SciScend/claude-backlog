@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 __all__ = [
@@ -23,7 +23,10 @@ __all__ = [
     "ensure_worktree",
     "has_identity",
     "identity_env",
+    "Unsaved",
+    "unsaved",
     "commit_all",
+    "beside",
     "is_scratch",
     "commits",
     "diff_stat",
@@ -72,8 +75,7 @@ def repo_info(folder) -> RepoInfo | None:
         prefix = git("rev-parse", "--show-prefix", cwd=folder)
     except (GitError, FileNotFoundError):
         return None
-    branch = git("symbolic-ref", "--quiet", "--short", "HEAD", cwd=folder, check=False)
-    return RepoInfo(root=root, subdir=prefix.rstrip("/"), branch=branch)
+    return RepoInfo(root=root, subdir=prefix.rstrip("/"), branch=current_branch(folder))
 
 
 def is_tracked(path) -> bool:
@@ -82,8 +84,14 @@ def is_tracked(path) -> bool:
     return bool(git("ls-files", "--", path.name, cwd=path.parent, check=False))
 
 
+def current_branch(folder) -> str:
+    """The branch checked out in ``folder``, "" when HEAD is detached."""
+    return git("symbolic-ref", "--quiet", "--short", "HEAD", cwd=folder, check=False)
+
+
 def is_dirty(folder) -> bool:
-    return bool(git("status", "--porcelain", cwd=folder, check=False))
+    """Are there uncommitted changes? Raises GitError when git cannot tell."""
+    return bool(changed_files(folder))
 
 
 # Status codes of files with unresolved merge conflicts.
@@ -290,12 +298,78 @@ def is_scratch(path) -> bool:
                for part in Path(path).parts)
 
 
+# How many files are named where work would be lost; the others are counted.
+SHOWN_FILES = 10
+
+
+@dataclass
+class Unsaved:
+    """The work that is only in a worktree, and gone when its folder is removed."""
+
+    operation: str | None = None  # what is unfinished there ("a merge", ...)
+    files: list[str] = field(default_factory=list)  # not committed, new ones too
+    commits: int = 0  # of a detached HEAD, on no branch
+
+    def __bool__(self) -> bool:
+        return bool(self.operation or self.files or self.commits)
+
+    def __str__(self) -> str:
+        """In words, for the question before the folder is removed."""
+        parts = []
+        if self.operation:
+            parts.append(f"{self.operation.capitalize()} is not finished.")
+        if self.commits:
+            parts.append(f"{_count(self.commits, 'commit')} on no branch.")
+        if self.files:
+            more = len(self.files) - SHOWN_FILES
+            parts.append("\n".join([f"{_count(len(self.files), 'file')} not committed:",
+                                    *self.files[:SHOWN_FILES],
+                                    *([f"and {more} more"] if more > 0 else [])]))
+        return "\n".join(parts)
+
+
+def _count(n, what) -> str:
+    return f"{n} {what} is" if n == 1 else f"{n} {what}s are"
+
+
+def unsaved(worktree) -> Unsaved:
+    """What of a worktree is not committed, whether a merge or the like is
+    unfinished there, and the commits that are on no branch. What git ignores
+    does not count. Raises GitError when git cannot tell."""
+    path = Path(worktree)
+    if not path.is_dir():
+        return Unsaved()
+    # In a folder that lost its .git, git would answer for a repository around it.
+    top = git("rev-parse", "--show-toplevel", cwd=path)
+    if Path(top).resolve() != path.resolve():
+        raise GitError(f"{path} is not a git worktree any more")
+    files = changed_files(path, "--untracked-files=all")
+    operation = operation_in_progress(path)
+    if not operation and any(f["status"] in UNMERGED for f in files):
+        operation = "the resolution of conflicts"
+    return Unsaved(operation, [f["path"] for f in files],
+                   0 if current_branch(path) else _only_here(path))
+
+
+def _only_here(worktree, *but) -> int:
+    """How many commits of the worktree's HEAD are on no branch or tag, leaving the
+    branches ``but`` (or patterns) out of account."""
+    return int(git("rev-list", "--count", "HEAD", "--not",
+                   *(f"--exclude={name}" for name in but),
+                   "--branches", "--tags", "--remotes", cwd=worktree))
+
+
 def commit_all(folder, message) -> tuple[bool, list[str]]:
     """Commit what was left in the worktree, except new scratch and big files.
 
     Returns whether a commit was made, and the new files left out of it.
+    Commits nothing and raises GitError while a merge or the like is unfinished:
+    the conflict markers would be committed as its result.
     """
-    if not is_dirty(folder):
+    left_there = unsaved(folder)
+    if left_there.operation:
+        raise GitError(f"{left_there.operation} is not finished")
+    if not left_there.files:
         return False, []
     git("add", "-A", cwd=folder)
     added = [p for p in git("diff", "--cached", "--name-only", "--diff-filter=A", "-z",
@@ -309,8 +383,36 @@ def commit_all(folder, message) -> tuple[bool, list[str]]:
     args = []
     if not has_identity(folder):
         args = ["-c", f"user.name={FALLBACK_NAME}", "-c", f"user.email={FALLBACK_EMAIL}"]
-    git(*args, "commit", "--no-verify", "-q", "-m", message, cwd=folder)
+    # Not signed: nobody is there to type the passphrase of a key.
+    git(*args, "commit", "--no-verify", "--no-gpg-sign", "-q", "-m", message, cwd=folder)
     return True, left
+
+
+def beside(worktree, branch) -> str:
+    """What was done in the worktree but not on its ``branch``, in words; "" when
+    nothing was. Commits of a detached HEAD, which no branch has, get the branch
+    ``<branch>-detached``."""
+    current = current_branch(worktree)
+    if current == branch:
+        return ""
+    if current:
+        commits = _only_here(worktree, current)
+        files = [f for f in unsaved(worktree).files if not is_scratch(f)]
+        found = [f"{_count(commits, 'commit')} only there"] if commits else []
+        found += [f"{_count(len(files), 'file')} not committed"] if files else []
+        return (f"the worktree is on the branch {current}, not on {branch}: "
+                + " and ".join(found)) if found else ""
+    commits = _only_here(worktree, f"{branch}-detached*")
+    if not commits:
+        return ""
+    # One that was kept before goes on, unless it has other work.
+    kept, number = f"{branch}-detached", 1
+    while branch_exists(worktree, kept) and not is_ancestor(worktree, kept, "HEAD"):
+        number += 1
+        kept = f"{branch}-detached-{number}"
+    git("branch", "-f", kept, "HEAD", cwd=worktree)
+    return (f"{_count(commits, 'commit')} on a detached HEAD, not on {branch}; "
+            f"kept as the branch {kept}")
 
 
 def _bigger_than(path, limit) -> bool:

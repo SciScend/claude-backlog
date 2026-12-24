@@ -77,6 +77,9 @@ ROOM_TO_START = 2
 # Where nightshift writes the id of the task's last Claude session.
 SESSION_FILE = "session-id"
 
+# How much of git's message a task's note has.
+MAX_WHY = 300
+
 # How long a task whose budget is spent rests when nightshift gave no
 # time to try again.
 REST_FALLBACK_SECONDS = 2 * 3600
@@ -245,6 +248,31 @@ def session_plan(conn, task, prompt, conf, agent=None) -> tuple[str | None, str]
     if not session:
         return None, "no session kept"
     return session, session
+
+
+def keep_leftovers(task) -> tuple[list[str], str]:
+    """Commit what an attempt left in the task's worktree. Returns the new files that
+    were left out of the commit, and in words what is not on the task's branch."""
+    worktree, branch = task["worktree"], task["branch"]
+    committed, left_out = False, []
+    try:
+        # Another branch that is checked out there may be one of mine: beside() says
+        # what is not committed, and nothing is.
+        if gitops.current_branch(worktree) in (branch, ""):
+            committed, left_out = gitops.commit_all(
+                worktree, f"backlog: commit what attempt {task['attempts'] + 1} "
+                "left uncommitted")
+        if committed:
+            logger.info("committed leftover changes for %s", task["id"])
+        if left_out:
+            logger.info("left %d temporary or big new file(s) of %s out of the commit: %s",
+                        len(left_out), task["id"], ", ".join(left_out[:5]))
+        return left_out, gitops.beside(worktree, branch)
+    except (gitops.GitError, OSError) as exc:
+        logger.warning("could not commit leftovers for %s: %s", task["id"], exc)
+        why = " ".join(str(exc).split())
+        return left_out, ("what it left is not committed, it is still in the worktree: "
+                          + (why if len(why) <= MAX_WHY else why[:MAX_WHY] + "..."))
 
 
 def left_out_note(paths) -> str:
@@ -1139,24 +1167,12 @@ class Runner:
                              "WHERE id = ?",
                              (f"the session {resume} could not be continued", run_id))
 
-        commit_count = None
-        left_out = []
+        commit_count, left_out, problem = 0, [], ""
         if task["worktree"]:
-            try:
-                with self._repo_lock(task["repo_root"]):
-                    committed, left_out = gitops.commit_all(
-                        task["worktree"], f"backlog: commit what attempt "
-                        f"{task['attempts'] + 1} left uncommitted")
-                    if committed:
-                        logger.info("committed leftover changes for %s", task_id)
-                    if left_out:
-                        logger.info("left %d temporary or big new file(s) of %s out "
-                                    "of the commit: %s", len(left_out), task_id,
-                                    ", ".join(left_out[:5]))
-                    commit_count = len(gitops.commits(task["repo_root"],
-                                                      task["base_commit"], task["branch"]))
-            except gitops.GitError as exc:
-                logger.warning("could not commit leftovers for %s: %s", task_id, exc)
+            with self._repo_lock(task["repo_root"]):
+                left_out, problem = keep_leftovers(task)
+                commit_count = len(gitops.commits(task["repo_root"],
+                                                  task["base_commit"], task["branch"]))
 
         ledger_run = read_runs().get(run_key) or {}
         spent = ledger_run.get("spent")
@@ -1170,6 +1186,11 @@ class Runner:
         mapping, questions = map_questions(tdir, mode, code, ended)
         if mapping is None:
             mapping = map_exit(code, summary.exists(), windows_used, max_windows)
+        if problem:
+            # An unfinished task goes on in the same worktree, so it keeps its state.
+            mapping.note = "; ".join(filter(None, [mapping.note, problem]))
+            if mapping.status == "done":
+                mapping.result = mapping.status = "attention"
         note = "; ".join(filter(None, [mapping.note, left_out_note(left_out)]))
         fields = {"windows_used": windows_used, "note": note or None}
         if mapping.counted:
@@ -1204,7 +1225,7 @@ class Runner:
         tasks.set_status(conn, task_id, mapping.status, **fields)
         return Attempt(task_id, task["title"], code, mapping.result, mapping.status,
                        mapping.counted, mapping.stop_queue, mapping.note, started, ended,
-                       str(log_path), commit_count or 0, spent, agent, waited)
+                       str(log_path), commit_count, spent, agent, waited)
 
     def _switch_either(self, conn, task, agent, result):
         """The agent an "either" task goes on with after an attempt that

@@ -40,7 +40,7 @@ function marksOf(task) {
   for (const o of held) add("", "lock", `Waits for ${after(o)} (${o.files.length ? "same files" : "files unknown"})`, { title: o.files.join("\n") });
   const rest = restText(task);
   if (rest) add("", "clock", rest);
-  else if (task.paused) add("", "pause", "Paused by you");
+  else if (task.paused) add("", "pause", capital(task.note));
   else if (task.note && ["queued", "hold"].includes(task.status)) add("", "note", capital(task.note));
   if (!task.blocking && ["queued", "hold"].includes(task.status)) {
     const open = openQuestions(task).length;

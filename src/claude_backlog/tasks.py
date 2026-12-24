@@ -17,6 +17,7 @@ __all__ = [
     "AGENTS",
     "STATUSES",
     "PAUSED_NOTE",
+    "is_paused",
     "agent_of",
     "other_agent",
     "end_position",
@@ -152,6 +153,11 @@ def _clean_decision_mode(value):
 def other_agent(agent: str) -> str:
     """The agent that is not ``agent``."""
     return "codex" if agent == "claude" else "claude"
+
+
+def is_paused(task) -> bool:
+    """Did I pause this task? Its note may go on with what is left in the worktree."""
+    return task["status"] == "hold" and (task["note"] or "").startswith(PAUSED_NOTE)
 
 
 def agent_of(task: dict, default_agent: str = "claude") -> str:
@@ -520,8 +526,9 @@ def move(conn, task_id, status, priority=None, index=None) -> dict:
         fields["attempts"] = 0
         fields["finished_at"] = None
         fields["note"] = None
-    if task["note"] == PAUSED_NOTE and status == "queued":
-        fields["note"] = None  # it is not paused any more
+    if is_paused(task) and status == "queued":
+        # It is not paused any more; the rest of the note still holds.
+        fields["note"] = task["note"][len(PAUSED_NOTE):].lstrip("; ") or None
     sets = ", ".join(f"{k} = ?" for k in fields)
     with db.transaction(conn):
         conn.execute(f"UPDATE tasks SET {sets} WHERE id = ?", (*fields.values(), task_id))
