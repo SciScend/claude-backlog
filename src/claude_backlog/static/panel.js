@@ -431,8 +431,7 @@ async function runAgainWithNote(id) {
   const text = await new Promise((resolve) => {
     dialog.addEventListener("close", () => {
       resolve(dialog.returnValue === "ok" ? $("textarea", dialog).value.trim() : "");
-      if (dialog.contains($("#toasts"))) document.body.append($("#toasts"));
-      dialog.remove();
+      dropDialog(dialog);
     }, { once: true });
   });
   if (!text) return null;

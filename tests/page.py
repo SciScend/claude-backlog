@@ -44,7 +44,7 @@ const dialogs = Object.getPrototypeOf($("#new-dialog"));
 const plainShow = dialogs.showModal;
 dialogs.showModal = function () {
   plainShow.call(this);
-  if (!this.classList.contains("ask")) return;
+  if (!this.classList.contains("ask") || !$("p", this)) return; // it asks nothing
   questions.push({ title: $("h2", this).textContent, text: $("p", this).textContent,
     buttons: $$("button", this).map((b) => b.textContent) });
   if (!answers.length) throw new Error(`not expected: ${questions.at(-1).text}`);

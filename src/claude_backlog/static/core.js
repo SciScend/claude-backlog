@@ -314,6 +314,12 @@ function setChildren(box, items, then = () => {}) {
 
 // --- questions in a dialog -----------------------------------------------------
 
+// Takes a dialog that a script made off the page, but not the messages, which may be in it.
+function dropDialog(dialog) {
+  if (dialog.contains($("#toasts"))) document.body.append($("#toasts"));
+  dialog.remove();
+}
+
 // Asks before something that cannot be undone or that others notice. Gives
 // whether I agreed.
 // "careful": the keyboard is on Cancel, so that a second Enter does not agree.
@@ -330,8 +336,7 @@ function confirmIt({ title, text, ok, danger = false, careful = false, save = ""
   return new Promise((resolve) => {
     dialog.addEventListener("close", () => {
       resolve(dialog.returnValue === "save" ? "save" : dialog.returnValue === "ok");
-      if (dialog.contains($("#toasts"))) document.body.append($("#toasts"));
-      dialog.remove();
+      dropDialog(dialog);
     }, { once: true });
   });
 }

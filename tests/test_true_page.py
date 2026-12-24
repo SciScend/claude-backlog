@@ -183,3 +183,16 @@ key(card, "ArrowDown"); card.focus();
 card.dispatchEvent(new Event("pointerdown", { bubbles: true }));
 card.click(); await settle();
 return [openTaskId === one, focus() === card];""") == [True, True]
+
+
+# --- the messages ---------------------------------------------------------------------
+
+
+def test_messages_come_after_one_over_the_list_of_keys(board):  # noqa: F811
+    assert page(board, """
+showKeys();
+toast("over the list");
+$("dialog[open]").close();
+toast("after it");
+return [$("#toasts").isConnected, $$(".toast").map((t) => t.textContent)];""") == [
+        True, ["over the list", "after it"]]

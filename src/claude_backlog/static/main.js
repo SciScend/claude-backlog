@@ -131,7 +131,7 @@ function showKeys() {
     <dl class="keys">${KEYS.map(([key, text]) => `<dt><kbd>${key}</kbd></dt><dd>${text}</dd>`).join("")}</dl>
     <div class="actions"><button class="btn primary" type="submit">Close</button></div></form></dialog>`);
   document.body.append(dialog);
-  dialog.addEventListener("close", () => dialog.remove());
+  dialog.addEventListener("close", () => dropDialog(dialog));
   dialog.showModal();
 }
 
