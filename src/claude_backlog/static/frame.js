@@ -612,6 +612,7 @@ function statusLine() {
 function narrowed() {
   renderFrame();
   VIEWS[view].render();
+  if (view === "board") showFitting();
 }
 
 function setSearch(text) {

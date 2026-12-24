@@ -1325,7 +1325,9 @@ The same page below a width of 860 px:
   button Find, for Cmd/Ctrl+K, are in the menu too.
 - The board shows one column at a time. The columns slide sideways under a
   finger and snap; above them stand their names with the counts, which can be
-  tapped. The last one is remembered.
+  tapped. The last one is remembered. A filter counts the tasks of all columns, so
+  when a filter or a project is chosen and nothing in the shown column fits, the
+  first column with a task that fits slides into sight.
 - Every card in the queue has large "Top", "Up", "Down" and "Hold" buttons,
   because dragging on a phone is fiddly.
 - New task is a button at the bottom, except in the Inbox and Settings, where the

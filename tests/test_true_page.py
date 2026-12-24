@@ -365,3 +365,23 @@ const how = [];
 Object.getPrototypeOf($("#panel")).scrollIntoView = (o) => how.push(o.behavior);
 await doAction(one, "conflict");
 return how.filter(Boolean);""") == [behavior]
+
+
+# --- the filters on the phone, which shows one column ---------------------------------
+
+
+@pytest.mark.parametrize(("phone", "name", "column"), [
+    (True, "blocked", "hold"), (True, "unmerged", "done"), (True, "active", None),
+    (True, "all", None), (False, "unmerged", None)])
+def test_a_filter_on_the_phone_shows_a_column_with_its_tasks(
+        board, phone, name, column):  # noqa: F811
+    shown = page(board, f"""
+change(two, {{ status: "hold", blocking: 1 }});
+change(three, {{ status: "done", branch: "b", commits: 1 }});
+await update();
+matchMedia = () => ({{ matches: {str(phone).lower()}, addEventListener() {{}} }});
+const columns = [];
+showColumn = (status) => columns.push(status);
+await press('[data-filter="{name}"]');
+return columns;""")
+    assert shown == ([column] if column else [])

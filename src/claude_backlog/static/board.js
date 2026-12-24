@@ -226,6 +226,14 @@ function showColumn(status, smooth = true) {
   board.scrollTo({ left: col.offsetLeft - (board.clientWidth - col.offsetWidth) / 2, behavior: smooth ? gliding() : "instant" });
 }
 
+// A filter counts the tasks of all columns, but the phone shows one: when nothing in it
+// fits, the first column with a task that does comes into sight.
+function showFitting() {
+  if (!isPhone() || !isNarrowed() || cardsOf(memory.get("column", "queued")).length) return;
+  const fitting = COLUMNS.find(([status]) => cardsOf(status).length);
+  if (fitting) showColumn(fitting[0]);
+}
+
 function markColumn(status) {
   memory.set("column", status);
   for (const tab of $$("[data-col-tab]")) {

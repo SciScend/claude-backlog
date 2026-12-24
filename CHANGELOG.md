@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- On the phone, a filter such as "Blocked 3" or "Not merged 2" goes to a column with
+  those tasks when the shown one has none; before, the board looked empty.
+
 ## 0.1.0 - 2026-12-24
 
 First version: a backlog board for Claude Code (and Codex) on Linux with systemd.
