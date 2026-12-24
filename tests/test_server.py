@@ -1094,7 +1094,7 @@ def test_run_now_starts_at_once_when_every_slot_is_taken(live, conn, make_task, 
     task_plans({first: [SLOW]})
     # Also in a run that started because I was away, which becomes mine.
     assert live.runner.start("away")
-    wait_for(lambda: tasks.get(conn, first)["status"] == "running")
+    wait_for(lambda: first in ran(calls))
     data = run_now(live, last).json()
     assert not data["started"]  # the queue ran already
     assert data["message"] == ('The task starts in a moment, next to "first". They share '

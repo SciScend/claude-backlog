@@ -191,7 +191,7 @@ Then run the tests.
     assert again["prompt"] == task["prompt"]
     assert task["budget"] == 25.0 and task["use_leftover"] == 1
     assert again["budget"] == "25" and again["use_leftover"] == 1
-    assert task["threshold"] is None  # from before budgets: read and ignored
+    assert "threshold" not in task  # from before budgets: read and ignored
 
 
 @pytest.mark.parametrize("fields, total", [
@@ -332,7 +332,7 @@ def test_an_old_task_file_is_imported_without_its_5_hour_field(conn, plain_dir, 
         f"---\nproject: {plain_dir}\nbudget: 30\n{field}: 50\n---\nDo it\n")
     t = tasks.create(conn, **kwargs)
     assert (t["prompt"], t["budget"]) == ("Do it", 30.0)
-    assert t["window_budget"] is None and t["window_limit"] is None
+    assert not {"window_budget", "window_limit"} & set(t)
     assert field not in tasks.format_task_file(t)
 
 
@@ -378,7 +378,9 @@ def test_the_migration_keeps_the_settings_and_the_tasks(tmp_path):
                     "VALUES (?, ?, 'p', '/', 1, 1, ?, ?, ?, ?)",
                     (name, name, leftover, limit, budget, rest))
     old.commit()
-    before = old.execute("SELECT * FROM tasks ORDER BY id").fetchall()
+    kept = [row[1] for row in old.execute("PRAGMA table_info(tasks)")
+            if row[1] not in db.DEAD_COLUMNS]
+    before = old.execute(f"SELECT {', '.join(kept)} FROM tasks ORDER BY id").fetchall()
     old.close()
 
     conn = db.connect(path)
@@ -388,8 +390,8 @@ def test_the_migration_keeps_the_settings_and_the_tasks(tmp_path):
     # What I never saved gets the new default.
     assert (conf["budget"], conf["window_margin"]) == (25, 3)
     a, b = (tasks.get(conn, name) for name in "ab")
-    rows = conn.execute("SELECT * FROM tasks ORDER BY id").fetchall()
-    assert [tuple(r)[:len(before[0])] for r in rows] == before
+    rows = conn.execute(f"SELECT {', '.join(kept)} FROM tasks ORDER BY id").fetchall()
+    assert [tuple(r) for r in rows] == before
     assert (a["use_leftover"], b["use_leftover"]) == (0, 1), "unchanged"
     # A task's own limit has no effect any more.
     assert limits_of(conf, a)["window_threshold"] == 70
