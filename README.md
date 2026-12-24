@@ -259,8 +259,9 @@ is not finished keeps its place in the queue; tasks do not take turns.
   screensaver has been on for the set number of minutes. When you come back,
   a run that started this way stops at once; the task goes back to the queue
   and continues from its notes next time. (Settings can let it finish the
-  current task instead.) A run you started with Run now is not stopped when
-  you come back.
+  current task instead.) **Stop after this task** does not change that; **Keep
+  running** makes the run yours. A run you started with Run now is not stopped
+  when you come back.
 
 The queue stops when the week is used up, when it is
 empty, when claude-backlog was updated and the service not restarted yet, or
@@ -562,7 +563,8 @@ claude-backlog add [-C DIR] [-p high|normal|low] [-t TITLE] [--hold] [--after ID
                    PROMPT | FILE | -
 claude-backlog list [-a] [-C DIR]    the queue, what runs, what needs attention;
                                      -C: the tasks of DIR's repository not merged yet
-claude-backlog go [--until HH:MM]    start the queue now
+claude-backlog go [--until HH:MM]    start the queue now; exit code 1 and the reason
+                                     when it does not run
 claude-backlog stop [--now]          stop after the running tasks, or now
 claude-backlog pause ID              stop one running task now and put it on hold
 claude-backlog resume ID             back to the top of the queue; starts the queue if idle

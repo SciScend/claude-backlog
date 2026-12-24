@@ -215,7 +215,9 @@ files, never in its log text:
   written for; when the nightshift it runs reports another one (or is
   too old to know `--capabilities`), the board warns that the two do not
   belong together and tasks are not started. Within one repository this
-  only happens when the installation is mixed up.
+  only happens when the installation is mixed up. The answer is kept until the
+  service restarts. When nightshift could not be asked (it took too long, or
+  failed), the board says so and asks again, at most every 10 seconds.
 
 Changes backlog needed from nightshift so far, all made in nightshift:
 
@@ -494,7 +496,8 @@ and have none.
   and its branch keep its progress). With several tasks running, both apply to
   all of them. When the run started because I was away, there is also **Keep
   running**, so it does not stop when I come back; in a window without room for
-  it, it is in the menu of Stop.
+  it, it is in the menu of Stop. It also takes back Stop after this task, and it is
+  gone while the run stops now.
 - **New task**.
 
 With less room the header first gives up the words of the counts, then the
@@ -1237,7 +1240,7 @@ Older defaults among them cannot be told from chosen values, and stay.
   default one.
 - **Phone**: my Tailscale login, the phone address and its QR code.
 
-The port (`port`, default 8765; the Tailscale port is the next one) has no field
+The port (`port`, default 8765, from 1024 to 65534; the Tailscale port is the next one) has no field
 here; `claude-backlog serve --port N` uses another one for that start only, and the
 commands find it there (section 2, "One service for each data folder").
 
@@ -1341,6 +1344,14 @@ stops when:
   that run finish, that task stays in the queue, and the reason says what to do;
 - I come back, if the run started because I was away (below).
 
+Run now answers with what happened, and the page and `claude-backlog go` show that:
+`/api/run` gives `started` (the queue was started, or a run that started because I was
+away is mine now), `running` (the queue runs and takes new tasks) and `message`, in
+words, with the reason when nothing starts. That is so when nightshift does not
+belong with the board, and while the queue is stopping: nothing is remembered and
+started later, I press it again. A run of my own that stops after this task is left
+to stop.
+
 ### Run now on a task
 
 **Run now** in the panel of a queued task (or its button in List, or its card,
@@ -1434,7 +1445,7 @@ video players keep it off, so watching something does not count as away.
   |---|---|
   | Cinnamon | `org.cinnamon.ScreenSaver.GetActiveTime` |
   | GNOME | `org.gnome.ScreenSaver.GetActiveTime` |
-  | KDE Plasma, Xfce, others | `org.freedesktop.ScreenSaver.GetActiveTime` |
+  | KDE Plasma, Xfce, others | `org.freedesktop.ScreenSaver.GetActive` (its `GetActiveTime` is in milliseconds on KDE and in seconds elsewhere, so away is counted from when it was first seen) |
   | anything with logind | `LockedHint` / `IdleHint` of the session (no duration: away is counted from when the hint was first seen) |
 
   When the time reaches N minutes, the queue starts. With a screensaver
@@ -1451,8 +1462,9 @@ video players keep it off, so watching something does not count as away.
   instead; a task whose nightshift only waits then (for a reset, or for
   the usage endpoint, as its events file shows) has no session to
   finish and would start one later while I am here, so it is stopped
-  right away all the same. A run I started with Run now is not stopped
-  when I come back.
+  right away all the same. This holds also after Stop after this task, which
+  must not make the run stay longer. A run I started with Run now is not
+  stopped when I come back.
 - When backlog stops a task (I came back, Stop now, Pause, the service
   stopping), it adds one line at the end of the attempt's log saying why:
   nightshift only logs "Interrupted by user." for any SIGINT.
@@ -2798,7 +2810,7 @@ claude-backlog add [-C DIR] [-p high|normal|low] [-t TITLE] [--hold] [--after ID
 claude-backlog list [-a] [-C DIR]    the queue in run order, plus running and attention;
                                      -a adds done and archived; -C DIR shows the tasks of
                                      that repository that are not merged yet
-claude-backlog go [--until HH:MM]    same as Run now
+claude-backlog go [--until HH:MM]    same as Run now; ends with 1 when the queue does not run
 claude-backlog stop [--now]          stop after the running tasks, or now
 claude-backlog pause ID              stop one running task now and put it on hold
 claude-backlog resume ID             back to the top of the queue; starts the queue if idle

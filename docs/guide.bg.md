@@ -199,7 +199,7 @@ claude-backlog serve --port N  # на друг порт
 claude-backlog --help          # всички команди
 ```
 
-Портът по подразбиране е 8765 (настройката `port`); телефонният порт е
+Портът по подразбиране е 8765 (настройката `port`, от 1024 до 65534); телефонният порт е
 следващият (8766).
 
 С една папка с данни работи само един service: втори `claude-backlog serve` върху
@@ -630,7 +630,7 @@ claude-backlog list -a           # плюс Done и Archived
 claude-backlog list -C ~/projects/site   # неслетите задачи на repository-то
 claude-backlog export ID         # печата задача като task файл
 claude-backlog template          # печата шаблона на prompt-а
-claude-backlog go                # същото като Run now
+claude-backlog go                # същото като Run now; код 1 и причината, ако опашката не върви
 claude-backlog go --until 07:30  # не взема нови задачи след 07:30
 claude-backlog stop              # спира след текущите задачи
 claude-backlog stop --now        # спира веднага (задачата се връща в queue)
@@ -738,7 +738,7 @@ Migrate every call in src/api/ from the v1 client to the v2 client. ...
 
 За откриване на screensaver се опитват по ред: Cinnamon screensaver, GNOME
 screensaver, freedesktop screensaver (през D-Bus и `gdbus`) и накрая logind
-(LockedHint/IdleHint, при който отсъствието се брои от първото засичане).
+(LockedHint/IdleHint). При последните два отсъствието се брои от първото засичане.
 Ако нищо не отговаря на твоя десктоп, автоматичният старт не работи, но
 Run now работи винаги.
 
@@ -801,8 +801,12 @@ to a run that started by itself":
 | `finish` ("Let the task finish") | Текущите задачи се довършват, после опашката спира. Задача, която в момента само чака (нулиране на лимит или usage endpoint-а), се спира веднага като при `stop`, за да не започне сесия по-късно, докато си на компютъра. |
 
 Изпълнение, което си започнал ти с **Run now**, **не** се спира при
-връщането ти. Ако натиснеш Run now, докато върви автоматично изпълнение, то
-става "твое" и вече не спира при връщане.
+връщането ти. Докато върви автоматично изпълнение, на мястото на Run now е **Keep
+running**: с него изпълнението става "твое" и вече не спира при връщане. Той отменя и
+**Stop after this task**. Няма го, докато опашката спира веднага.
+
+Ако за автоматично изпълнение си натиснал **Stop after this task** и после се върнеш,
+настройката пак важи: при `stop` задачата спира веднага.
 
 ### Ръчно спиране
 

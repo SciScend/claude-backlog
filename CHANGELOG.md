@@ -81,7 +81,14 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 
 - The queue starts with Run now, or when the screensaver has been on for a set time
   (Cinnamon, GNOME, freedesktop screensavers, logind as the fallback), and then stops
-  when you come back. `systemd-inhibit` keeps the computer awake while it runs.
+  when you come back, also after "Stop after this task". On KDE it no longer starts
+  about a second after the screen is locked. `systemd-inhibit` keeps the computer awake
+  while it runs.
+- Run now says what happened, or why the queue does not start: on the page, and in
+  `claude-backlog go`, which then ends with exit code 1. **Keep running** makes a run
+  that started by itself yours, and takes back "Stop after this task".
+- When claude-nightshift does not answer at the start of the service, it is asked again;
+  the queue is no longer blocked until the service restarts.
 - Every task runs through claude-nightshift in its own git worktree, on a branch
   `backlog/<id>`. claude-nightshift is in this repository (`nightshift/`) and is
   installed with the board.
@@ -196,7 +203,8 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 
 - `add`, `list`, `go`, `stop`, `pause`, `resume`, `export`, `report`, `template`,
   `open`, `serve`, and `install` / `uninstall` for the systemd user service, the skill
-  and a launcher.
+  and a launcher. The service also finds its programs when PATH has a folder with a
+  space or a percent sign in its name.
 - One service works with a data folder. A second `serve` on the same data says which one
   runs and ends, where it used to run the same tasks again. `go`, `stop`, `pause`,
   `resume` and `open` reach the service of their own data folder, on whatever port, and
