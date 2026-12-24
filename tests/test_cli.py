@@ -192,3 +192,9 @@ def test_the_report_marks_what_was_spent_as_an_estimate(conn):
                         attempts).read_text()
     spent = [line.split(" | ")[4] for line in text.splitlines() if "deferred" in line]
     assert spent == ["~3.5%", "~0%", "-"]
+
+
+def test_add_says_when_git_cannot_tell_about_changes(conn, repo, capsys):
+    (repo / ".git" / "index").write_bytes(b"broken")
+    assert cli.main(["add", "-C", str(repo), "A task"]) == 0
+    assert "cannot tell whether" in capsys.readouterr().err
