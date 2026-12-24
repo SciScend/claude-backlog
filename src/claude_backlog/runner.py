@@ -749,6 +749,7 @@ class Runner:
                 "task_id": first.get("task_id"),
                 "task_started_at": first.get("started_at"),
                 "stop_mode": self.stop_mode,
+                "stop_cause": self.stop_cause,
                 "last_stop": self.last_stop,
                 "paused_until": self.paused_until,
                 "pause_reason": self.pause_reason,

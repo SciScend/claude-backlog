@@ -20,6 +20,8 @@ from claude_backlog import db, settings, tasks
 __all__ = [
     "Detector",
     "ScreenSaverDetector",
+    "CountingDetector",
+    "FreedesktopDetector",
     "LogindDetector",
     "DETECTORS",
     "find_detector",
@@ -69,34 +71,23 @@ class ScreenSaverDetector(Detector):
         return int(numbers[-1]) if numbers else None
 
 
-class LogindDetector(Detector):
-    """Falls back on logind's LockedHint/IdleHint, which carry no duration.
-
-    Away is counted from the first poll that saw the hint set.
-    """
-
-    name = "logind"
+class CountingDetector(Detector):
+    """For a desktop that says whether I am away, but not since when: away is
+    counted from the first poll that saw it."""
 
     def __init__(self, clock=time.time):
         self.clock = clock
         self.since = None
 
-    def _session(self):
-        return _run(["loginctl", "show-user", getpass.getuser(), "-p", "Display",
-                     "--value"])
+    def _is_away(self) -> bool | None:
+        """None when unknown."""
+        raise NotImplementedError
 
     def away_seconds(self):
-        if not shutil.which("loginctl"):
+        away = self._is_away()
+        if away is None:
             return None
-        session = self._session()
-        if not session:
-            return None
-        out = _run(["loginctl", "show-session", session, "-p", "LockedHint",
-                    "-p", "IdleHint", "--value"])
-        if out is None:
-            return None
-        hinted = "yes" in out.split()
-        if not hinted:
+        if not away:
             self.since = None
             return 0
         if self.since is None:
@@ -104,13 +95,49 @@ class LogindDetector(Detector):
         return int(self.clock() - self.since)
 
 
+class FreedesktopDetector(CountingDetector):
+    """KDE Plasma, Xfce and others. Their ``GetActiveTime`` is no use: KDE answers
+    in milliseconds, others in seconds, and nothing in the answer tells which."""
+
+    name = "freedesktop screensaver"
+
+    def _is_away(self):
+        if not shutil.which("gdbus"):
+            return None
+        out = _run(["gdbus", "call", "--session",
+                    "--dest", "org.freedesktop.ScreenSaver",
+                    "--object-path", "/org/freedesktop/ScreenSaver",
+                    "--method", "org.freedesktop.ScreenSaver.GetActive"])
+        # gdbus prints "(true,)" or "(false,)".
+        return {"(true,)": True, "(false,)": False}.get(out)
+
+
+class LogindDetector(CountingDetector):
+    """logind's hints, which some desktops set with their lock or idle state."""
+
+    name = "logind"
+
+    def _session(self):
+        return _run(["loginctl", "show-user", getpass.getuser(), "-p", "Display",
+                     "--value"])
+
+    def _is_away(self):
+        if not shutil.which("loginctl"):
+            return None
+        session = self._session()
+        if not session:
+            return None
+        out = _run(["loginctl", "show-session", session, "-p", "LockedHint",
+                    "-p", "IdleHint", "--value"])
+        return None if out is None else "yes" in out.split()
+
+
 DETECTORS = [
     ScreenSaverDetector("Cinnamon screensaver", "org.cinnamon.ScreenSaver",
                         "/org/cinnamon/ScreenSaver", "org.cinnamon.ScreenSaver"),
     ScreenSaverDetector("GNOME screensaver", "org.gnome.ScreenSaver",
                         "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver"),
-    ScreenSaverDetector("freedesktop screensaver", "org.freedesktop.ScreenSaver",
-                        "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver"),
+    FreedesktopDetector(),
     LogindDetector(),
 ]
 
@@ -168,7 +195,11 @@ class Watcher:
         status = self.runner.status()
         if away == 0:
             self.started_this_time = False
-            if status["trigger"] == "away" and status["state"] == "running":
+            # Also after "Stop after this task", which must not make the run stay
+            # longer than it would without it. Once for each time I come back.
+            going_on = status["state"] == "running" or (
+                status["stop_mode"] == "after" and status["stop_cause"] != "back")
+            if status["trigger"] == "away" and going_on:
                 now = conf["on_return"] == "stop"
                 logger.info("you are back; stopping the run %s",
                             "now" if now else "after this task")
