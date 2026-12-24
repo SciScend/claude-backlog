@@ -20,13 +20,15 @@ class Event {
 
 class Target {
   constructor() { this.listeners = {}; }
-  addEventListener(type, run, options = {}) { (this.listeners[type] ||= []).push({ run, once: options.once }); }
+  addEventListener(type, run, options = {}) { (this.listeners[type] ||= []).push({ run, once: options.once, capture: options === true }); }
   dispatchEvent(event) {
     event.target ||= this;
+    // Only the document has listeners that come first.
+    for (const one of document.listeners[event.type] || []) if (one.capture) one.run.call(document, event);
     for (let at = this; at; at = event.bubbles && !event.stopped ? at.parentElement || (at === document ? null : document) : null) {
       for (const one of [...(at.listeners[event.type] || [])]) {
         if (one.once) at.listeners[event.type].splice(at.listeners[event.type].indexOf(one), 1);
-        one.run.call(at, event);
+        if (!one.capture) one.run.call(at, event);
       }
       if (at === document) break;
     }

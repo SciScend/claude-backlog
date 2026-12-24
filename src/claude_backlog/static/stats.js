@@ -25,10 +25,11 @@ const stats = {
   days: memory.get("stats-days", 30),
   measure: memory.get("stats-measure") || "cost",
   data: null, // the last answer of /api/stats
-  key: "", // for which period and project it is
-  read: 0, // when it was read
+  of: "", // for which period and project it is
+  key: "", // for which ones it was asked for last
+  read: 0, // when that was
   busy: false,
-  error: "",
+  error: "", // why it could not be read then
   whole: new Set(), // the tables that show all their rows
 };
 
@@ -46,8 +47,10 @@ const MEASURES = {
 
 // --- reading it -------------------------------------------------------------------------------
 
+const statsKey = () => `${stats.days}/${project || ""}`;
+
 async function readStats(force = false) {
-  const key = `${stats.days}/${project || ""}`;
+  const key = statsKey();
   // A running task changes the figures; they are read again every quarter of a minute.
   if (stats.busy || (!force && key === stats.key && Date.now() - stats.read < 15000)) return;
   stats.busy = true;
@@ -57,6 +60,7 @@ async function readStats(force = false) {
     if (stats.days) params.set("days", stats.days);
     if (project) params.set("project", project);
     stats.data = await api("GET", `/api/stats?${params}`);
+    stats.of = key;
     stats.error = "";
   } catch (err) {
     stats.error = err.message;
@@ -67,7 +71,7 @@ async function readStats(force = false) {
   $(".stats-view").classList.remove("reading");
   if (view !== "stats") return;
   drawStats();
-  if (key !== `${stats.days}/${project || ""}`) readStats(); // I chose another one meanwhile
+  if (key !== statsKey()) readStats(); // I chose another one meanwhile
 }
 
 function renderStats() {
@@ -85,16 +89,20 @@ function renderStats() {
 function drawStats() {
   const box = $(".stats");
   const { data } = stats;
-  if (!data) {
-    setChildren(box, [["none", stats.error ? `<div class="empty">${icon("chart")}<h2>The statistics cannot be read</h2><p>${esc(stats.error)}</p></div>` : '<p class="hint loading">Adding up...</p>']]);
+  const error = stats.key === statsKey() ? stats.error : "";
+  // Figures of another period or project are only for the moment until the answer comes.
+  if (!data || (error && stats.of !== stats.key)) {
+    setChildren(box, [["none", error ? `<div class="empty">${icon("chart")}<h2>The statistics cannot be read</h2><p>${esc(error)}</p></div>` : '<p class="hint loading">Adding up...</p>']]);
     return;
   }
+  const old = ["old", error && `<p class="line tone-amber" role="status">${icon("alert")}<span>These figures are old, they cannot be read now: ${esc(error)}</span></p>`];
   if (!data.totals.attempts && !data.windows.length && !data.weeks.length) {
     const some = state.tasks.length && (stats.days || project);
-    setChildren(box, [["none", `<div class="empty">${icon("chart")}<h2>${some ? "Nothing ran in this time" : "Nothing to count yet"}</h2><p>${some ? "Choose a longer period or another project." : "What the tasks cost, how long they worked and how the limits were used will be here after the first one has run."}</p></div>`]]);
+    setChildren(box, [old, ["none", `<div class="empty">${icon("chart")}<h2>${some ? "Nothing ran in this time" : "Nothing to count yet"}</h2><p>${some ? "Choose a longer period or another project." : "What the tasks cost, how long they worked and how the limits were used will be here after the first one has run."}</p></div>`]].filter(([, html]) => html));
     return;
   }
   setChildren(box, [
+    old,
     ["totals", totalsHtml(data)],
     ...data.weeks.map((w) => [`week-${w.agent}`, weekHtml(w, data.weeks.length > 1)]),
     ["days", daysHtml(data)],
