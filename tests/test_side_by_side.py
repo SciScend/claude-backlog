@@ -280,6 +280,18 @@ def test_run_now_asks_before_it_starts_a_task_with_the_same_files(
     started(live, calls, ids["same"])
 
 
+def test_run_now_leaves_a_held_task_on_hold_until_i_say(
+        live, conn, calls, busy_repo):  # noqa: F811
+    first, ids = busy_repo(same="Change a.txt.")
+    tasks.move(conn, ids["same"], "hold")
+    before = tasks.get(conn, ids["same"])
+    assert "overlap" in run_now(live, ids["same"]).json()
+    # What the dialog's Cancel leaves: the task as it was.
+    assert tasks.get(conn, ids["same"]) == before
+    assert "starts in a moment" in confirm(live, ids["same"], first)["message"]
+    started(live, calls, ids["same"])
+
+
 def test_run_now_asks_when_no_files_are_known(live, calls, busy_repo):  # noqa: F811
     first, ids = busy_repo(vague="Make it better.")
     assert run_now(live, ids["vague"]).json()["overlap"] == [

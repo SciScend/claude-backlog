@@ -92,7 +92,7 @@ const later = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 def run(end):
     """What the code ``end`` prints as JSON, after the scripts of the page."""
-    names = ("core.js", "new-task.js", "log.js", "panel.js")
+    names = ("core.js", "new-task.js", "log.js", "panel.js", "board.js")
     scripts = "\n".join(
         (STATIC / n).read_text().replace('"use strict";', "") for n in names
     )
@@ -165,3 +165,21 @@ await addDescribed();
 console.log(JSON.stringify([...first, sent.length]));""")
     assert got[0] == 0 and "Start from" in got[1]
     assert got[2] == 1  # I have seen it: the second Add goes
+
+
+@pytest.mark.parametrize(
+    "choice, steps",
+    [("", ["run-now"]), ("t-2", ["run-now", "PATCH", "queue"])],
+    ids=["cancel", "start-after-it"],
+)
+def test_run_now_on_a_held_task_queues_nothing_before_i_choose(choice, steps):
+    got = run(f"""
+state.tasks.push({{ id: "t-9", status: "hold", title: "Held" }});
+api = async (method, path, body) => {{
+  sent.push(method === "PATCH" ? method : body.action);
+  return body.action === "run-now" ? {{ overlap: [] }} : {{}};
+}};
+askOverlap = async () => {json.dumps(choice)};
+await runTaskNow("t-9");
+console.log(JSON.stringify(sent));""")
+    assert got == steps

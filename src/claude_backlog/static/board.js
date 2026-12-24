@@ -279,9 +279,8 @@ const pauseTask = (id) => act(taskAction(id, { action: "pause" }), "Pausing: the
 // The service says what happened: the queue started, the task starts next to
 // the running ones, or why not. When it may change the same files as a running
 // task, nothing has happened yet, and I decide.
+// A task on hold stays there until it goes on: the service queues it then.
 async function runTaskNow(id, confirmed = []) {
-  const task = taskById(id);
-  if (task && task.status === "hold" && !(await act(taskAction(id, { action: "queue" })))) return null;
   const result = await act(taskAction(id, { action: "run-now", confirmed }));
   if (!result) return null;
   if (!result.overlap) {
@@ -290,7 +289,13 @@ async function runTaskNow(id, confirmed = []) {
   }
   const choice = await askOverlap(result.task, result.overlap);
   if (choice === "now") return runTaskNow(id, [...confirmed, ...result.overlap.map((o) => o.task_id)]);
-  if (choice) return act(api("PATCH", taskPath(id), { after_task: choice }), "It now starts after that task.");
+  if (choice) {
+    // In this order: in the queue without it, the task could start at once.
+    const held = taskById(id)?.status === "hold";
+    const set = await act(api("PATCH", taskPath(id), { after_task: choice }), held ? "" : "It now starts after that task.");
+    if (set && held) return act(taskAction(id, { action: "queue" }), "It now starts after that task.");
+    return set;
+  }
   return null;
 }
 

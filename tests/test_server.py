@@ -1087,9 +1087,10 @@ def test_run_now_refuses_a_task_that_cannot_start(live, conn, make_task, calls):
                          after_task=before)["id"]
     rests = make_task("rests")
     tasks.set_status(conn, rests, "queued", rest_until=time.time() + 3600)
-    held = make_task("held", status="hold")
+    finished = make_task("finished")
+    tasks.set_status(conn, finished, "done")
     for task_id, why in ((waits, 'waits for "before"'), (rests, "rests until"),
-                         (held, "not in the queue")):
+                         (finished, "not in the queue or on hold")):
         r = run_now(live, task_id)
         assert r.status_code == 400 and why in r.json()["error"]
         task = tasks.get(conn, task_id)
@@ -1098,9 +1099,26 @@ def test_run_now_refuses_a_task_that_cannot_start(live, conn, make_task, calls):
         detail = detail_of(live, task_id)
         assert detail["run_now_problem"] == r.json()["error"]
     assert detail_of(live, before)["run_now_problem"] is None
-    assert tasks.get(conn, held)["status"] == "hold"
+    assert tasks.get(conn, finished)["status"] == "done"
     assert live.runner.state == "idle" and live.runner.last_stop is None
     assert calls() == []
+
+
+def test_run_now_queues_a_held_task_only_when_it_can_start(live, conn, make_task,
+                                                           calls, task_plans):
+    before = make_task("before")
+    waits = tasks.create(conn, "waits", tasks.get(conn, before)["project_dir"],
+                         after_task=before, status="hold")["id"]
+    empty = make_task("empty", status="hold")
+    conn.execute("UPDATE tasks SET prompt = '' WHERE id = ?", (empty,))
+    for task_id, why in ((waits, 'waits for "before"'), (empty, "no prompt yet")):
+        r = run_now(live, task_id)
+        assert r.status_code == 400 and why in r.json()["error"]
+        assert tasks.get(conn, task_id)["status"] == "hold"
+    held = make_task("held", status="hold")
+    task_plans({held: [SLOW]})
+    assert run_now(live, held).json()["started"]
+    wait_for(lambda: tasks.get(conn, held)["status"] == "running")
 
 
 def test_run_now_with_the_wrong_nightshift_is_refused(live, conn, make_task,

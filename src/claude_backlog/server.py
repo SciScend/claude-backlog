@@ -787,8 +787,8 @@ def task_action(request, data):
     if action == "run-next":
         tasks.move(conn, task_id, "queued", 1, 0)
     elif action == "run-now":
-        # Like Run next, and the queue starts with it, or it starts next to the
-        # running tasks. "confirmed": the ids of the running tasks that I agreed
+        # Like Run next, also for a task on hold, and the queue starts with it, or it
+        # starts next to the running tasks. "confirmed": the ids of the running tasks that I agreed
         # to run it next to, although they may change the same files.
         problem = tasks.run_now_problem(conn, task) or protocol_problem()
         if problem:

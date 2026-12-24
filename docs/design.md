@@ -1277,8 +1277,8 @@ stops when:
 
 ### Run now on a task
 
-**Run now** in the panel of a queued task (or its button in List, or its card
-dropped on Running) starts that task. It goes to
+**Run now** in the panel of a queued task (or its button in List, or its card,
+from the queue or On hold, dropped on Running) starts that task. It goes to
 the top of the queue with High priority, as with Run next, and:
 
 - when the queue is idle, the queue starts with it, and goes on with the
@@ -1315,9 +1315,14 @@ board asks with a dialog:
   tasks that the dialog named. The server decides again; an overlap with a
   task that is not among them is a new question. So a page that knows
   nothing of the question cannot skip it.
-- **Start after it** sets "start after" to that task. A task that has run
-  before has a fixed "start after", so the dialog leaves this out.
+- **Start after it** sets "start after" to that task; a task on hold then also
+  goes to the queue. A task that has run before has a fixed "start after", so
+  the dialog leaves this out.
 - **Cancel** changes nothing.
+
+A task on hold stays on hold while the question is open: the server moves it to
+the queue only when it goes on, in the same request. A refusal, also for a
+task without a prompt or with an open blocking question, leaves it on hold.
 
 The message after the click says which of these happened. After a start
 next to a task of the same agent it also says that the tasks share the

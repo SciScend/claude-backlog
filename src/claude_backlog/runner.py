@@ -448,8 +448,8 @@ class Runner:
     def run_now(self, conn, task_id, confirmed=()) -> dict:
         """Run now on one task: start the queue with it, or start it next to
         the running tasks (design section 4, "Run now on a task"). The loop
-        does the starting; this decides, moves the task to the top of the
-        queue and records the wish.
+        does the starting; this decides, moves the task, also one on hold, to
+        the top of the queue and records the wish.
 
         Returns ``started`` (whether the queue was started) and ``message``,
         what happens to the task. With ``overlap`` nothing has changed: these

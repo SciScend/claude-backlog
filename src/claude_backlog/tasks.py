@@ -236,13 +236,24 @@ def resting(task, now=None) -> bool:
     return bool(task.get("rest_until")) and task["rest_until"] > (now or time.time())
 
 
+def _not_ready(task) -> str | None:
+    """Why a task on hold cannot go to the queue, or None."""
+    if not task["prompt"].strip():
+        return "the task has no prompt yet: retry the draft or write it"
+    if open_blocking(task):
+        return "answer the questions that block this task first"
+    return None
+
+
 def run_now_problem(conn, task) -> str | None:
     """Why Run now cannot start this task (design section 4, "Run now on a
     task"), or None when it can."""
     if task["status"] == "running":
         return "the task is running already"
-    if task["status"] != "queued":
-        return "the task is not in the queue"
+    if task["status"] not in ("queued", "hold"):
+        return "the task is not in the queue or on hold"
+    if task["status"] == "hold" and _not_ready(task):
+        return _not_ready(task)
     before = waits_for(conn, task)
     if before:
         return f"the task waits for \"{before['title']}\" to finish first"
@@ -481,10 +492,9 @@ def move(conn, task_id, status, priority=None, index=None) -> dict:
         raise TaskError("the task is running; stop it first")
     if task["status"] == "drafting":
         raise TaskError("Claude is still writing the prompt; wait for the draft")
-    if status == "queued" and not task["prompt"].strip():
-        raise TaskError("the task has no prompt yet: retry the draft or write it")
-    if status == "queued" and open_blocking(task):
-        raise TaskError("answer the questions that block this task first")
+    problem = status == "queued" and _not_ready(task)
+    if problem:
+        raise TaskError(problem)
     prio = task["priority"] if priority is None else _priority(priority)
     siblings = [
         r["position"]
