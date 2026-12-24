@@ -558,7 +558,7 @@ def _usage(svc: Service, task, runs) -> dict:
     conf = settings.get_all(conn)
     default = conf["default_agent"]
     readings = {"claude": svc.usage.get()["usage"]}
-    if "codex" in {tasks.agent_of(task, default), *(r["agent"] for r in runs)}:
+    if "codex" in {tasks.working_agent(task, default), *(r["agent"] for r in runs)}:
         readings["codex"] = (svc.codex_usage_state() or {}).get("usage")
     return task_usage.describe(conn, task, runs, readings, conf)
 

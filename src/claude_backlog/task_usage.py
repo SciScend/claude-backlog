@@ -70,7 +70,7 @@ def describe(conn, task, runs, readings, conf, now=None) -> dict:
     attempts; the running one with nightshift's figures so far). ``readings``:
     the last usage reading per agent; ``conf``: the settings."""
     now = time.time() if now is None else now
-    limits_agent = tasks.agent_of(task, conf["default_agent"])
+    limits_agent = tasks.working_agent(task, conf["default_agent"])
     agents = []
     for agent in dict.fromkeys(r["agent"] or "claude" for r in reversed(runs)):
         own = [r for r in runs if (r["agent"] or "claude") == agent]

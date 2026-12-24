@@ -1531,6 +1531,7 @@ def current_limits(conn, task_id, agent=None) -> tuple[dict, dict, Path]:
     the task that it was written from, and the file."""
     with _limits_lock:
         conf, task = settings.get_all(conn), tasks.get(conn, task_id)
+        agent = agent or tasks.working_agent(task, conf["default_agent"])
         return conf, task, write_limits(conf, task, agent)
 
 

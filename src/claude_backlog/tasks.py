@@ -19,6 +19,7 @@ __all__ = [
     "PAUSED_NOTE",
     "is_paused",
     "agent_of",
+    "working_agent",
     "other_agent",
     "end_position",
     "PRIORITIES",
@@ -194,6 +195,14 @@ def agent_of(task: dict, default_agent: str = "claude") -> str:
     if current in RUN_AGENTS:
         return current
     return default_agent if default_agent in RUN_AGENTS else "claude"
+
+
+def working_agent(task: dict, default_agent: str = "claude") -> str:
+    """The agent whose limits hold for ``task``: of a running one the agent that does
+    it, whatever the setting says now, else that of its next attempt."""
+    if task["status"] == "running" and task["current_agent"] in RUN_AGENTS:
+        return task["current_agent"]
+    return agent_of(task, default_agent)
 
 
 def _flag(value) -> int:

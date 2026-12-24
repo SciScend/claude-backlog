@@ -1228,3 +1228,32 @@ def test_a_changed_number_of_windows_reaches_the_running_task(client, repo):
     assert client.patch(f"/api/tasks/{task['id']}",
                         json={"max_windows": "9"}).status_code == 200
     assert json.loads(limits.read_text())["max_windows"] == 9
+
+
+@pytest.mark.parametrize("own, before, after, kept", [
+    (None, "codex", "claude", "codex"),
+    (None, "claude", "codex", "claude"),
+    ("either", "codex", "claude", "codex"),
+])
+def test_another_default_agent_leaves_a_running_task_its_limits(client, plain_dir, own,
+                                                                before, after, kept):
+    client.put("/api/settings", json={"default_agent": before})
+    conn = client.service.conn()
+    task = tasks.create(conn, "x", plain_dir, agent=own)
+    tasks.set_status(conn, task["id"], "running", current_agent=before)
+    file = paths.task_dir(task["id"]) / "limits.json"
+    # The board writes the file for a change of the default agent, and for a later one.
+    for change in ({"default_agent": after}, {"window_limit": 70}):
+        assert client.put("/api/settings", json=change).status_code == 200
+        limits = json.loads(file.read_text())
+        if kept == "codex":
+            assert limits["reserve"] == 50 and "keep" not in limits
+        else:
+            assert limits["keep"] == "auto" and "reserve" not in limits
+    usage = client.get(f"/api/tasks/{task['id']}").json()["usage"]
+    assert usage["agent"] == kept
+    # The next attempt is by the new default.
+    tasks.set_status(conn, task["id"], "queued")
+    if own is None:
+        usage = client.get(f"/api/tasks/{task['id']}").json()["usage"]
+        assert usage["agent"] == after

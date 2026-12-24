@@ -3236,6 +3236,9 @@ same exit codes.
 - The board: an agent choice in the new task form and in the task's
   panel, the agent on the card when it is not Claude, and the usage of Codex
   when it can be read or a task uses it (section 3, "The menu").
+- A running task keeps the limits of the agent that does it, also when
+  `default_agent` changes meanwhile; the new default holds for the task's
+  next attempt.
 - The agent can be changed while the task is not running. A session
   cannot be continued by another agent, so the next attempt after a
   change starts fresh (`session_note`: "agent changed"), from `STATE.md`
@@ -3252,7 +3255,9 @@ same exit codes.
   The effort goes to both agents.
 - Drafting the prompt (section 3, "New task form") and the conflict
   tasks ("Update with Claude", "Combine with Claude") keep using Claude
-  in this version. Drafting with Codex can come later; it needs no
+  in this version, whatever `default_agent` is: a conflict task has the
+  agent `claude`, and takes over the model of the first task only when it
+  is one of Claude's. Drafting with Codex can come later; it needs no
   nightshift change, only `codex exec` with no tools allowed.
 
 ### Running a Codex session (nightshift)
