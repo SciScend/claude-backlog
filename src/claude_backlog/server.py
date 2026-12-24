@@ -55,7 +55,7 @@ from claude_backlog.catalog import Catalog
 from claude_backlog.history import Recorder
 from claude_backlog.presence import Watcher
 from claude_backlog.prompt import decisions_count
-from claude_backlog.runner import WEEK_LIMIT, Runner, keep_args, write_limits
+from claude_backlog.runner import WEEK_LIMIT, Runner, current_limits, keep_args
 from claude_backlog.usage import (
     RunsCache,
     UsageCache,
@@ -781,9 +781,9 @@ def get_task(request, _):
 def _rewrite_limits(conn) -> None:
     """Write the limits files of the running tasks again, so nightshift picks
     up a changed budget or setting (design section 4, "Ceilings and budgets")."""
-    conf = settings.get_all(conn)
-    for row in conn.execute("SELECT * FROM tasks WHERE status = 'running'"):
-        write_limits(conf, tasks.to_dict(row))
+    for row in conn.execute("SELECT id FROM tasks WHERE status = 'running'").fetchall():
+        with contextlib.suppress(tasks.NoTask):  # it has just ended and was deleted
+            current_limits(conn, row["id"])
 
 
 def patch_task(request, data):

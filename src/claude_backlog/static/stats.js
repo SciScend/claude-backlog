@@ -8,7 +8,7 @@ const OUTCOME_NAMES = {
   done: "Finished", running: "Running now", windows: "Windows used up", attention: "Did not finish", limit: "Week used up",
   budget: "Weekly budget spent", "window-budget": "5-hour budget spent", "usage-unknown": "Usage not readable",
   "week-ended": "The week ended", deferred: "Goes on later", interrupted: "Stopped", paused: "Paused",
-  asked: "Stopped to ask you",
+  asked: "Stopped to ask you", error: "Internal error",
 };
 
 // Why nothing more was started before a window's reset (design section 5).

@@ -815,7 +815,8 @@ to a run that started by itself":
   `claude-backlog pause ID`) - спира само нея, също и докато чака лимит.
   Задачата отива в **On hold** с бележка "Paused by you",
   опитът не се брои, а branch-ът ѝ и `STATE.md` пазят свършеното. Другите
-  задачи продължават.
+  задачи продължават. Задача, на която още се подготвя worktree-то, вече се брои за
+  работеща: Hold, Archive и Delete се отказват, а Pause я спира, преди да е започнала.
 - **Resume** на паузираната карта (или `claude-backlog resume ID`) - връща
   задачата най-горе в нейния приоритет в queue и пуска опашката, ако не
   върви. Ако опашката върви и всички места са заети, задачата тръгва на
@@ -1111,7 +1112,8 @@ sleep и idle. Така компютърът не заспива насред р
 
 Ако service-ът умре по време на изпълнение, при следващия старт задачата,
 която е била "running", се връща в queue с бележка "the service stopped while
-this task was running".
+this task was running". За край на опита се брои последният момент, в който е видяно,
+че работи, а не часът на новия старт; цената му остава в деня, в който е работил.
 
 ### STATE.md и SUMMARY.md като бележки на задачата
 
@@ -1410,6 +1412,7 @@ claude-nightshift, който му подхожда - и рестартирай 
 | "what it left is not committed, it is still in the worktree: ..." | Commit-ът в края се е провалил или има незавършен merge. Работата е в worktree-то, но не в branch-а. | Прочети причината; довърши го на ръка в worktree-то или дай **Run again**. |
 | "... on a detached HEAD, not on ..." или "the worktree is on the branch ..." | Claude е работил извън branch-а на задачата. | Вземи работата от branch-а, който бележката назовава (`git merge` или `git cherry-pick`), или дай **Run again with a note**. |
 | "could not prepare the git worktree: ..." | Не може да се създаде worktree (напр. проблем с repository-то). | Прочети съобщението; поправи repository-то; **Run again**. |
+| "internal error: ..." | Грешка в самия claude-backlog, например пълен диск. Ако бележката казва "SUMMARY.md is written", работата може да е готова и да е пропаднало само записването. | Виж отчета и branch-а; ако нещо липсва, **Run again**. |
 
 **Опашката спря с "claude-backlog was updated: restart the service".** Програмата е
 обновена и базата вече е за новата версия, но service-ът още е със старата. Дай

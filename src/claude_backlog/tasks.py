@@ -72,6 +72,9 @@ FIXED_AFTER_START = {"project_dir", "base_branch", "after_task"}
 FINISHED = ("done", "archived")
 # The note of a task I paused while it ran (it is on hold).
 PAUSED_NOTE = "paused by you"
+RUNNING = "the task is running; stop it first"
+# For _write: a task that runs is not changed.
+NOT_RUNNING = "AND status != 'running'"
 # Where the user's answers to Claude's questions go in the prompt.
 ANSWERS_HEADING = "## Answers from the user"
 
@@ -483,10 +486,10 @@ def update(conn, task_id, changes: dict) -> dict:
         clean["rest_until"] = None
     if not clean:
         return task
-    clean["updated_at"] = db.now()
-    sets = ", ".join(f"{k} = ?" for k in clean)
-    with db.transaction(conn):
-        conn.execute(f"UPDATE tasks SET {sets} WHERE id = ?", (*clean.values(), task_id))
+    # The runner may have started it since it was read above.
+    still = "" if set(changes) <= RUNNING_EDITABLE else NOT_RUNNING
+    if not _write(conn, task_id, clean, still):
+        raise TaskError(RUNNING)
     return get(conn, task_id)
 
 
@@ -521,8 +524,7 @@ def move(conn, task_id, status, priority=None, index=None) -> dict:
         position = siblings[0] - 1.0 if siblings else 1.0
     else:
         position = (siblings[index - 1] + siblings[index]) / 2.0
-    fields = {"status": status, "priority": prio, "position": position,
-              "updated_at": db.now()}
+    fields = {"status": status, "priority": prio, "position": position}
     if task["status"] in ("done", "attention", "archived"):
         fields["windows_used"] = None  # Run again: a new count
     if task["status"] in ("done", "attention", "archived") and status == "queued":
@@ -533,9 +535,18 @@ def move(conn, task_id, status, priority=None, index=None) -> dict:
     if is_paused(task) and status == "queued":
         # It is not paused any more; the rest of the note still holds.
         fields["note"] = task["note"][len(PAUSED_NOTE):].lstrip("; ") or None
-    sets = ", ".join(f"{k} = ?" for k in fields)
-    with db.transaction(conn):
-        conn.execute(f"UPDATE tasks SET {sets} WHERE id = ?", (*fields.values(), task_id))
+    if not _write(conn, task_id, fields, NOT_RUNNING):
+        raise TaskError(RUNNING)
+    return get(conn, task_id)
+
+
+def claim(conn, task_id) -> dict | None:
+    """The runner starts this task: from here on it is running, and Hold, Archive,
+    Delete and edits are refused. Returns the task as it is now, or None when it is not
+    in the queue any more."""
+    if not _write(conn, task_id, {"status": "running", "note": None},
+                  "AND status = 'queued'"):
+        return None
     return get(conn, task_id)
 
 
@@ -673,7 +684,8 @@ def answer(conn, task_id, answers: dict) -> dict:
     fields = {"questions": json.dumps(questions)}
     if drafted:
         fields["prompt"] = with_answers(task["prompt"], drafted)
-    _write(conn, task_id, fields)
+    if not _write(conn, task_id, fields, NOT_RUNNING):
+        raise TaskError(RUNNING)
     task = get(conn, task_id)
     if now_open and task["status"] == "hold" and not open_blocking(task):
         return move(conn, task_id, "queued", None, 0)
@@ -685,15 +697,12 @@ def mark_seen(conn, task_id) -> None:
         conn.execute("UPDATE tasks SET seen_at = ? WHERE id = ?", (db.now(), task_id))
 
 
-RUNNING = "the task is running; stop it first"
-
-
 def archive(conn, task_id) -> None:
     """The task goes out of the board, and no longer has a worktree. Its folder is
     removed after this, which refuses a task that runs."""
     get(conn, task_id)
     if not _write(conn, task_id, {"status": "archived", "worktree": None},
-                  "AND status != 'running'"):
+                  NOT_RUNNING):
         raise TaskError(RUNNING)
 
 

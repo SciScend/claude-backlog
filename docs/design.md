@@ -1912,7 +1912,9 @@ All values are numbers, ids and codes.
 | `agent`, `model`, `effort` | what they were for this attempt, since the task's settings can change later. `model` is the one the session reported, else the one that was asked for; `effort` the one that was asked for. Empty: the agent's own default, which is not known |
 
 An attempt that was running when the service died is recorded at the next
-start; it worked until the service last saw it (`activity`, below). Deleting
+start. It worked, and ended, when the service last saw its agent work or wait
+(`activity`, below); if that never happened, at the last event of its events file, or
+else at its start. Until 2026-12-24 its end was the time of the restart. Deleting
 a task still deletes its attempts; the windows stay.
 
 **Per 5-hour window and agent**, in `windows`, one row for each window in
@@ -2178,8 +2180,13 @@ one. The database is the only source of truth; files are not watched.
 
 ## 6. Running a task
 
-1. Take the first queued task that does not wait for another task, mark
-   it `running`, add a `runs` row.
+1. Take the first queued task that does not wait for another task and **claim** it:
+   it becomes `running` in one write that only succeeds while it is still `queued`.
+   If I put it on hold or deleted it a moment before, nothing starts and the queue
+   goes on. From the claim on, Hold, Archive, Delete and edits are refused, as for
+   every running task, although its worktree may still take a while; the settings and
+   the task are read after it. Pause and Stop now in that time work too: nightshift is
+   then not started at all.
 2. Prepare where it runs:
    - **Git repository, first attempt**: record the base commit (the latest
      commit of the base branch, or of the branch of the task it starts
@@ -2193,7 +2200,11 @@ one. The database is the only source of truth; files are not watched.
      branch and no commits. The board marks such tasks.
 3. Create `tasks/<id>/`. Build the prompt: the unattended preamble (below)
    plus the task's prompt. Save it to `tasks/<id>/prompt.md`.
-4. Run, with the worktree (or project folder) as the working directory:
+4. Add the `runs` row and write `limits.json`, from the settings and the task as they
+   are then, so limits that I changed since the claim count. The service writes the file
+   of a running task again when I change them; both read and write under one lock, so
+   that older limits never replace newer ones.
+   Then run, with the worktree (or project folder) as the working directory:
 
    ```
    claude-nightshift -f ~/.local/share/claude-backlog/tasks/<id>/prompt.md \
@@ -2241,8 +2252,24 @@ one. The database is the only source of truth; files are not watched.
 | other | killed or crashed (or `8`, a 5-hour budget, which backlog never passes) | attention | next task |
 
 If the number of windows was raised just as the run ended with `4`, the
-task goes back to the queue instead and goes on. A task found `running` when the service starts means the
-service died; it goes back to the queue and the report says so.
+task goes back to the queue instead and goes on.
+
+**The end of an attempt is one transaction**: the result, the figures and the exit
+code of the attempt, and the new state of the task. A service that dies at any moment
+leaves an attempt that is open or one that is finished with its task, never a finished
+attempt of a task that would run again.
+
+A task found `running` when the service starts means the service died: it goes back
+to the queue, with a note, and its attempt ends as `interrupted`, in one transaction
+too. The attempt ended when it was last seen to work ("The history of the usage",
+section 5), not when the service came back: the computer may have been off for days,
+and its cost belongs to the day it worked.
+
+**An error of claude-backlog itself** (a full disk, a bug) during an attempt puts the
+task in Needs attention with "internal error: ..." and closes the attempt with the
+result `error`, with what it used and nightshift's exit code when it had ended. The
+note then also says whether `SUMMARY.md` is written, because the work may be complete
+and only the bookkeeping failed.
 
 "Stop now" sends SIGINT to nightshift, which passes it on to Claude and
 exits 130.
@@ -3117,6 +3144,13 @@ Decided in review (2026-10-18):
     back, so that nothing changes while I am not working on it; the price is that a
     finished and an active project may share one when there are more than fourteen.
     "Active" and "Nothing open" in the menu go by the number of unfinished tasks.
+32. **An interrupted attempt ends when it was last seen to work** (2026-12-24),
+    replacing the time of the restart. That was chosen because the real end is not
+    known, but `activity` knows it to about 30 seconds, and after three days with the
+    computer off the cost counted on the wrong day.
+33. **The data folder is only for me** (2026-12-24): mode 0700, also for one that
+    exists already. Other users of the computer could read the prompts, the logs and
+    the worktrees. The local port still asks for no login (section 3, "Access").
 
 ## 15. Other agents (Codex)
 

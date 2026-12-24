@@ -106,7 +106,15 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   (design section 15). The usage of Codex is read with cclimits.
 - A Claude session interrupted from outside does not count as a finished task: it is
   continued, at most twice in a row, and then the task needs attention.
-- After a crash or a restart of the service the running tasks go back to the queue.
+- After a crash or a restart of the service the running tasks go back to the queue. An
+  attempt that was cut short ends when it was last seen to work, so its cost counts on
+  the day it worked, not on the day of the restart.
+- A task counts as running from the moment it is picked, also while its worktree is
+  made: Hold, Archive and Delete no longer come too late, Pause stops it before it
+  begins, and new limits reach it.
+- The end of an attempt is written in one step, so a crash cannot make a finished task
+  run again. After an error of the board itself ("internal error: ...") the attempt does
+  not stay open, and the note says whether the report is written.
 
 ### Limits
 
@@ -174,14 +182,20 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 - `add`, `list`, `go`, `stop`, `pause`, `resume`, `export`, `report`, `template`,
   `open`, `serve`, and `install` / `uninstall` for the systemd user service, the skill
   and a launcher.
+- One service works with a data folder. A second `serve` on the same data says which one
+  runs and ends, where it used to run the same tasks again. `go`, `stop`, `pause`,
+  `resume` and `open` reach the service of their own data folder, on whatever port, and
+  never another board that is being tried.
 
 ### Updating from an earlier checkout
 
-- The database (now schema 26) is migrated when the service starts, or by the first
+- The database (now schema 27) is migrated when the service starts, or by the first
   command of the new version. It is copied to `backlog.db.schema-<version>` first, and a
   migration that is cut short or started by several processes at once does no harm.
 - A service that still runs the old version after an update says "claude-backlog was
   updated: restart the service" and starts no new task, where it used to hang.
+- The data folder is closed to other users of the computer (mode 0700), also one that
+  exists already.
 - The board needs the claude-nightshift of the same commit (protocol 8), which is
   installed with it: a second install of claude-nightshift is no longer needed. With
   another one the board says so and no task starts.
