@@ -142,7 +142,7 @@ def test_the_api_gives_the_actions_of_an_attempt(client, conn, plan, plain_dir):
                        params={"run": found["run"], "offset": found["offset"]}).json()
     assert again["rows"] == []
     assert client.get(f"/api/tasks/{task['id']}/activity?offset=x").status_code == 400
-    assert client.get("/api/tasks/none/activity").status_code == 400
+    assert client.get("/api/tasks/none/activity").status_code == 404
 
 
 def test_a_task_that_never_ran_has_no_activity(client, conn, plain_dir):
