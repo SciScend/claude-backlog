@@ -676,7 +676,7 @@ Gate open: 7-day usage 22.0%, run ceiling 39.3%, window 1/2</code></pre>
           </thead>
           <tbody>
             <tr><td><code>0</code></td><td>The task completed.</td></tr>
-            <tr><td><code>1</code></td><td>Failed: Claude error or retries exhausted.</td></tr>
+            <tr><td><code>1</code></td><td>Failed: Claude error, retries exhausted, or the API down for an hour of waiting.</td></tr>
             <tr><td><code>2</code></td><td>Usage error: bad arguments, unreadable or empty <code>--task-file</code>.</td></tr>
             <tr><td><code>3</code></td><td>Weekly limit: <code>--threshold</code> reached. Nothing else should start this week.</td></tr>
             <tr><td><code>4</code></td><td>Run budget spent (<code>-w N</code>, <code>-w auto</code> or <code>--spend</code>), task not finished. Run it again later.</td></tr>
@@ -747,7 +747,7 @@ claude-nightshift <span class="flg">-w</span> 1 <span class="flg">--session-file
             <tr><td><code>--limits-file</code></td><td>-</td><td>JSON with limits that are read again before and during sessions.</td></tr>
             <tr><td><code>-m, --model</code></td><td>—</td><td><code>opus</code>, <code>sonnet</code>, <code>haiku</code>, <code>fable</code>, or a full model id.</td></tr>
             <tr><td><code>-e, --effort</code></td><td>—</td><td><code>low</code> … <code>max</code>. Lower fits more work in a window.</td></tr>
-            <tr><td><code>-r, --max-retries</code></td><td>10</td><td>Resume attempts across limits and turn caps. With <code>-w</code>, waits for a reset do not count.</td></tr>
+            <tr><td><code>-r, --max-retries</code></td><td>10</td><td>Resume attempts across limits and turn caps. With <code>-w</code>, waits for a reset do not count. Nor do waits for an API that is down, which end after an hour.</td></tr>
             <tr><td><code>--max-turns</code></td><td>—</td><td>Turn cap per session. Resumable, not an error.</td></tr>
             <tr><td><code>--compress-after</code></td><td>3</td><td>Resumes before switching to compressed context.</td></tr>
             <tr><td><code>--usage-max-age</code></td><td>120</td><td>Seconds a stream usage reading stays fresh.</td></tr>

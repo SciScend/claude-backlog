@@ -128,6 +128,10 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 - The end of an attempt is written in one step, so a crash cannot make a finished task
   run again. After an error of the board itself ("internal error: ...") the attempt does
   not stay open, and the note says whether the report is written.
+- When the API is down (HTTP 500, 529), the task waits and goes on with the same
+  session, for up to an hour, instead of going to Needs attention at once.
+- Claude never works on without limits: it ends with its nightshift, whatever ended
+  that. What a task left running (a server, a watcher) ends with its session.
 
 - A finished task that goes back to the queue begins a new round, also when it was on
   hold in between: an attempt without a report is never "done" with the old one.

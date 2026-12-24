@@ -297,6 +297,24 @@ Changes backlog needed from nightshift so far, all made in nightshift:
    `--reserve`. `shares` in `--usage-json` gets `mode` (`auto`, `manual`, or
    `reserve` for the old rule) and `changes_at`, when what is kept changes next.
    With `keep`, `released` is 0 and `leftover` is the room below the line.
+15. An agent never works without nightshift (no change of the protocol):
+   - Output that is not UTF-8 is read with replacements. When reading it fails
+     all the same, nightshift ends the agent before it ends itself. For the case
+     that nightshift is killed, each session has a small guard process that sees
+     it and ends the agent (`PR_SET_PDEATHSIG` would reach only the agent itself,
+     and only on Linux).
+   - What the agent started ends with its session, also after a success: its
+     process group and, on Linux, all processes with the mark that the agent gets
+     in its environment (`NIGHTSHIFT_SESSION`), because Claude Code runs each shell
+     command in a session of its own. A process that holds the output open keeps
+     the task for 3 seconds at most. The time counts from the end of the agent's
+     process, not from its `result`: a session can go on after a result.
+   - An outage of the agent's API (HTTP 5xx, a refused connection) is waited out with the
+     same session, in steps of 1 to 5 minutes, for up to an hour of waiting; then
+     exit `1`. A session that did work before it broke off starts a new hour and
+     counts for `--max-retries`. The events file does not name this wait.
+   - The prompt goes to both agents on stdin: an argument has at most 128 KB, and
+     every user of the computer can read it.
 
 ## 3. The board
 
@@ -2263,7 +2281,7 @@ one. The database is the only source of truth; files are not watched.
 | `0` and a `QUESTIONS.json` that cannot be used | wanted to ask | attention, with what is wrong with the file | next task |
 | `0` and `SUMMARY.md` exists | completed | done | next task |
 | `0`, no `SUMMARY.md` | ended without finishing the convention | attention | next task |
-| `1` | failure: Claude error, retries used up, session interrupted from outside again and again (section 2, change 9) | attention | next task |
+| `1` | failure: Claude error, retries used up, the API down for more than an hour, session interrupted from outside again and again (section 2, change 9) | attention | next task |
 | `2` | bad arguments | attention | next task |
 | `3` | the week is used up: under 2 points would be free with nothing kept for me | queued (deferred, keeps its place) | **stop** |
 | `4` | the task's 5-hour windows are used up, unfinished | attention, "Not finished after N five-hour windows. Run again to continue." | next task |
@@ -2294,8 +2312,8 @@ result `error`, with what it used and nightshift's exit code when it had ended. 
 note then also says whether `SUMMARY.md` is written, because the work may be complete
 and only the bookkeeping failed.
 
-"Stop now" sends SIGINT to nightshift, which passes it on to Claude and
-exits 130.
+"Stop now" sends SIGINT to nightshift, which ends Claude and all that it
+started and exits 130.
 
 After the attempt, backlog commits anything Claude left uncommitted in the
 worktree as one commit "backlog: commit what attempt N left uncommitted",

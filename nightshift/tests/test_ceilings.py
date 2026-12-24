@@ -31,12 +31,13 @@ HOUR = 3600
 DAY = 86400
 NOW = 1_800_000_000.0
 
+# Notes its arguments, with the prompt from its input after them (after -p).
 # Prints a session id and works until it is stopped, or, once the file named
 # in $DONE_FILE exists, finishes the task.
 AGENT = """
 import json, os, sys, time
 with open(os.environ["CALLS_FILE"], "a") as f:
-    f.write(json.dumps(sys.argv[1:]) + "\\n")
+    f.write(json.dumps(sys.argv[1:] + [sys.stdin.read()]) + "\\n")
 print(json.dumps({"type": "system", "session_id": "sess-1"}), flush=True)
 deadline = time.time() + 5
 while not os.path.exists(os.environ["DONE_FILE"]):

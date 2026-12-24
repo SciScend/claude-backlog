@@ -813,8 +813,8 @@ running**: с него изпълнението става "твое" и веч�
 - **Stop after this task** (`claude-backlog stop`) - довършва текущата
   задача и не взема нова.
 - **Stop now** (`claude-backlog stop --now`) - праща SIGINT на nightshift;
-  ако не приключи за 30 секунди, процесът се убива. Задачата се връща в
-  queue и не се брои като опит.
+  ако не приключи за 30 секунди, процесът се убива, а Claude спира заедно с
+  него. Задачата се връща в queue и не се брои като опит.
 - **Pause** на картата на задача, която върви (или в панела ѝ, или
   `claude-backlog pause ID`) - спира само нея, също и докато чака лимит.
   Задачата отива в **On hold** с бележка "Paused by you",
@@ -1109,7 +1109,7 @@ sleep и idle. Така компютърът не заспива насред р
 |---|---|---|
 | 0 и има `SUMMARY.md` | свършено | **Done** |
 | 0 без `SUMMARY.md` | Claude е свършил без да напише резюме | **Needs attention** |
-| 1 | неуспех (грешка на Claude, изчерпани повторения или сесия, прекъсната отвън 3 пъти подред) | **Needs attention** |
+| 1 | неуспех (грешка на Claude, изчерпани повторения, API-то не отговаря след час чакане или сесия, прекъсната отвън 3 пъти подред) | **Needs attention** |
 | 2 | nightshift отхвърлил аргументите си | **Needs attention** |
 | 3 | седмицата е изчерпана: под 2 свободни пункта, без да се пази нещо за теб | задачата в queue, опашката спира |
 | 4 | 5-часовите прозорци на задачата са изчерпани | **Needs attention** |
@@ -1420,7 +1420,7 @@ claude-nightshift, който му подхожда - и рестартирай 
 | Бележка | Какво значи | Какво да направиш |
 |---|---|---|
 | "Claude finished without writing SUMMARY.md" | Claude е приключил, без да запише резюме. Често значи, че не е довършил или prompt-ът не е бил достатъчно ясен. | Прочети лога и `STATE.md`; поправи prompt-а; **Run again**. |
-| "nightshift failed (exit 1): see the log" | Грешка на Claude или изчерпани повторения. | Виж лога в таб **Log**. |
+| "nightshift failed (exit 1): see the log" | Грешка на Claude, изчерпани повторения или API, което не отговаря повече от час. | Виж лога в таб **Log**. |
 | "Not finished after N five-hour windows. Run again to continue." | Задачата е използвала всичките си 5-часови прозорци. | **Run again** продължава същата сесия с ново броене. Ако се върти в кръг, прочети `STATE.md` и я раздели на по-малки; ако просто е голяма, увеличи "Max 5-hour windows". |
 | "what it left is not committed, it is still in the worktree: ..." | Commit-ът в края се е провалил или има незавършен merge. Работата е в worktree-то, но не в branch-а. | Прочети причината; довърши го на ръка в worktree-то или дай **Run again**. |
 | "... on a detached HEAD, not on ..." или "the worktree is on the branch ..." | Claude е работил извън branch-а на задачата. | Вземи работата от branch-а, който бележката назовава (`git merge` или `git cherry-pick`), или дай **Run again with a note**. |
