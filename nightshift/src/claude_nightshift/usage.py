@@ -168,7 +168,7 @@ def refresh_token(force=False) -> bool:
     it right. At most once per ``TOKEN_REFRESH_INTERVAL`` unless ``force``.
     True when the token on disk is new afterwards."""
     global _last_refresh_at
-    if not force and time.time() - _last_refresh_at < TOKEN_REFRESH_INTERVAL:
+    if not force and 0 <= time.time() - _last_refresh_at < TOKEN_REFRESH_INTERVAL:
         return False
     _last_refresh_at = time.time()
     before = token_expires_at()

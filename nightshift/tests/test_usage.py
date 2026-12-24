@@ -1,6 +1,7 @@
 import io
 import json
 import subprocess
+import time
 import urllib.error
 
 from claude_nightshift import usage as usage_mod
@@ -170,3 +171,11 @@ def test_refreshes_are_spaced_out(tmp_path, monkeypatch):
     assert len(calls) == 1
     assert usage_mod.refresh_token(force=True) is False
     assert len(calls) == 2
+
+
+def test_a_refresh_while_the_clock_was_wrong_does_not_block_the_next(monkeypatch):
+    calls = []
+    monkeypatch.setattr(usage_mod.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    monkeypatch.setattr(usage_mod, "_last_refresh_at", time.time() + 3 * 86400)
+    usage_mod.refresh_token()
+    assert len(calls) == 1

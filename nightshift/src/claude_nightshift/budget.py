@@ -13,6 +13,7 @@ from claude_nightshift import extra, share
 from claude_nightshift.ledger import SAME_WEEK_SECONDS, SAME_WINDOW_SECONDS
 from claude_nightshift.logsetup import get_logger
 from claude_nightshift.timeutil import fmt_epoch
+from claude_nightshift.usage import Usage
 from claude_nightshift.windows import FIVE_HOURS, MIN_WINDOW_SECONDS, WindowCount
 
 __all__ = [
@@ -564,6 +565,15 @@ class Budget:
             f"then going on up to {self.next_threshold:g}% of the new week "
             f"(--next-threshold)"
         )
+
+    def week_refused(self, resets):
+        """Claude refused a session at the limit of the whole week, which
+        resets at ``resets`` (or None): the reason, with ``stop_kind`` set to
+        ``wait_week`` when the run may go on after the reset, else to
+        ``weekly_limit``."""
+        self.stop_kind = "weekly_limit"
+        usage = Usage(weekly_resets=resets)
+        return self._wait_for_reset(usage, "Claude's weekly limit is reached")[1]
 
     def check(self, usage):
         """May another session start? Returns ``(allowed, reason)``."""

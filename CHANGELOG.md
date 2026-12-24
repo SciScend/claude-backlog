@@ -168,6 +168,9 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   the task got at least half of it. Run again starts a new count.
 - The limits can change while a task runs. What a task used is an estimate and is shown
   with a tilde ("~4% of 25%").
+- A task whose model is at a weekly limit of its own (Claude has one for some models)
+  rests until that resets, and tasks with another model go on. It tries again at once
+  when you give it another model.
 - When the usage cannot be read, nothing starts; the queue tries again after 30
   minutes, up to 3 times.
 
@@ -214,6 +217,8 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   tasks; and how each window was used. For this the service reads the usage at least
   every 20 minutes, also when no task runs. A cost is what the tokens cost at the prices
   of the API; with a subscription it is not a bill.
+- A clock that was wrong for a while stops neither the statistics nor the reading of the
+  usage: an attempt that ended in the future counts today.
 - Statistics also say what extra tasks near the end of a 5-hour window would have saved
   (design section 5, "Extra tasks near the end of a window"). This is only counted: no
   extra task is started.

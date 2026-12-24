@@ -32,7 +32,7 @@ def _day(ts) -> datetime.date:
 
 def _attempts(conn, live, now) -> list[dict]:
     """Every attempt with what it cost and worked, known or None. The running ones
-    have the figures of ``live`` (run id -> weight, worked) and count now."""
+    have the figures of ``live`` (run id -> weight, worked) and count at ``now``."""
     rows = conn.execute(
         "SELECT runs.id, runs.task_id, runs.started_at, runs.ended_at, runs.exit_code, "
         "runs.result, runs.agent, runs.model, runs.effort, runs.weight AS cost, "
@@ -45,7 +45,8 @@ def _attempts(conn, live, now) -> list[dict]:
         if run["ended_at"] is None:
             run.update(result="running", at=now, **live.get(run["id"], {}))
         else:
-            run["at"] = run["ended_at"]
+            # An end that is still to come is from when the clock was wrong.
+            run["at"] = min(run["ended_at"], now)
         out_of_windows = run["result"] == "attention" and run["exit_code"] == RUN_BUDGET
         run["outcome"] = "windows" if out_of_windows else run["result"]
         found.append(run)

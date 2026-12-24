@@ -69,8 +69,9 @@ LEDGER_PATH_ENV = "NIGHTSHIFT_LEDGER_PATH"
 # what they spent.
 KEEP_FINISHED_SECONDS = 7 * 24 * 3600
 
-# A weekly figure lower than the last one by more than this means the weekly
-# window has reset; a smaller drop is two sources disagreeing and is ignored.
+# When a reset time is not known: a weekly figure lower than the last one by
+# more than this means the weekly window has reset. A smaller drop, and any drop
+# with the same reset time, is two sources disagreeing and is ignored.
 RESET_DROP = 5.0
 
 # Reset times of one window differ by seconds between sources; the resets of
@@ -268,9 +269,10 @@ def _attribute(data, pct, resets, now, five=None, five_resets=None, run_id=None,
                asked=False) -> None:
     """Split the rise in usage since the last reading between the runs."""
     last = data.get("last")
-    both = last and resets and last.get("weekly_resets")
-    new_week = not last or last["weekly_pct"] - pct > RESET_DROP or bool(
-        both and abs(resets - last["weekly_resets"]) > SAME_WEEK_SECONDS)
+    if last and resets and last.get("weekly_resets"):
+        new_week = abs(resets - last["weekly_resets"]) > SAME_WEEK_SECONDS
+    else:
+        new_week = not last or last["weekly_pct"] - pct > RESET_DROP
     delta = 0.0 if new_week else pct - last["weekly_pct"]
     reading = dict(last or {})  # keeps the 5-hour figure
     # Within one week a lower figure is two sources disagreeing by a point:
@@ -378,17 +380,23 @@ def read_runs(path=None, agent=None) -> dict:
     return out
 
 
+def _within(then, now, seconds) -> bool:
+    """Was ``then`` less than ``seconds`` ago? A time that is still to come was
+    noted while the clock was wrong and says nothing."""
+    return then is not None and 0 <= now - then < seconds
+
+
 def reading_as_usage(last, now, max_age, with_window=False):
     """A ledger's last reading as a Usage, or None when it is older than
-    ``max_age`` seconds or about a week or window that is over.
+    ``max_age`` seconds, from a time that is still to come, or about a week or window that is over.
     ``with_window``: it must have a 5-hour figure as well."""
     from claude_nightshift.usage import Usage
 
-    if not last or now - last["at"] > max_age:
+    if not last or not 0 <= now - last["at"] <= max_age:
         return None
     five_at = last.get("five_hour_at")
     five = last.get("five_hour_pct")
-    if five is not None and now - five_at > max_age:
+    if five is not None and not 0 <= now - five_at <= max_age:
         five = None
     for resets in (last.get("weekly_resets"), five is not None
                    and last.get("five_hour_resets")):
@@ -606,10 +614,11 @@ class Ledger:
         def change(data, run):
             nonlocal claimed
             now = self.clock()
-            last = data.get("last")
-            if last and now - min(last["at"], last.get("asked_at", 0.0)) < interval:
+            last = data.get("last") or {}
+            if (_within(last.get("at"), now, interval)
+                    and _within(last.get("asked_at"), now, interval)):
                 return
-            if now - data.get("claimed_at", float("-inf")) < interval:
+            if _within(data.get("claimed_at"), now, interval):
                 return
             data["claimed_at"] = now
             claimed = True

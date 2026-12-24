@@ -749,7 +749,7 @@ def test_a_spent_budget_frees_the_slot_until_nightshifts_time(conn, tmp_path, pl
     first = tasks.get(conn, made[0]["id"])
     assert (first["status"], first["attempts"]) == ("queued", 0)
     assert first["rest_until"] == reset
-    assert first["note"] == "weekly budget spent"
+    assert first["note"] == "weekly budget or model limit reached"
     r.wait(30)
     assert [Path(c["cwd"]).name for c in calls()] == ["one", "two", "one"]
     assert calls()[2]["start"] >= reset
@@ -768,11 +768,12 @@ def test_the_run_waits_for_a_resting_task(conn, plain_dir, plan, calls, make_run
     assert tasks.get(conn, task["id"])["status"] == "done"
 
 
-def test_a_new_budget_ends_the_rest(conn, plain_dir):
+@pytest.mark.parametrize("change", [{"budget": 40}, {"model": "sonnet"}])
+def test_a_new_budget_or_model_ends_the_rest(conn, plain_dir, change):
     task = tasks.create(conn, "x", plain_dir)
     tasks.set_status(conn, task["id"], "queued", rest_until=time.time() + 3600)
     assert tasks.runnable(conn) == []
-    tasks.update(conn, task["id"], {"budget": 40})
+    tasks.update(conn, task["id"], change)
     assert [t["id"] for t in tasks.runnable(conn)] == [task["id"]]
 
 

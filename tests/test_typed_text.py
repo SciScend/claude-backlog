@@ -502,3 +502,17 @@ change(two, {{ status: "done" }}); await update();
 const now = document.activeElement;
 return [field.isConnected, now.name, now.isConnected, now.selectionStart];""")
     assert got == [False, name, True, 3 if name == "project_dir" else None]
+
+
+# --- the limit a task rests for -------------------------------------------------------
+
+
+@pytest.mark.parametrize("note", ["weekly budget or model limit reached",
+                                  "weekly budget spent"])  # in notes that are kept
+def test_the_limit_of_a_resting_task_is_said_once(board, note):
+    got = page(board, f"""
+change(one, {{ rest_until: Date.now() / 1000 + 3600, note: "{note}; left out 2 files" }});
+await update();
+return limitReached({{ task: taskById(one) }});""")
+    assert got["text"].startswith("Weekly budget or model limit reached; tries again ")
+    assert got["note"] == "left out 2 files"

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import enum
-import math
 import time
 
 from claude_nightshift import agents, control, events
@@ -45,6 +44,8 @@ FALLBACK_WAIT_SECONDS = 600
 LAGGING_RESET_SECONDS = 600
 # Slack added after a known reset time, so we never wake a moment too early.
 RESET_GRACE_SECONDS = 30
+# What Claude calls the limit of the whole week; those of one model begin with it.
+WHOLE_WEEK = "seven_day"
 # While it waits for the 5-hour ceiling or the weekly line: how often the limits
 # file is read again, so that a new limit takes effect at once.
 LIMITS_CHECK_SECONDS = 30
@@ -92,11 +93,13 @@ class Outcome(enum.IntEnum):
 
     COMPLETED = 0  # the task finished
     FAILED = 1  # Claude failed or retries ran out
-    WEEKLY_LIMIT = 3  # --threshold reached: no budget left this week
+    WEEKLY_LIMIT = 3  # --threshold or Claude's own limit: no budget left this week
     RUN_BUDGET = 4  # this run's window budget is spent, task unfinished
     USAGE_UNKNOWN = 5  # weekly usage could not be read, so no session was started
     WEEK_ENDED = 6  # --week-of: the weekly limit reset, the new week is not this run's
-    TASK_BUDGET = 7  # --task-budget spent this week; the ledger says when to retry
+    # --task-budget spent this week, or the weekly limit of the model reached;
+    # the ledger says when to retry
+    TASK_BUDGET = 7
     WINDOW_BUDGET = 8  # --window-budget spent in this 5-hour window; the same
     INTERRUPTED = 130  # stopped by the user
 
@@ -147,18 +150,21 @@ def _wait(reason, seconds, message, sleep=None):
 def _window_limit_wait(budget, seconds):
     """Sleep out a wait that one of the limits set. ``"stop"`` if a stop was
     requested, ``"limits"`` if ``--limits-file`` changed a limit meanwhile
-    (the caller looks again at once), None when the time is up."""
-    chunks = 1
-    if budget.limits_file:
-        chunks = max(1, math.ceil(seconds / LIMITS_CHECK_SECONDS))
+    (the caller looks again at once), None when the time is up: by the clock,
+    which also goes on while the computer sleeps."""
+    end = time.time() + seconds
     limits = budget.limits()
-    for _ in range(chunks):
-        if control.interruptible_sleep(seconds / chunks):
+    while seconds > 0:
+        part = min(seconds, LIMITS_CHECK_SECONDS) if budget.limits_file else seconds
+        if control.interruptible_sleep(part):
             return "stop"
         budget.reload_limits()
         if budget.limits() != limits:
             logger.info("The limits changed; looking again instead of waiting on")
             return "limits"
+        if not budget.limits_file:
+            break  # that one sleep was all of it
+        seconds = end - time.time()
     return None
 
 
@@ -288,6 +294,45 @@ def _week_ends_before(budget, usage, target) -> bool:
         f"at {fmt_epoch(target)}; this run's week is over (--week-of)"
     )
     return True
+
+
+def _wait_for_week(budget, reason) -> bool:
+    """Wait for the weekly reset at ``budget.wait_until`` (--next-threshold).
+    True when the run was stopped meanwhile."""
+    wait_seconds = budget.wait_until - time.time() + RESET_GRACE_SECONDS
+    if wait_seconds <= RESET_GRACE_SECONDS:
+        # The reset time has passed but the reading does not show the
+        # new week yet; look again a little later.
+        wait_seconds = FALLBACK_WAIT_SECONDS
+    if not (_wait("weekly", wait_seconds,
+                  f"Not starting another session yet: {reason} "
+                  f"(~{wait_seconds / 3600:.1f} hours).") and _stop_requested()):
+        return False
+    logger.info(f"Stopped during wait: {control.stop_reason()}")
+    return True
+
+
+def _weekly_refusal(session):
+    """The weekly limit that refused the session, as Claude names it:
+    ``seven_day`` for the whole week, ``seven_day_opus`` and the like for one
+    model. None for another limit, and when it has reset meanwhile."""
+    kind, resets = session.refused_type, session.refused_resets
+    if not kind or not kind.startswith(WHOLE_WEEK) or (resets and resets <= time.time()):
+        return None
+    return kind
+
+
+def _rest_for_model(budget, session) -> None:
+    """The model of the session is at its weekly limit: record when to try
+    again. Another task with another model can work meanwhile."""
+    until = ""
+    if session.refused_resets:
+        retry = session.refused_resets + RESET_GRACE_SECONDS
+        until = f"; try again at {fmt_epoch(retry)}"
+        if budget.ledger:
+            budget.ledger.set_retry_at(retry)
+    logger.warning(f"The weekly limit of this model is reached "
+                   f"({session.refused_type}){until}")
 
 
 def weekly_gate(budget, cached, max_age, allow_unknown):
@@ -557,15 +602,7 @@ def run(
         if not allowed and budget.stop_kind == "wait_week":
             # --next-threshold: this week's share is spent, the next week's is
             # still to come. Wait for the weekly reset like for a 5-hour one.
-            wait_seconds = budget.wait_until - time.time() + RESET_GRACE_SECONDS
-            if wait_seconds <= RESET_GRACE_SECONDS:
-                # The reset time has passed but the reading does not show the
-                # new week yet; look again a little later.
-                wait_seconds = FALLBACK_WAIT_SECONDS
-            if _wait("weekly", wait_seconds,
-                     f"Not starting another session yet: {reason} "
-                     f"(~{wait_seconds / 3600:.1f} hours).") and _stop_requested():
-                logger.info(f"Stopped during wait: {control.stop_reason()}")
+            if _wait_for_week(budget, reason):
                 return _stopped_outcome()
             cached_usage = None  # stale after the wait; force a fresh reading
             continue
@@ -742,6 +779,23 @@ def run(
         if outcome == "success":
             logger.info("✅ Task completed successfully.")
             return Outcome.COMPLETED
+
+        weekly = _weekly_refusal(session) if outcome == "limit" else None
+        if weekly == WHOLE_WEEK:
+            reason = budget.week_refused(session.refused_resets)
+            if budget.stop_kind == "wait_week":
+                if _wait_for_week(budget, reason):
+                    return _stopped_outcome()
+                cached_usage = None
+                limit_waits += 1
+                continue
+            logger.warning(f"Not starting another session: {reason}")
+            return Outcome.WEEKLY_LIMIT
+        if weekly:
+            # Not a 5-hour limit: the window is not over, and waiting for its
+            # reset would only end in the next refusal.
+            _rest_for_model(budget, session)
+            return Outcome.TASK_BUDGET
 
         if outcome == "limit":
             budget.note_window(window_start_usage, session.usage, session.duration)

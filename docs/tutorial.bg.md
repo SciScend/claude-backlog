@@ -164,7 +164,7 @@ weekly reset." Числото пак може да се запише: задач
 собствен бюджет, там важи само общият таван.
 
 Когато задачата стигне бюджета си, тя **почива и освобождава мястото си**:
-картата пише "Weekly budget spent; tries again ...", а опашката продължава
+картата пише "Weekly budget or model limit reached; tries again ...", а опашката продължава
 със следващата. След седмичното нулиране броенето започва от 0 и задачата
 продължава.
 
@@ -312,7 +312,7 @@ Uses what you leave unused: yes                    Change in Settings
 | "Waiting until ..., 5-hour ceiling reached" | прозорецът стигна общия 5-часов таван | изчакай нулирането или вдигни тавана с дръжката на "5 hours" |
 | "Waiting until ..., the rest of the week is kept for you now" | останалото от седмицата се пази за теб | изчакай до часа, който пише, или свали Keep for me |
 | "The week is used up; goes on after the reset with Run now" | остават под 2 свободни пункта от седмицата, опашката спря | изчакай нулирането и натисни Run now |
-| "Weekly budget spent; tries again ..." | задачата изхарчи седмичния си бюджет | вдигни го в таба Settings на задачата или включи "Use what I leave unused" |
+| "Weekly budget or model limit reached; tries again ..." | задачата изхарчи седмичния си бюджет или моделът й е стигнал своя седмичен лимит (кое от двете, пише в лога) | вдигни бюджета в таба Settings на задачата, включи "Use what I leave unused" или смени модела |
 | "Waiting until ..., until the usage can be read again" | процентът не може да се прочете | изчакай; nightshift пита пак сам |
 | "Waiting until ..., for the 5-hour reset" | прозорецът е изчерпан докрай | изчакай нулирането |
 | задачата е в Queue, но не тръгва | няма свободно място: Parallel tasks е стигнат | вдигни Parallel tasks или сложи другата на Pause |

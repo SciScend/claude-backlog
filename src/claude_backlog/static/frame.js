@@ -584,7 +584,7 @@ function statusLine() {
     let line = names.length
       ? `Working on ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]}, started ${by}.`
       : `Starting the queue ${by}.`;
-    if (runner.paused_until && !names.length && runner.pause_reason === "budget") line = `The tasks left have spent their budgets; the first tries again ${when(runner.paused_until)}.`;
+    if (runner.paused_until && !names.length && runner.pause_reason === "budget") line = `The tasks left wait for their weekly budget or model limit; the first tries again ${when(runner.paused_until)}.`;
     else if (runner.paused_until && !names.length) line = `Weekly usage could not be read; trying again at ${when(runner.paused_until)}.`;
     else if (runner.paused_until && runner.pause_reason !== "budget") line += ` Weekly usage could not be read; no new task before ${when(runner.paused_until)}.`;
     if (runner.until) line += ` No new task after ${when(runner.until)}.`;

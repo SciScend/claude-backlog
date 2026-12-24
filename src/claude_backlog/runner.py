@@ -67,7 +67,8 @@ UNFINISHED = {"limit", "deferred", "usage-unknown", "week-ended", "budget",
               "window-budget", "interrupted", "paused", "asked"}
 # The results that move an "either" task to the other agent: that pool
 # is used up for the week (exit 3), its usage could not be read (exit 5), or
-# the task's weekly budget in it is spent (exit 7). Design section 15.
+# the task's weekly budget in it is spent or its model is at its weekly limit
+# (exit 7). Design section 15.
 SWITCH_RESULTS = {"limit", "usage-unknown", "budget"}
 # nightshift's weekly ceiling (-t): the whole week. What the tasks leave free
 # is what is kept for me (--keep, --reserve) and the margin (design section 4).
@@ -189,7 +190,8 @@ def map_exit(code, summary_exists, windows_used, max_windows) -> Mapping:
         return Mapping("week-ended", "queued", False, True,
                        "the weekly limit reset, the new week is left alone")
     if code == TASK_BUDGET:
-        return Mapping("budget", "queued", False, False, "weekly budget spent")
+        return Mapping("budget", "queued", False, False,
+                       "weekly budget or model limit reached")
     if code == INTERRUPTED:
         return Mapping("interrupted", "queued", False, True, "stopped")
     if code == PAUSED:

@@ -162,6 +162,18 @@ def test_a_running_attempt_counts_today_with_what_it_used_so_far(conn, add, run)
     assert stats.collect(conn, 7, now=NOW)["totals"]["cost_missing"] == 1
 
 
+@pytest.mark.parametrize("days", [7, None])
+def test_an_attempt_from_when_the_clock_was_wrong_counts_today(conn, add, run, days):
+    task = add()
+    run(task, ago=1, weight=1.0)
+    run(task, ago=-2, weight=4.0)  # it ended the day after tomorrow
+    found = stats.collect(conn, days, now=NOW)
+    assert found["totals"]["cost"] == 5
+    assert [d["cost"] for d in found["series"]][-2:] == [1, 4]
+    assert found["series"][-1]["date"] == "2026-12-23"
+    assert stats.spend(conn, now=NOW) == {"today": 4, "week": 5}
+
+
 def test_no_attempts(conn):
     for days in (7, None):
         found = stats.collect(conn, days, now=NOW)
