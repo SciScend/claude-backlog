@@ -19,7 +19,7 @@ from pathlib import Path
 from claude_backlog import models, paths
 from claude_backlog.draft import claude_command
 
-__all__ = ["Catalog", "CatalogError", "model_for", "read_claude", "read_codex"]
+__all__ = ["Catalog", "CatalogError", "belongs", "model_for", "read_claude", "read_codex"]
 
 logger = logging.getLogger(__name__)
 
@@ -118,12 +118,12 @@ def read_codex() -> list[dict]:
             and m.get("visibility") == "list" and (value := _text(m.get("slug")))]
 
 
-def _belongs(name, agent, chosen_for, codex) -> bool:
-    """Is the model ``name`` one of ``agent``? A name that neither ``codex``, the names
-    in Codex's list, nor its form settles is of the agent ``chosen_for``; the forms
-    offer Claude's models for "either"."""
+def belongs(name, agent, chosen_for) -> bool:
+    """Is the model ``name`` one of ``agent``? A name that neither Codex's list nor its
+    form settles is of the agent ``chosen_for``; the forms offer Claude's models for
+    "either"."""
     name = models.clean(name)
-    if name in codex:
+    if any(m["value"] == name for m in read_codex()):
         owner = "codex"
     elif "claude" in name.lower() or models.family(name) in models.ALIASES:
         owner = "claude"
@@ -137,11 +137,10 @@ def model_for(task, conf, agent) -> tuple[str | None, list[str]]:
     settings, else None, the agent's default. And the models that were left out, because
     they are the other agent's (design section 15, "The task's agent")."""
     default = conf["default_agent"]
-    codex = {m["value"] for m in read_codex()}
     left_out = []
     for name, chosen_for in ((task["model"], task["agent"] or default),
                              (conf["model"], default)):
-        if name and _belongs(name, agent, chosen_for, codex):
+        if name and belongs(name, agent, chosen_for):
             return name, left_out
         if name and name not in left_out:
             left_out.append(name)

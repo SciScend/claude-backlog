@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_backlog import cli, conflicts, db, gitops, paths, tasks
+from claude_backlog import cli, conflicts, db, gitops, paths, settings, tasks
 from claude_backlog.runner import Runner
 from claude_backlog.tasks import TaskError
 from conftest import git
@@ -348,6 +348,28 @@ def test_combine_with_claude_merges_the_other_tasks_branch(client, conn, repo): 
     assert task["title"] == 'Combine "one" with "two"'
     assert task["merge_ref"] == two["branch"] and task["after_task"] == one["id"]
     assert 'What the task "two" did' in task["prompt"]
+
+
+@pytest.mark.parametrize("agent, did_it, model, kept", [
+    (None, "codex", None, None),
+    (None, "codex", "my-model", None),  # chosen for Codex, which did the task
+    ("codex", "codex", "my-model", None),
+    ("claude", "claude", "my-model", "my-model"),
+    ("either", "codex", "sonnet", "sonnet"),  # Claude's, although Codex ended it
+])
+def test_claude_resolves_a_conflict_also_when_codex_is_the_default(
+        conn, repo, agent, did_it, model, kept):
+    settings.update(conn, {"default_agent": "codex"})
+    one = finished(conn, repo, "one", {"README.md": "one\n"})
+    two = finished(conn, repo, "two", {"README.md": "two\n"})
+    three = finished(conn, repo, "three", {"README.md": "three\n"})
+    for task in (one, two):
+        tasks.set_status(conn, task["id"], "done", agent=agent, current_agent=did_it,
+                         model=model, effort="high")
+    update = conflicts.follow_up(conn, one["id"])
+    combine = conflicts.follow_up(conn, two["id"], three["id"])
+    for task in (update, combine):
+        assert (task["agent"], task["model"], task["effort"]) == ("claude", kept, "high")
 
 
 def test_follow_up_needs_a_done_task_with_a_branch(conn, repo, plain_dir):

@@ -18,7 +18,7 @@ from __future__ import annotations
 import os
 import threading
 
-from claude_backlog import gitops, pack, paths, tasks
+from claude_backlog import catalog, gitops, pack, paths, settings, tasks
 
 __all__ = ["Running", "annotate", "follow_up"]
 
@@ -285,7 +285,8 @@ say so in SUMMARY.md and finish.
 
 def follow_up(conn, task_id, other_id=None) -> dict:
     """Queue a task that merges the base branch (or the branch of ``other_id``)
-    into a branch that starts from the done task ``task_id``."""
+    into a branch that starts from the done task ``task_id``. Claude does it, whoever
+    did the first task."""
     task = tasks.get(conn, task_id)
     root = task["repo_root"]
     if task["status"] != "done":
@@ -320,8 +321,13 @@ def follow_up(conn, task_id, other_id=None) -> dict:
         title=task["title"], what=what, branch=task["branch"], merge_ref=merge_ref,
         files=", ".join(files) if files else "(none found now; check again)",
         summary=_summary_ref(task["id"]), other_summary=other_summary)
-    return tasks.create(conn, prompt, task["project_dir"], title=title,
-                        priority=task["priority"], model=task["model"],
+    model = task["model"]
+    chosen_for = (task["agent"] or task["current_agent"]
+                  or settings.get(conn, "default_agent"))
+    if model and not catalog.belongs(model, "claude", chosen_for):
+        model = None
+    return tasks.create(conn, prompt, task["project_dir"], title=title, agent="claude",
+                        priority=task["priority"], model=model,
                         effort=task["effort"], base_branch=task["base_branch"],
                         after_task=task_id, merge_ref=merge_ref)
 
