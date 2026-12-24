@@ -630,8 +630,7 @@ uv run pytest                               # the tests of both packages
 uv run ruff check src tests nightshift
 
 # Try it without installing: with a data folder of its own, next to an installed board
-export CLAUDE_BACKLOG_HOME=$(mktemp -d)
-uv run claude-backlog serve --port 18765
+CLAUDE_BACKLOG_HOME=$(mktemp -d) uv run claude-backlog serve --port 18765
 ```
 
 To run the service from your checkout, install it editable; the
