@@ -73,7 +73,7 @@ def test_go_without_the_service(conn, monkeypatch):
     from claude_backlog import settings
 
     settings.update(conn, {"port": 1})  # nothing listens there
-    with pytest.raises(SystemExit, match="not running"):
+    with pytest.raises(SystemExit, match="no service runs"):
         cli.main(["go"])
 
 

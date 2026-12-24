@@ -11,7 +11,17 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from claude_backlog import __version__, conflicts, db, gitops, report, settings, tasks
+from claude_backlog import (
+    __version__,
+    conflicts,
+    db,
+    gitops,
+    owner,
+    paths,
+    report,
+    settings,
+    tasks,
+)
 
 __all__ = ["build_parser", "main", "run_cli"]
 
@@ -112,12 +122,23 @@ def build_parser() -> argparse.ArgumentParser:
 # --- talking to the service ------------------------------------------------------
 
 
-def _port(conn) -> int:
-    return int(settings.get(conn, "port"))
+def _port() -> int:
+    """The port of the service that runs on this data folder. Not the one of the
+    settings: another board may listen there."""
+    found = owner.running()
+    if found is None:
+        raise SystemExit(
+            f"claude-backlog: no service runs on the data in {paths.data_dir()}. Start it "
+            "with 'claude-backlog install' (or 'claude-backlog serve' in a terminal).")
+    if not found["port"]:
+        raise SystemExit("claude-backlog: the service is just starting; try again in a "
+                         "moment.")
+    return found["port"]
 
 
-def _api(conn, method, path, data=None) -> dict:
-    url = f"http://127.0.0.1:{_port(conn)}{path}"
+def _api(method, path, data=None) -> dict:
+    port = _port()
+    url = f"http://127.0.0.1:{port}{path}"
     body = json.dumps(data or {}).encode()
     req = urllib.request.Request(url, data=body if method != "GET" else None,
                                  method=method,
@@ -126,14 +147,15 @@ def _api(conn, method, path, data=None) -> dict:
         with urllib.request.urlopen(req, timeout=10) as resp:
             return json.load(resp)
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode(errors="replace")
+        with exc:
+            detail = exc.read().decode(errors="replace")
         with contextlib.suppress(ValueError):
             detail = json.loads(detail).get("error", detail)
         raise SystemExit(f"claude-backlog: {detail}") from None
     except OSError:
         raise SystemExit(
-            "claude-backlog: the service is not running. Start it with "
-            "'claude-backlog install' (or 'claude-backlog serve' in a terminal)."
+            f"claude-backlog: the service does not answer on port {port}; it may be "
+            "starting or stopping. Try again in a moment."
         ) from None
 
 
@@ -268,13 +290,13 @@ def cmd_template(args, conn) -> int:
 
 
 def cmd_go(args, conn) -> int:
-    result = _api(conn, "POST", "/api/run", {"until": args.until})
+    result = _api("POST", "/api/run", {"until": args.until})
     print("Started." if result["started"] else "Already running.")
     return 0
 
 
 def cmd_stop(args, conn) -> int:
-    result = _api(conn, "POST", "/api/stop", {"now": args.now})
+    result = _api("POST", "/api/stop", {"now": args.now})
     if not result["stopped"]:
         print("Nothing is running.")
     else:
@@ -283,20 +305,20 @@ def cmd_stop(args, conn) -> int:
 
 
 def cmd_pause(args, conn) -> int:
-    _api(conn, "POST", f"/api/tasks/{args.task_id}/action", {"action": "pause"})
+    _api("POST", f"/api/tasks/{args.task_id}/action", {"action": "pause"})
     print("Pausing: the task goes on hold in a few seconds.")
     return 0
 
 
 def cmd_resume(args, conn) -> int:
-    result = _api(conn, "POST", f"/api/tasks/{args.task_id}/action", {"action": "resume"})
+    result = _api("POST", f"/api/tasks/{args.task_id}/action", {"action": "resume"})
     print("Resumed: the queue started." if result.get("started")
           else "Back at the top of the queue.")
     return 0
 
 
 def cmd_open(args, conn) -> int:
-    url = f"http://127.0.0.1:{_port(conn)}/"
+    url = f"http://127.0.0.1:{_port()}/"
     if not webbrowser.open(url):
         print(url)
     return 0
@@ -319,7 +341,7 @@ def main(argv=None) -> int:
         if args.command == "uninstall":
             return install.uninstall()
         conn = db.connect()
-        port = _port(conn)
+        port = settings.get(conn, "port")
         conn.close()
         return install.install(port, phone=args.phone)
     conn = db.connect()

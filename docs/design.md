@@ -84,6 +84,7 @@ Everything lives in one data folder, by default
 ~/.local/share/claude-backlog/
   backlog.db                  tasks, runs, settings (SQLite)
   backlog.db.schema-<N>       the database before it was migrated from schema N
+  service.lock                held by the service that runs; says its port
   tasks/<id>/                 per task, outside the project:
     prompt.md                   the last built prompt
     STATE.md                    progress across attempts (written by Claude)
@@ -101,6 +102,10 @@ Everything lives in one data folder, by default
   worktrees/<id>/             the task's git worktree
   reports/YYYY-MM-DD-HHMMSS.md  one report per run of the queue
 ```
+
+The folder is only for me (mode 0700), because it has my prompts, the logs and
+copies of my projects. The service and the commands close one that is open, from an
+older version, when they open the database.
 
 Keeping the task's own files in `tasks/<id>/`, outside the worktree, means
 they never end up in a commit and survive when the worktree is removed.
@@ -124,6 +129,22 @@ on the user's session bus either way. The unit uses `KillMode=mixed`, so on
 shutdown the service stops the running task itself (it goes back to the
 queue) before anything else is killed. `claude-backlog install` writes and
 enables the unit.
+
+### One service for each data folder
+
+Two services on the same data would run the same tasks twice, in the same
+worktrees, and the second one would take the running tasks of the first for those
+of a service that died. So `serve` first takes an exclusive lock (`flock`) on
+`service.lock` in the data folder and holds it for as long as it lives. A second one
+says which process and address the first has, ends with exit code 1 and has not even
+opened the database. The system frees the lock when the process ends, also after a
+crash, so nothing has to be cleaned up.
+
+The service binds its two ports before it touches a task, and then writes the port
+and its process id into the file. The commands that need the service (section 9) read
+the port there, and only while the lock is held. They do not use the port of the
+settings: the service may have been started with `--port`, and another board, with
+another data folder, may listen on that one.
 
 ### claude-nightshift: one repository, its own process
 
@@ -1215,7 +1236,8 @@ Older defaults among them cannot be told from chosen values, and stay.
 - **Phone**: my Tailscale login, the phone address and its QR code.
 
 The port (`port`, default 8765; the Tailscale port is the next one) has no field
-here; `claude-backlog serve --port N` uses another one for that start only.
+here; `claude-backlog serve --port N` uses another one for that start only, and the
+commands find it there (section 2, "One service for each data folder").
 
 ### Cmd/Ctrl+K and the keys
 
@@ -2725,9 +2747,10 @@ claude-backlog report                print the latest run report
 claude-backlog template              print the prompt template (the /backlog skill follows it)
 ```
 
-The CLI talks to the service's API when it is running and to the database
-directly when it is not (except `go`, `stop`, `pause` and `resume`, which
-need the service).
+`go`, `stop`, `pause` and `resume` use the API of the service that runs on the same
+data folder, and `open` opens its page (section 2, "One service for each data
+folder"); without one they say so and do nothing. The other commands use the database
+directly, whether the service runs or not.
 
 ## 10. Stack
 

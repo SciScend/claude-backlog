@@ -504,8 +504,11 @@ def _use_wal(conn: sqlite3.Connection) -> None:
 
 def connect(path: Path | None = None) -> sqlite3.Connection:
     """Open the database, creating and migrating it when needed."""
-    path = Path(path) if path else paths.db_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
+    if path:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        path = paths.make_data_dir() / paths.db_path().name
     conn = sqlite3.connect(path, timeout=BUSY_SECONDS, isolation_level=None,
                            check_same_thread=False)
     try:

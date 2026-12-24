@@ -592,6 +592,10 @@ file's folder.
   database with the copies made before a migration, each task's folder (`tasks/<id>/` with the prompt, `STATE.md`,
   `SUMMARY.md`, logs and `session-id`, the session the next attempt
   continues), the worktrees and the reports.
+  Only you can read the folder (mode 0700).
+- One service works with a data folder: a second `claude-backlog serve` on the same
+  data refuses to start. `go`, `stop`, `pause`, `resume` and `open` find the service of
+  their own data folder, whatever port it has.
 - Service: `~/.config/systemd/user/claude-backlog.service`; restart it with
   `systemctl --user restart claude-backlog`, logs with
   `journalctl --user -u claude-backlog`.
@@ -624,7 +628,10 @@ cd claude-backlog
 uv sync --extra dev
 uv run pytest                               # the tests of both packages
 uv run ruff check src tests nightshift
-uv run claude-backlog serve --port 18765    # try it without installing
+
+# Try it without installing: with a data folder of its own, next to an installed board
+export CLAUDE_BACKLOG_HOME=$(mktemp -d)
+uv run claude-backlog serve --port 18765
 ```
 
 To run the service from your checkout, install it editable; the

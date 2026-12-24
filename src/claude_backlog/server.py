@@ -40,6 +40,7 @@ from claude_backlog import (
     merging,
     models,
     notes,
+    owner,
     paths,
     projects,
     report,
@@ -1381,8 +1382,16 @@ def serve(port=None, db_path=None) -> None:
 
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    try:
+        lock = owner.take()  # before anything else: another service may be at work
+    except owner.AlreadyRuns as exc:
+        raise SystemExit(f"claude-backlog: {exc}") from None
     conn = db.connect(db_path)
     port = port or settings.get(conn, "port")
+    # A service that cannot listen changes nothing, and the commands never read a port
+    # that is somebody else's.
+    sockets = [_socket(port), _socket(port + 1)]
+    lock.set_port(port)
     recovered = runner.recover(conn)
     if recovered:
         logger.info("put back in the queue after a crash: %s", ", ".join(recovered))
@@ -1409,7 +1418,9 @@ def serve(port=None, db_path=None) -> None:
     config = uvicorn.Config(app, log_level="warning", lifespan="on",
                             timeout_graceful_shutdown=3)
     server = uvicorn.Server(config)
-    sockets = [_socket(port), _socket(port + 1)]
     logger.info("claude-backlog %s: board at http://127.0.0.1:%s (phone port %s)",
                 __version__, port, port + 1)
-    server.run(sockets=sockets)
+    try:
+        server.run(sockets=sockets)
+    finally:
+        lock.release()

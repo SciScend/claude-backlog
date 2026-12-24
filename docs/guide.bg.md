@@ -194,14 +194,25 @@ loginctl enable-linger
 
 ```bash
 claude-backlog uninstall       # маха service-а, skill-овете и launcher-а; задачите остават
-claude-backlog serve           # пуска service-а на преден план (за опити)
+claude-backlog serve           # пуска service-а на преден план, ако не върви вече
 claude-backlog serve --port N  # на друг порт
 claude-backlog --help          # всички команди
 ```
 
 Портът по подразбиране е 8765 (настройката `port`); телефонният порт е
-следващият (8766). За да изпробваш приложението без инсталиране, виж
-раздела "Development" в README.
+следващият (8766).
+
+С една папка с данни работи само един service: втори `claude-backlog serve` върху
+същите данни отказва да тръгне и казва кой вече върви. За опити му дай отделна папка
+и друг порт; така не пипа истинските ти задачи:
+
+```bash
+export CLAUDE_BACKLOG_HOME=$(mktemp -d)
+claude-backlog serve --port 18765
+```
+
+В друг терминал задай същата `CLAUDE_BACKLOG_HOME`, за да стигат командите до дъската,
+която изпробваш. За опити без инсталиране виж раздела "Development" в README.
 
 ### Обновяване и рестарт
 
@@ -240,7 +251,7 @@ was updated: restart the service", а работещите задачи довъ
 - Данни: `~/.local/share/claude-backlog/` (или папката в
   `$CLAUDE_BACKLOG_HOME`): базата с копията ѝ отпреди миграция, папките на задачите
   (`tasks/<id>/` с prompt, `STATE.md`, `SUMMARY.md` и логове), worktrees и
-  отчетите (`reports/`).
+  отчетите (`reports/`). Само ти можеш да четеш папката (права 0700).
 - Service: `~/.config/systemd/user/claude-backlog.service`; логове с
   `journalctl --user -u claude-backlog`.
 - `$CLAUDE_BACKLOG_NIGHTSHIFT` променя начина, по който се стартира
@@ -1358,9 +1369,16 @@ systemctl --user status claude-backlog
 journalctl --user -u claude-backlog
 ```
 
-Ако не е инсталиран, пусни `claude-backlog install`. За бърз опит, без
-service: `claude-backlog serve`. `open` и останалите команди използват порта от
-настройките, а не този от `serve --port`.
+Ако не е инсталиран, пусни `claude-backlog install`; без инсталиране го пуска
+`claude-backlog serve`. Командите стигат само до service-а на своята папка с данни
+(`$CLAUDE_BACKLOG_HOME`), на който и порт да е той, също след `serve --port`. Ако за
+тази папка не върви service, казват "no service runs on the data in ..." и не правят
+нищо.
+
+**`claude-backlog serve` казва "a service already runs on the data in ...".** Вече
+върви друг service със същите данни, най-често инсталираният. Съобщението дава
+процеса и адреса на дъската му. Ползвай нея, или пробвай с отделна папка (виж "Други
+подкоманди за управление" в раздел 3).
 
 **Дъската казва, че claude-nightshift не ѝ подхожда (по-стар е или
 говори друг протокол).** Тогава задачите не тръгват. Инсталирай
