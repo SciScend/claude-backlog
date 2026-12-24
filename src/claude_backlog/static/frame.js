@@ -538,6 +538,7 @@ function renderHeader() {
 }
 
 function renderNotices() {
+  if (lost) return; // the bar of showLost stays until an answer comes
   const box = $("#notices");
   const { warnings } = state;
   box.hidden = !warnings.length;

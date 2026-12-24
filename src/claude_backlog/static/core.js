@@ -193,9 +193,16 @@ async function api(method, path, body) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
   }
-  const response = await fetch(path, options);
-  const type = response.headers.get("content-type") || "";
-  const data = type.includes("json") ? await response.json() : await response.text();
+  let response, data;
+  try {
+    response = await fetch(path, options);
+    const type = response.headers.get("content-type") || "";
+    data = type.includes("json") ? await response.json() : await response.text();
+  } catch (err) {
+    if (!(err instanceof TypeError)) throw err;
+    // The browser's own words are "Failed to fetch".
+    throw Object.assign(new Error("The service does not answer. Is it running?"), { unanswered: true });
+  }
   if (!response.ok) {
     const error = new Error((data && data.error) || data || `HTTP ${response.status}`);
     error.status = response.status; // none when no answer came

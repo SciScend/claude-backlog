@@ -383,7 +383,8 @@ function showUnmerged(root) {
     + ". The new task starts without their work: if it changes the same files as one of them, choose \"after\" that task in Start from.";
 }
 
-// Shows what kind of folder the project is; returns whether it exists.
+// Shows what kind of folder the project is; returns whether it exists, and null when
+// that cannot be told.
 async function checkProject() {
   const form = $("#new-form");
   const path = form.project_dir.value.trim();
@@ -436,7 +437,7 @@ async function checkProject() {
     return true;
   } catch (err) {
     info.textContent = err.message;
-    return false;
+    return null;
   }
 }
 
@@ -550,8 +551,9 @@ async function projectReady() {
     form.project_dir.focus();
     return false;
   }
-  if (!(await checkProject())) {
-    showError("The project folder does not exist.");
+  const found = await checkProject();
+  if (!found) {
+    showError(found === null ? $("#project-info").textContent : "The project folder does not exist.");
     form.project_dir.focus();
     return false;
   }

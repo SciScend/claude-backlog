@@ -260,3 +260,41 @@ await moveTask(board.ids[{task}], "{way}");
 return sent.filter(([, path]) => path.endsWith("/move"));""")
     assert [body for *_, body in sent] == [
         {"status": "queued", "priority": 2, "index": index}]
+
+
+# --- a service that does not answer ---------------------------------------------------
+
+STOPPED = """
+const stop = () => { reply = () => { throw new TypeError("Failed to fetch"); }; };
+"""
+
+
+def test_an_action_says_that_the_service_does_not_answer(board):  # noqa: F811
+    assert page(board, STOPPED + """
+stop(); await moveTask(one, "hold");
+return said;""") == ["The service does not answer. Is it running?"]
+
+
+def test_the_form_does_not_call_the_folder_missing(board):  # noqa: F811
+    unknown, missing = page(board, STOPPED + """
+await openNewTask("queued"); await settle();
+$("#project-input").value = "/some/folder";
+stop(); await press("#new-add");
+const unknown = text("#new-error");
+reply = (method, path) => (path.includes("project-info") ? { exists: false } : undefined);
+await press("#new-add");
+return [unknown, text("#new-error")];""")
+    assert unknown == "The service does not answer. Is it running?"
+    assert missing == "The project folder does not exist."
+
+
+def test_a_filter_does_not_take_away_the_bar_of_the_lost_service(board):  # noqa: F811
+    lost, still, back = page(board, STOPPED + """
+stop(); await update();
+const lost = text("#notices");
+await press('[data-filter="active"]');
+const still = text("#notices");
+reply = () => undefined; await update();
+return [lost, still, text("#notices")];""")
+    assert "cannot reach the service" in lost and still == lost
+    assert "cannot reach the service" not in back

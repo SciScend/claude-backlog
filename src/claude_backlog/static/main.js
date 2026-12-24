@@ -80,7 +80,7 @@ async function refresh() {
     if (openTaskId) loadDetail();
   } catch (err) {
     lost = true;
-    showLost(`The board cannot reach the service: ${err.message}`);
+    showLost(err.unanswered ? "The board cannot reach the service. Is it running?" : `The board cannot read its state: ${err.message}`);
   }
 }
 
