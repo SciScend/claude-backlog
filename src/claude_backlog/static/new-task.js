@@ -128,8 +128,9 @@ function addResizeHandle(box, edge, factor) {
 // background; 2, only with "Write it myself": the prompt and the title.
 // claude: its defaults in the project. git: what /api/project-info said of its repository.
 // gone: what I chose in "Start from" is no longer there, and I have not been told yet.
-// adding: an Add is under way.
-const newTask = { project: null, claude: null, git: null, gone: false, adding: false };
+// adding: an Add is under way. written: the prompt that "Write it myself" last built, and
+// the description it was built from.
+const newTask = { project: null, claude: null, git: null, gone: false, adding: false, written: null };
 
 function showStep(step) {
   for (const el of $$("#new-form [data-step]")) el.hidden = el.dataset.step !== String(step);
@@ -146,6 +147,8 @@ async function openNewTask(status) {
   newTask.project = null;
   newTask.claude = null;
   newTask.gone = false;
+  newTask.written = null;
+  $("#prompt-changed").hidden = true;
   delete $("#base-branch").dataset.path; // a new form starts from the current branch
   form.status.value = status || "queued";
   forgetModels(form.model);
@@ -575,7 +578,13 @@ async function writeMyself() {
   const form = $("#new-form");
   showError("");
   if (!(await projectReady())) return;
-  if (!form.prompt.value.trim()) form.prompt.value = templateWith(form.description.value);
+  const description = form.description.value.trim();
+  // A prompt that is still as it was built follows the description; mine stays.
+  if (!form.prompt.value.trim() || form.prompt.value === newTask.written?.prompt) {
+    form.prompt.value = templateWith(description);
+    newTask.written = { description, prompt: form.prompt.value };
+  }
+  $("#prompt-changed").hidden = newTask.written?.description === description;
   showStep(2);
   selectHint(form.prompt);
 }

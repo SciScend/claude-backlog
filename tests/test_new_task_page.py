@@ -223,3 +223,31 @@ note.text.value = "second";
 await going;
 console.log(JSON.stringify(note.text.value));""")
     assert got == "second"
+
+
+def again(second):
+    """Write it myself, then ``second``, Back, and Write it myself once more."""
+    return run(f"""
+const note = elements["#prompt-changed"] = fake({{ hidden: true }});
+form.description.value = "do it";
+await writeMyself();
+{second}
+await writeMyself();
+console.log(JSON.stringify([form.prompt.value, note.hidden]));""")
+
+
+def test_write_it_myself_again_follows_a_changed_description():
+    prompt, hidden = again('form.description.value = "do that";')
+    assert prompt == "## Goal\ndo that\n" and hidden
+
+
+def test_write_it_myself_again_keeps_a_prompt_that_i_edited_and_says_so():
+    prompt, hidden = again(
+        'form.prompt.value = "my own"; form.description.value = "do that";'
+    )
+    assert prompt == "my own" and not hidden
+
+
+def test_write_it_myself_again_says_nothing_when_the_description_is_the_same():
+    prompt, hidden = again('form.prompt.value = "my own";')
+    assert prompt == "my own" and hidden
