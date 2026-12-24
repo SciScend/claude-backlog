@@ -1768,14 +1768,18 @@ The service does not restart itself: that would interrupt the tasks that run.
 | `use_leftover` | 1 when the task may use what I leave unused (section 4, "Ceilings and budgets") |
 | `resume_session` | 1 or 0: the task's own "Continue the previous session"; empty means "use the setting" (section 6, "Continuing the session") |
 | `rest_until` | when a task whose weekly budget is spent may try again, or empty |
-| `spend`, `threshold`, `next_threshold` | from before budgets (2026-12-01); no longer used |
-| `window_limit` | from before the common 5-hour ceiling (2026-12-22), when a task had one of its own ("up to where"); no longer used |
-| `window_budget`, `rest_for` | from when a task could have a 5-hour budget (until 2026-12-22): the budget, and which budget a resting task waited for; no longer used. Schema 16 ends the rest of a task that waited for its 5-hour budget, or for a default weekly budget I had not changed (it rose from 15% to 25%) |
-| `max_attempts` | from when a task had a number of attempts and `max_windows` was per attempt (until 2026-12-22); no longer used. Schema 17 multiplies the two into `max_windows`, for the tasks and for saved settings (a missing one counts with its default then, 2 windows and 3 attempts; "auto" becomes the default) |
+| `paused` | 1 when I paused the task (section 4, "Pausing one task"). Schema 27 fills it from the note, which until then was the only place that said it; the board still reads the note |
 | `attempts` | attempts counted so far; history, not a limit |
 | `created_at`, `updated_at`, `finished_at`, `seen_at` | `seen_at` drives the "new" mark |
 
-**runs**: one row per attempt: `task_id`, `started_at`, `ended_at`,
+Schema 27 (2026-12-24) dropped the columns that nothing used any more: `spend`,
+`threshold` and `next_threshold`, from before budgets; `window_limit`, a task's own
+5-hour ceiling; `window_budget` and `rest_for`, from when a task could have a 5-hour
+budget; and `max_attempts`, from when `max_windows` was per attempt. With an SQLite
+older than 3.35, which cannot drop a column, they stay and do no harm.
+
+**runs**: one row per attempt; a task has at most one that is open (without
+`ended_at`), which a unique index ensures: `task_id`, `started_at`, `ended_at`,
 `exit_code`, `result`, `log_path`, `trigger` (`run-now` or `away`),
 `spent` (weekly percent the attempt spent, from nightshift's ledger),
 `session` (`continued` or `fresh`) and `session_note` (the session id it

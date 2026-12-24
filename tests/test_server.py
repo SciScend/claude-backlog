@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+import sqlite3
 import time
 
 import pytest
@@ -241,7 +242,10 @@ def test_the_default_template_is_never_stored(client):
 
 
 def test_saved_defaults_are_removed_once(tmp_path):
-    old = db.connect(tmp_path / "old.db")
+    old = sqlite3.connect(tmp_path / "old.db", isolation_level=None)
+    for version in range(1, 26):
+        step = db.MIGRATIONS[version]
+        step(old) if callable(step) else old.executescript(step)
     old.execute("UPDATE meta SET schema_version = 25")
     old.executemany("INSERT INTO settings VALUES (?, ?)", [
         ("budget", "15.0"), ("week_margin", "1.0"), ("resume_session", "true"),
@@ -878,7 +882,7 @@ def test_a_5_hour_budget_cannot_be_set(client, plain_dir):
     conn = client.service.conn()
     t = post(client, "/api/tasks", {"prompt": "x", "project_dir": str(plain_dir),
                                     "window_budget": 40}).json()["task"]
-    assert t["window_budget"] is None
+    assert "window_budget" not in t
     r = client.patch(f"/api/tasks/{t['id']}", json={"window_budget": 40})
     assert r.status_code == 400
     assert client.put("/api/settings", json={"window_budget": 40}).status_code == 400

@@ -177,7 +177,9 @@ def log_of(conn, run_id):
 def test_the_changes_of_the_ticks_are_kept(conn, plain_dir, state_file):
     t = tasks.create(conn, "x", plain_dir)["id"]
     run = add_run(conn, t, 1000)
-    before = add_run(conn, t, 1000, log=None)  # from before the rule
+    other = tasks.create(conn, "y", plain_dir)["id"]
+    before = add_run(conn, other, 1000, log=None)  # from before the rule
+    state_file(many(3, 1), other, at=1010)
     steps.record_all(conn)
     assert log_of(conn, run) == []
     state_file("## Steps\n", t, at=1010)

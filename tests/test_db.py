@@ -2,8 +2,10 @@
 
 import multiprocessing
 import os
+import re
 import shutil
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -228,3 +230,87 @@ def test_a_row_that_refers_to_nothing_already_does_not_stop_a_migration(tmp_path
     conn.close()
     db.connect(path).close()
     assert content(path) == (db.SCHEMA_VERSION, ["My task"])
+
+
+# --- schema 27 -------------------------------------------------------------------
+
+DEAD = {"threshold", "next_threshold", "spend", "max_attempts", "window_limit",
+        "window_budget", "rest_for"}
+
+
+def columns(conn, table):
+    return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def test_the_columns_of_a_task_are_those_of_the_design(tmp_path):
+    design = Path(__file__).parents[1].joinpath("docs/design.md").read_text()
+    table = design.split("**tasks**")[1].split("**runs**")[0]
+    listed = {name for line in table.splitlines() if line.startswith("| `")
+              for name in re.findall(r"`(\w+)`", line.split("|")[1])}
+    conn = db.connect(tmp_path / "backlog.db")
+    assert columns(conn, "tasks") == listed
+    assert not DEAD & listed
+    conn.close()
+
+
+def before_27(path):
+    old_database(path, 26)
+    old = sqlite3.connect(path)
+    for name, status, note in (
+            ("paused", "hold", "paused by you"),
+            ("left", "hold", "paused by you; 1 temporary or big new file(s) not committed"),
+            ("held", "hold", None),
+            ("again", "queued", "paused by you; 1 temporary file")):
+        old.execute("INSERT INTO tasks (id, title, prompt, project_dir, created_at, "
+                    "updated_at, status, note, spend, window_budget) "
+                    "VALUES (?, ?, 'p', '/', 1, 1, ?, ?, '5', 40)",
+                    (name, name, status, note))
+    old.execute("DELETE FROM runs")
+    old.executemany("INSERT INTO runs (id, task_id, started_at, ended_at, result, agent) "
+                    "VALUES (?, ?, ?, ?, ?, ?)", [
+                        (1, "held", 10, 20, "done", None),
+                        (2, "held", 30, None, None, None),
+                        (3, "held", 40, None, None, "codex"),
+                        (4, "left", 50, None, None, None)])
+    old.commit()
+    old.close()
+
+
+def test_schema_27_drops_what_nothing_uses_and_notes_the_paused_tasks(tmp_path):
+    path = tmp_path / "backlog.db"
+    before_27(path)
+    conn = db.connect(path)
+    assert not DEAD & columns(conn, "tasks")
+    assert {row["id"]: row["paused"] for row in conn.execute("SELECT * FROM tasks")} == {
+        "t": 0, "paused": 1, "left": 1, "held": 0, "again": 0}
+    # The attempts from before other agents were all Claude's.
+    assert [row[0] for row in conn.execute("SELECT agent FROM runs ORDER BY id")] == [
+        "claude", "claude", "codex", "claude"]
+    conn.close()
+
+
+def test_a_task_has_at_most_one_open_attempt(tmp_path):
+    path = tmp_path / "backlog.db"
+    before_27(path)
+    conn = db.connect(path)
+    # Two were open, from an error that left the first one so: the last one stays.
+    assert [tuple(row) for row in conn.execute(
+        "SELECT id, ended_at, result FROM runs ORDER BY id")] == [
+            (1, 20, "done"), (2, 30, "interrupted"), (3, None, None), (4, None, None)]
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO runs (task_id, started_at) VALUES ('held', 60)")
+    conn.execute("UPDATE runs SET ended_at = 60 WHERE id = 3")
+    conn.execute("INSERT INTO runs (task_id, started_at) VALUES ('held', 70)")
+    conn.close()
+
+
+def test_an_older_sqlite_keeps_the_columns(tmp_path, monkeypatch):
+    """DROP COLUMN came with SQLite 3.35; Python 3.10 can have an older one."""
+    path = tmp_path / "backlog.db"
+    before_27(path)
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 34, 1))
+    conn = db.connect(path)
+    assert columns(conn, "tasks") >= DEAD
+    assert "paused" in columns(conn, "tasks")
+    assert conn.execute("SELECT schema_version FROM meta").fetchone()[0] >= 27
+    conn.close()

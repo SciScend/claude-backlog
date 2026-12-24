@@ -545,8 +545,8 @@ def test_the_budget_is_passed_to_nightshift(conn, plain_dir, calls, make_runner,
                                             old_window_budget):
     t = tasks.create(conn, "x", plain_dir, budget=own, use_leftover=leftover)
     if old_window_budget:
-        conn.execute("UPDATE tasks SET window_budget = ?", (old_window_budget,))
-        conn.execute("INSERT INTO settings VALUES ('window_budget', '30.0')")
+        conn.execute("INSERT INTO settings VALUES ('window_budget', ?)",
+                     (json.dumps(old_window_budget),))
     run_queue(make_runner())
     args = calls()[0]["args"]
     assert args[args.index("--run-id") + 1].startswith(t["id"] + "-")

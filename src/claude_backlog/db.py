@@ -19,7 +19,7 @@ from claude_backlog import paths
 __all__ = ["SCHEMA_VERSION", "NewerDatabase", "connect", "is_newer", "why_not_open",
            "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 26
+SCHEMA_VERSION = 27
 # How long a process waits for another one that writes.
 BUSY_SECONDS = 30
 
@@ -138,6 +138,29 @@ def _only_own_settings(conn) -> None:
             default = default.strip()
         if key in DEFAULTS and value == default:
             conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+
+
+# Columns of tasks that nothing reads or writes any more.
+DEAD_COLUMNS = ("threshold", "next_threshold", "spend", "max_attempts", "window_limit",
+                "window_budget", "rest_for")
+
+
+def _one_open_attempt(conn) -> None:
+    """Schema 27 (design section 5, "Tables"): the dead columns go, whether I paused a
+    task has a column of its own, and a task has at most one open attempt. Of several,
+    which an error could leave, the last one stays open; when the others ended is not
+    known."""
+    if sqlite3.sqlite_version_info >= (3, 35):  # an older one cannot; they do no harm
+        for column in DEAD_COLUMNS:
+            conn.execute(f"ALTER TABLE tasks DROP COLUMN {column}")
+    conn.execute("ALTER TABLE tasks ADD COLUMN paused INTEGER NOT NULL DEFAULT 0")
+    conn.execute("UPDATE tasks SET paused = 1 WHERE status = 'hold' "
+                 "AND note LIKE 'paused by you%'")
+    conn.execute("UPDATE runs SET agent = 'claude' WHERE agent IS NULL")
+    conn.execute("UPDATE runs SET ended_at = started_at, result = 'interrupted' "
+                 "WHERE ended_at IS NULL AND id NOT IN "
+                 "(SELECT MAX(id) FROM runs WHERE ended_at IS NULL GROUP BY task_id)")
+    conn.execute("CREATE UNIQUE INDEX runs_open ON runs (task_id) WHERE ended_at IS NULL")
 
 
 MIGRATIONS = {
@@ -363,6 +386,7 @@ MIGRATIONS = {
     ALTER TABLE runs ADD COLUMN decision_mode TEXT;
     """,
     26: _only_own_settings,
+    27: _one_open_attempt,
 }
 
 
