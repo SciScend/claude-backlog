@@ -22,6 +22,7 @@ const list = {
   chosen: new Set(),
   last: null, // the row whose box was clicked last, for Shift
   archived: null, // read when the filter Archived is chosen
+  read: null, // the state for which they were read: with every new one again
 };
 
 const allListed = () => (filter === "archived" ? list.archived || [] : state.tasks);
@@ -85,7 +86,10 @@ function renderList() {
       <div class="list-empty" hidden></div>`;
     dressSelects(view_);
   }
-  if (filter === "archived" && !list.archived) readArchived();
+  if (list.read !== state) {
+    if (filter === "archived") readArchived();
+    else list.archived = null;
+  }
   const rows = listRows();
   const ids = new Set(rows.map((t) => t.id));
   for (const id of list.chosen) if (!ids.has(id)) list.chosen.delete(id); // only what is seen is chosen
@@ -118,11 +122,16 @@ function renderList() {
   steadyPulses(view_);
 }
 
+// Until the answer comes the rows from before stay.
 async function readArchived() {
+  const mine = list.read = state;
   try {
-    list.archived = (await api("GET", "/api/archived")).tasks;
+    const { tasks } = await api("GET", "/api/archived");
+    if (list.read !== mine) return; // a later request has the fresher answer
+    list.archived = tasks;
   } catch (err) {
-    list.archived = [];
+    if (list.read !== mine) return;
+    list.archived = list.archived || [];
     toast(err.message, { error: true });
   }
   if (view === "list" && filter === "archived") renderList();
@@ -175,7 +184,6 @@ async function withEach(tasks, work, done, removing = null) {
     unsaved.map(([task, text]) => `${numbered(task.id, task.title)}\n${text}`).join("\n\n"))) {
     for (const [task, text] of unsaved) await one(task, text);
   }
-  list.archived = null;
   if (good) toast(done(plural(good, "task")));
   if (failed.length) toast(`Not done for ${failed.slice(0, 3).join("; ")}${failed.length > 3 ? `; and ${failed.length - 3} more` : ""}`, { error: true });
   await refresh();
@@ -245,7 +253,7 @@ function setupList() {
     const row = e.target.closest("tbody tr");
     if (!row) return undefined;
     const next = e.target.closest("[data-next]");
-    if (next) return void doAction(row.dataset.id, next.dataset.next).then((done) => { if (done) list.archived = null; });
+    if (next) return void doAction(row.dataset.id, next.dataset.next);
     if (e.target.closest(".c-box")) {
       // The whole cell is the box: a small one is hard to hit.
       const box = $("input", row);
@@ -286,7 +294,7 @@ function setupList() {
 
 function leaveList() {
   list.chosen.clear();
-  list.archived = null;
+  list.archived = list.read = null;
   return true;
 }
 

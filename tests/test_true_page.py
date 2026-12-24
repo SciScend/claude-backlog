@@ -59,3 +59,35 @@ def test_statistics_say_that_the_same_figures_are_old(board):  # noqa: F811
 fails = true; stats.read = 0; renderStats(); await settle();
 return text(".stats");""")
     assert "$30.00" in failed and "HTTP 500" in failed
+
+
+# --- the archived tasks in List -------------------------------------------------------
+
+
+def test_the_filter_archived_has_what_was_archived_in_the_panel(board):  # noqa: F811
+    got = page(board, """
+const gone = [{ ...board.state.tasks[1], status: "archived" }];
+const archive = (id) => {
+  const at = board.state.tasks.findIndex((t) => t.id === id);
+  gone.push({ ...board.state.tasks.splice(at, 1)[0], status: "archived" });
+};
+board.state.tasks.splice(1, 1);
+reply = (method, path, data) => {
+  if (path === "/api/archived") return { tasks: [...gone] };
+  if (data && data.action === "archive") archive(one);
+  if (data && data.action === "delete") gone.shift();
+  return undefined;
+};
+const rows = () => $$(".list-table tbody tr").map((r) => r.dataset.id);
+await update();
+enterView("list"); chooseFilter("archived"); await settle();
+const first = rows();
+chooseFilter("all"); await doAction(one, "archive"); await settle();
+chooseFilter("archived"); await settle();
+const then = rows();
+answers.push("ok"); await doAction(two, "delete"); await settle();
+return [first, then, rows()];""")
+    one, two, _ = board["ids"]
+    assert got[0] == [two]
+    assert sorted(got[1]) == sorted([one, two])
+    assert got[2] == [one]
