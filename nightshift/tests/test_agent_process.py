@@ -2,6 +2,7 @@
 command line in a process of its own, with a stand-in for ``claude``."""
 
 import contextlib
+import json
 import os
 import signal
 import subprocess
@@ -10,7 +11,7 @@ import time
 
 import pytest
 
-from claude_nightshift import control
+from claude_nightshift import agents, control
 from claude_nightshift.budget import STATE_PATH_ENV
 from claude_nightshift.guard import MARK_ENV
 from claude_nightshift.ledger import LEDGER_PATH_ENV
@@ -226,3 +227,43 @@ def test_a_session_inside_a_session_belongs_to_both(monkeypatch):
                         f"import os; print(os.environ[{MARK_ENV!r}])"]).output_text
     outer, own = seen.strip().split(":")
     assert outer == "outer" and len(own) == 32
+
+
+# --- a long prompt (E26) ---
+
+LISTENER = """#!{python}
+import json, sys
+print(json.dumps([sys.argv[1:], sys.stdin.read()]))
+"""
+
+
+@pytest.mark.parametrize("agent, rest", [("claude", ["--model", "m", "-p"]),
+                                         ("codex", ["resume", "sess-1", "-"])])
+def test_a_long_prompt_reaches_the_agent_on_its_input(tmp_path, monkeypatch, agent, rest):
+    """Linux allows 128 KB for one argument, and every user can read those."""
+    exe = tmp_path / agent
+    exe.write_text(LISTENER.format(python=sys.executable))
+    exe.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+    agents.set_agent(agent)
+    prompt = "\u0434\u044a\u043b\u044a\u0433 text\n" * 20_000
+    adapter = agents.current()
+    cmd = (adapter.fresh_command(["--model", "m"], prompt) if agent == "claude"
+           else adapter.resume_command("sess-1", [], prompt))
+    args, got = json.loads(run_session(cmd).output_text)
+    assert got == prompt
+    assert args[-3:] == rest
+
+
+def test_a_task_with_a_long_prompt_runs(night):
+    night.start("note('prompt', len(sys.stdin.read()))\ndone()\n", prompt="x" * 200_000)
+    assert night.code() == 0
+    assert night.pid("prompt") > 200_000  # and the note about the status file
+
+
+def test_an_agent_that_cannot_start_is_a_failed_session(tmp_path):
+    broken = tmp_path / "claude"
+    broken.write_text("no program")
+    broken.chmod(0o755)
+    session = run_session([str(broken), "-p", "x"])
+    assert session.returncode == 127

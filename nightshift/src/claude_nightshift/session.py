@@ -12,6 +12,7 @@ import selectors
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
@@ -318,6 +319,20 @@ def _parse_event(line):
     return event
 
 
+@contextlib.contextmanager
+def _input(prompt):
+    """The agent's standard input: a file with ``prompt``, or nothing. A file,
+    not a pipe, so an agent that does not read it holds nothing up."""
+    if prompt is None:
+        yield subprocess.DEVNULL
+        return
+    with tempfile.TemporaryFile() as f:
+        # An argument can have bytes that are not UTF-8; they go on as they came.
+        f.write(prompt.encode("utf-8", "surrogateescape"))
+        f.seek(0)
+        yield f
+
+
 def _start_guard():
     """The process that ends the agent when nightshift is gone, or None."""
     try:
@@ -361,16 +376,18 @@ def run_session(cmd, structured=True, ledger=None) -> SessionResult:
     proc = None
     mark = uuid.uuid4().hex
     marks = ":".join(filter(None, [os.environ.get(guard.MARK_ENV), mark]))
+    cmd, prompt = agents.current().on_stdin(cmd)
     watcher = _start_guard()
     try:
-        proc = subprocess.Popen(
-            cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            env=dict(os.environ, **{guard.MARK_ENV: marks}),
-            start_new_session=True,  # own process group, so we can kill children
-        )
+        with _input(prompt) as stdin:
+            proc = subprocess.Popen(
+                cmd,
+                stdin=stdin,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                env=dict(os.environ, **{guard.MARK_ENV: marks}),
+                start_new_session=True,  # own process group, so we can kill children
+            )
         proc.mark = mark
         _watch_agent(watcher, proc)
         set_current_process(proc)
