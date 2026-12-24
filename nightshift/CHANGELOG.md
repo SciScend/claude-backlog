@@ -2,6 +2,22 @@
 
 ## 1.1.0 - unreleased
 
+- An agent never works on without nightshift:
+  - Output that is not UTF-8, or half an emoji in the agent's JSON, no longer ends
+    the run. When reading the output fails all the same, the agent is ended too.
+  - When nightshift is killed (`kill -9`, out of memory, a closed terminal), a small
+    guard process, one for each session, ends the agent.
+- What the agent started ends with its session, also after a success: its process
+  group and, on Linux, the processes that inherited `NIGHTSHIFT_SESSION` from its
+  environment. A server that a later session needs has to be started again, or by
+  something else than the agent, such as systemd. Before, such processes stayed, and
+  one that held the output open kept a finished run going for ever.
+- An outage of the API (HTTP 500, 529 "overloaded", as 502 and 503 before) no longer
+  fails the run. It goes on with the same session after 1, 2, 3, 4, 5, 5 ... minutes
+  and gives up (exit `1`) after an hour of waiting. These waits use up no
+  `--max-retries`, unless the session did work before it broke off.
+- The prompt goes to the agent on its standard input, not as an argument. It can be
+  longer than 128 KB, and the list of processes no longer shows it.
 - Protocol 8: `--keep auto` keeps a part of the week for the user by a daily plan:
   100% less a seventh of the week for each day that has begun since the weekly
   reset, at least 10%, and nothing in the last 10 hours. `--keep PCT` keeps exactly

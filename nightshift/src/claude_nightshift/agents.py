@@ -82,6 +82,15 @@ class ClaudeAgent:
             return None
         return None
 
+    def on_stdin(self, cmd):
+        """``cmd`` without its prompt, and the prompt, which the agent reads from
+        its input then. An argument has at most 128 KB on Linux, and every user
+        of the computer can read it. The prompt is None when ``cmd`` has none."""
+        idx = self.prompt_index(cmd)
+        if idx is None:
+            return cmd, None
+        return [*cmd[:idx], *cmd[idx + 1:]], cmd[idx]
+
 
 class CodexAgent:
     """OpenAI's Codex CLI: ``codex exec --json ... PROMPT``.
@@ -137,6 +146,13 @@ class CodexAgent:
         if last.startswith("-") or cmd[-2] in ("-m", "-c", "--sandbox", "resume"):
             return None
         return len(cmd) - 1
+
+    def on_stdin(self, cmd):
+        """As for Claude; ``-`` says that the prompt is on the input."""
+        idx = self.prompt_index(cmd)
+        if idx is None:
+            return cmd, None
+        return [*cmd[:idx], "-"], cmd[idx]
 
 
 _ADAPTERS = {"claude": ClaudeAgent(), "codex": CodexAgent()}

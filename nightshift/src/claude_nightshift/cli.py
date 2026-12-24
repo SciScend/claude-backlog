@@ -271,7 +271,8 @@ def build_parser() -> argparse.ArgumentParser:
                              "(default: 300)")
     parser.add_argument("-r", "--max-retries", type=int, default=10,
                         help="Max resume attempts across limits and turn caps "
-                             "(default: 10)")
+                             "(default: 10). Waits for an API that is down do "
+                             "not count; they end after an hour")
     parser.add_argument("-m", "--model", type=str, default=None,
                         help="Claude model: alias (opus, sonnet, haiku, fable) or full "
                              "name (claude-opus-5, claude-sonnet-5, claude-fable-5-1, "

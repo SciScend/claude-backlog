@@ -22,6 +22,12 @@ def setup_logging(log_path=None, level=logging.INFO) -> None:
     """Configure logging to stderr, and optionally also to a file."""
     global _log_file
 
+    # A character that the terminal's or the pipe's encoding does not have must
+    # not end the run.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
     logger = logging.getLogger(_PACKAGE_LOGGER)
     fmt = logging.Formatter("%(asctime)s - %(levelname)s - %(message)s")
 
@@ -35,7 +41,8 @@ def setup_logging(log_path=None, level=logging.INFO) -> None:
 
     if log_path:
         close_log_file()
-        _log_file = open(log_path, "a", buffering=1)  # noqa: SIM115 - open for the run, line-buffered
+        _log_file = open(  # noqa: SIM115 - open for the run, line-buffered
+            log_path, "a", buffering=1, encoding="utf-8", errors="replace")
         file_handler = logging.StreamHandler(_log_file)
         file_handler.setFormatter(fmt)
         logger.addHandler(file_handler)

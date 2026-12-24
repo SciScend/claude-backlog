@@ -72,7 +72,7 @@ script (a queue, a cron job) why the run stopped:
 | Exit code | Meaning | What a wrapper should do |
 |---|---|---|
 | `0` | The task completed. | Mark it done. |
-| `1` | Failed: Claude exited with an error, `--max-retries` ran out, or the Claude session was interrupted from outside three times in a row (it is continued twice). | Look at the log. |
+| `1` | Failed: Claude exited with an error, `--max-retries` ran out, the API stayed down for an hour of waiting, or the Claude session was interrupted from outside three times in a row (it is continued twice). | Look at the log. |
 | `2` | Usage error: bad arguments (argparse), unreadable or empty `--task-file`. | Fix the command. |
 | `3` | Weekly limit: `--threshold` reached (also by `--hard-stop`). No budget left this week. | Stop; nothing else should start either. |
 | `4` | Run budget spent: the `-w N` window count or the `-w auto` run ceiling, task not finished. | Run it again later; it resumes from the status file. |

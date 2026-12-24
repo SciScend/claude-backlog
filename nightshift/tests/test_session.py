@@ -78,6 +78,21 @@ def make_session(result=None, returncode=1, text="", usage=None, text_limit=Fals
         (make_session(text="Error: Reached max turns (5)"), "max_turns"),
         (make_session(text="API Error: 503 Service Unavailable"), "transient"),
         (make_session(text="something broke"), "failed"),
+        # The API is down: the status of the result says so, whatever its text.
+        *((make_session({"subtype": "success", "is_error": True,
+                         "api_error_status": status, "result": "API Error"}), "transient")
+          for status in (500, 502, 503, 529)),
+        (make_session({"subtype": "success", "is_error": True, "api_error_status": 529,
+                       "errors": ["Rate limit reached for the overloaded server"]}),
+         "transient"),
+        (make_session({"subtype": "success", "is_error": True, "api_error_status": 400}),
+         "failed"),
+        # Without a status (older versions, --raw-output) the message has it.
+        (make_session({"subtype": "success", "is_error": True,
+                       "result": 'API Error: 529 {"type":"overloaded_error"}'}), "transient"),
+        (make_session(text="API Error: 500 Internal server error"), "transient"),
+        (make_session({"subtype": "success", "is_error": True, "result": "It broke."},
+                      text="I handle API Error: 500 in the client"), "failed"),
         # A structured result that is not a success: exit code 0 changes nothing.
         (make_session({"subtype": "error_during_execution", "is_error": True},
                       returncode=0), "interrupted"),
