@@ -1,11 +1,13 @@
 import argparse
 import json
+import multiprocessing
 import os
 import time
 
 import pytest
 
 from claude_nightshift import cli, control, runner
+from claude_nightshift import ledger as ledger_module
 from claude_nightshift.budget import Budget, spend_arg
 from claude_nightshift.ledger import (
     Ledger,
@@ -446,3 +448,32 @@ def test_a_failed_shared_request_says_that_it_asked(monkeypatch, capsys):
     monkeypatch.setattr(cli, "fetch_usage", lambda attempts=3: None)
     code, data = ask(capsys, "--usage-request", "shared")
     assert code == 5 and data["requested"] is True
+
+
+def _start_with_others(name, barrier):
+    """A run in a process of its own that takes a while between reading and writing."""
+    real = ledger_module._load
+
+    def slow_load(path):
+        found = real(path)
+        time.sleep(0.05)
+        return found
+
+    ledger_module._load = slow_load
+    barrier.wait()
+    Ledger(name).session(True)
+
+
+def test_runs_in_several_processes_do_not_lose_each_others_entries():
+    """Each writes the whole file again, so without the lock the last one wins."""
+    fork = multiprocessing.get_context("fork")
+    names = [f"run-{number}" for number in range(5)]
+    barrier = fork.Barrier(len(names))
+    processes = [fork.Process(target=_start_with_others, args=(name, barrier))
+                 for name in names]
+    for process in processes:
+        process.start()
+    for process in processes:
+        process.join(30)
+        assert process.exitcode == 0
+    assert sorted(load()["runs"]) == names
