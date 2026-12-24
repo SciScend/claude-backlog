@@ -76,7 +76,7 @@ INTERRUPTED_PROMPT = (
 RATE_LIMIT_PATIENCE = 3600
 RATE_LIMIT_STEP = 300
 RATE_LIMIT_MAX_STEP = 900
-# The same for the agent's own API (HTTP 500, 529, no connection): how long the
+# The same for the agent's own API (HTTP 500, 529, a refused connection): how long the
 # run waits in all before it fails, and the steps: 1, 2, 3, 4, 5, 5 ... minutes.
 OUTAGE_PATIENCE = 3600
 OUTAGE_STEP = 60

@@ -399,6 +399,7 @@ enforced — always the *lower* of your threshold and the auto allowance.
 | `this task spent X% of the week, its budget is Y%; try again at <time>` | `--task-budget` is spent (exit `7`). |
 | `5-hour window limit reached. Resuming at <time>` | Not a stop: `--window-threshold` leaves the rest of the window for you; the session goes on after the reset. |
 | `The Claude session was interrupted from outside, not by nightshift` | Another process sent `claude` SIGINT or SIGTERM. The same session is continued, at most twice in a row; after that the run fails (exit `1`). |
+| `Transient error ... Retrying in Ns` | Not a stop: the API is down or overloaded (HTTP 500, 502, 503, 529) or refuses the connection. The same session goes on after 1, 2, 3, 4, 5, 5 ... minutes; after an hour of waiting without an answer the run fails (exit `1`). |
 | `weekly usage could not be determined` | Couldn't read usage; stopping rather than running blind. `--allow-unknown-usage` flips this. |
 
 Exit code is `0` only when the task actually completed. The other codes say
@@ -407,7 +408,7 @@ why the run stopped, so a script can decide what to do next:
 | Exit code | Meaning | What a wrapper should do |
 |---|---|---|
 | `0` | The task completed. | Mark it done. |
-| `1` | Failed: Claude exited with an error, `--max-retries` ran out, or the Claude session was interrupted from outside three times in a row (it is continued twice). | Look at the log. |
+| `1` | Failed: Claude exited with an error, `--max-retries` ran out, the API stayed down for an hour of waiting, or the Claude session was interrupted from outside three times in a row (it is continued twice). | Look at the log. |
 | `2` | Usage error: bad arguments (argparse), unreadable or empty `--task-file`. | Fix the command. |
 | `3` | Weekly limit: `--threshold` reached (also by `--hard-stop`). No budget left this week. | Stop; nothing else should start either. |
 | `4` | Run budget spent: the `-w N` window count, the `-w auto` run ceiling or `--spend`, task not finished. | Run it again later; it resumes from the status file. |
@@ -550,7 +551,7 @@ Everything after `--` is passed to `claude` verbatim; nightshift only adds
 | `--min-week-left` | 0 | Points of the week that must be free for a session to start. |
 | `--use-leftover` | off | With `--task-budget`: go on with the released part of the reserve, or with `--keep` while there is room below the line. |
 | `--limits-file FILE` | - | JSON with limits that are read again before and during sessions. |
-| `-r, --max-retries` | 10 | Resume attempts across limits and turn caps. With `-w`, waits for a reset do not count: `-w` bounds them. |
+| `-r, --max-retries` | 10 | Resume attempts across limits and turn caps. With `-w`, waits for a reset do not count: `-w` bounds them. Nor do waits for an API that is down, which end after an hour. |
 | `--resume` | off | Resume the last Claude session. |
 | `--resume-session ID` | - | Start by continuing Claude session ID; if that fails at once, start the task afresh. |
 | `--session-file FILE` | - | Write the id of the run's Claude session to FILE as soon as it is known. |

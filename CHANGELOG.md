@@ -94,6 +94,10 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   (design section 15). The usage of Codex is read with cclimits.
 - A Claude session interrupted from outside does not count as a finished task: it is
   continued, at most twice in a row, and then the task needs attention.
+- When the API is down (HTTP 500, 529), the task waits and goes on with the same
+  session, for up to an hour, instead of going to Needs attention at once.
+- Claude never works on without limits: it ends with its nightshift, whatever ended
+  that. What a task left running (a server, a watcher) ends with its session.
 - After a crash or a restart of the service the running tasks go back to the queue.
 
 ### Limits
