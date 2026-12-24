@@ -397,6 +397,10 @@ used up, its budget there is spent, or its usage cannot be read, the
 task goes on with the other agent (in a new session, from its `STATE.md` and
 branch). A task for Claude or for Codex always keeps that agent.
 
+An agent is only given a model of its own. When the task's model, or the one in
+Settings, is one of the other agent's, the task starts with this agent's default
+model, and the tab Usage says so at the session of the attempt.
+
 A task that names no agent is done by the one under "New tasks" in Settings
 (Claude by default). Codex has a weekly pool of its own, so Settings has a "keep
 for me" for Codex too: a permanent share (50% by default) that shrinks as its week
@@ -498,7 +502,8 @@ independent: you can merge or drop each one on its own.
   **Update with Claude** (a conflict with the base branch) or **Combine
   with Claude** (a conflict with another task's branch) queues a follow-up
   task that starts from the task's branch, merges the other branch into
-  it, resolves the conflicts and runs the checks. You then review and
+  it, resolves the conflicts and runs the checks. Claude does it, also when
+  the default agent is Codex. You then review and
   merge that task's branch, which brings in the original one.
 - Before a task runs, its card warns when its prompt names files that
   another unmerged task changes ("May change the same files as ..."), and its

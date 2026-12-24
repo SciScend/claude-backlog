@@ -103,7 +103,11 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 - A note can be sent to a running task, which reads it when it finishes the step it is
   at (a double click sends it once); a finished or failed one can run again with a note.
 - A task can be done by Claude, by Codex, or by either, whichever has usage left
-  (design section 15). The usage of Codex is read with cclimits.
+  (design section 15). The usage of Codex is read with cclimits. An agent is only given
+  a model of its own: a task of Codex starts with Codex's default when the model of the
+  settings is Claude's, and the attempt says so.
+- A running task keeps the limits of the agent that does it when the default agent
+  changes.
 - A Claude session interrupted from outside does not count as a finished task: it is
   continued, at most twice in a row, and then the task needs attention.
 - After a crash or a restart of the service the running tasks go back to the queue. An
@@ -162,7 +166,8 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   branch, also after Run again or a pause, so a merge never brings in other work.
 - "Merge into <base branch>" merges a finished branch in the project folder, only when
   that is safe, and never pushes. "Update with Claude" and "Combine with Claude" queue
-  a task that resolves a conflict on a branch of its own.
+  a task that resolves a conflict on a branch of its own. Claude does it, also when
+  Codex is the default agent.
 - What a task leaves uncommitted is committed on its branch at the end of an attempt.
   When that cannot be done (the commit fails, a merge is not finished, the task worked
   beside its branch), its note says why, and a finished task needs attention instead.
