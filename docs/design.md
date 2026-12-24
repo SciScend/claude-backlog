@@ -210,8 +210,9 @@ files, never in its log text:
   lasts) off an attempt's time, and records an attempt as fresh after
   `resume-failed`. The log stays for
   people to read; nothing is parsed out of it.
-- `--capabilities` prints `{"name", "version", "protocol"}`. `protocol`
-  is an integer that nightshift raises whenever it changes something in
+- `--capabilities` prints `{"name", "version", "protocol", "agents"}`.
+  `agents` says which agents are installed and where the usage of each is
+  read (section 15). `protocol` is an integer that nightshift raises whenever it changes something in
   the contract that backlog relies on. Backlog knows the protocol it was
   written for; when the nightshift it runs reports another one (or is
   too old to know `--capabilities`), the board warns that the two do not
@@ -992,7 +993,7 @@ filters the list; it offers, in this order:
   folder).
 
 A folder reachable under several paths through symlinks (say `~/projects`
-is a link to `/data/projects`) is offered once, under the first path it was
+is a link to `/srv/projects`) is offered once, under the first path it was
 found as: a recent project with the path its tasks store, otherwise the path
 under the first project root that reaches it. Project roots that are the
 same real folder count as one.
@@ -1825,6 +1826,10 @@ The service does not restart itself: that would interrupt the tasks that run.
 
 ### Tables
 
+**meta**: one row: `schema_version`, `revision` (the change counter that the
+page watches), `next_task_number`, and `extra_since`, when the log of extra
+tasks began.
+
 **tasks**
 
 | Column | Meaning |
@@ -1902,8 +1907,9 @@ An attempt from when a task could have a 5-hour budget may have the result
 continues its session.
 
 **settings**: key/value. A saved key that is no longer a setting
-(`window_budget`, `max_attempts`, `threshold`, `codex_threshold`) is
-ignored. The last two, the weekly "never above" until 2026-12-23, are also
+(`window_budget`, `max_attempts`, `reserve`, `threshold`,
+`codex_threshold`) is ignored. The last three, Claude's permanent share of
+the week and the weekly "never above" until 2026-12-23, are also
 ignored in a request that changes settings, so a page that was open during
 the update can still save.
 
@@ -2040,7 +2046,8 @@ they are. That is about all my usage, so `windows`, which has only those in
 which the queue ran, is not enough. The table `used_windows` (schema 24,
 `week.py`) has a row for each window with any use: `agent`, `resets_at`, the
 highest `five_hour_pct` read, `read_at`, the week it began in (`weekly_resets`),
-the first and the highest percent of that week read during it, and nightshift's
+the first (`weekly_first`) and the highest (`weekly_pct`) percent of that week
+read during it, and nightshift's
 `window_cost`. It begins with the rows of `windows`.
 
 The recorder fills it with every reading of the board. When the last one is 20
@@ -2278,7 +2285,7 @@ one. The database is the only source of truth; files are not watched.
 
    ```
    claude-nightshift -f ~/.local/share/claude-backlog/tasks/<id>/prompt.md \
-     -t 100 --week-margin <n> --min-week-left 2 --hard-stop \
+     --agent <claude|codex> -t 100 --week-margin <n> --min-week-left 2 --hard-stop \
      --window-threshold <5-hour ceiling> --window-margin <n> \
      --min-window-left 2 \
      --keep <auto, or the value set by hand> [--keep-since <when>] \
@@ -2656,7 +2663,9 @@ next attempt starts a new session.
 ### The unattended preamble
 
 Prepended to every prompt. `{...}` is filled in from the task; the git
-lines are left out when the task does not run in a worktree, and the line
+lines are there only when the task runs in a worktree; without one, three
+other rules stand in their place (only the project and the task folder, small
+steps with checks, no commit, push or pull request). The line
 about `{base_ref}` is there only when the branch started from the branch
 of the task it starts after (`{base_ref}` is otherwise the base branch).
 For a task with `merge_ref` (section 6, rule 5 of "Tasks on the same
@@ -3008,6 +3017,8 @@ Decided in review (2026-10-18):
    logic is nightshift's. Tasks of the same git repository may run
    together, each in its own worktree; tasks in the same non-git folder
    may not.
+    (No longer so: the budget "auto" of an attempt (item 11), and that
+    tasks of one repository run together freely (item 20).)
 9. **The weekly reset** (2026-10-19): the threshold is a share of the
    current week, so a queue running at the weekly reset would go on into
    the new week. By default a queue stays in the week it started in:
@@ -3015,6 +3026,7 @@ Decided in review (2026-10-18):
    time and stops with exit 6 after the reset, before its next session.
    A session that is running at the reset is not stopped; that can be
    added in nightshift later.
+    (No longer so: a queue stays in its week (item 11).)
 10. **Into the next week** (2026-11-24): a queue may go on into the next
     week with a limit of its own (`next_week_threshold`, nightshift's
     `--next-threshold`). Reaching this week's threshold then waits for the
@@ -3023,6 +3035,7 @@ Decided in review (2026-10-18):
     cover queues started later in that week and can be added if needed.
     A task can have a next-week threshold of its own, and the board header
     shows the next week's limit, which can be changed from there.
+    (No longer so: the limit for the next week (item 11).)
 11. **Budgets** (2026-12-01) replace items 8 to 10 (section 4,
     "Ceilings and budgets"): a weekly budget per task over all its attempts, "keep
     for me" that releases my unused share gradually, and "never above"
@@ -3035,6 +3048,8 @@ Decided in review (2026-10-18):
     while most of the week went unused; the next-week threshold and the
     per-attempt budget were easy to confuse; a changed threshold did not
     reach the running task.
+    (Changed since: "never above", the defaults and how the kept part is
+    released (items 15, 16, 19 and 29).)
 12. **The 5-hour window limit** (2026-12-01): a limit per task on the
     5-hour window's usage (default 100, none), so a task leaves part of
     each window for me and goes on in the next one (section 4,
@@ -3044,6 +3059,7 @@ Decided in review (2026-10-18):
     for parallel tasks together. Windows per attempt stays, as the
     length of a task's turn and what counts its attempts, not as a
     spending limit.
+    (Replaced by item 15: there is no 5-hour limit for each task.)
 13. **One repository with nightshift** (2026-12-05): almost every backlog
     feature since the first release needed a nightshift change as well,
     and the two repositories made each one a sequence: change, test and
@@ -3084,6 +3100,8 @@ Decided in review (2026-10-18):
     of 25%, as the budget does the same; counting by tokens, as nothing
     converts them to percent reliably; reading the usage more often than
     every two minutes, as Anthropic refuses it.
+    (Changed since: a task has no 5-hour budget, and the week no "never
+    above" of 90% (items 16 and 19).)
 16. **The weekly budget is a safety net; no 5-hour budget of a task**
     (2026-12-22), replacing what item 15 says of budgets. Backlog should
     help get as much as possible out of the usage, so a task normally works
@@ -3103,6 +3121,8 @@ Decided in review (2026-10-18):
     "The menu"). A lower ceiling can stop a running session, so a drag only
     proposes a value, and Save confirms it. "Keep for me", the margins and
     Codex's limits have no handle.
+    (Changed since: "never above" and its handle are gone (item 19), and
+    "keep for me" has a handle (item 27).)
 18. **One limit for a task's length** (2026-12-22), replacing "windows per
     attempt" (default 2) and a number of attempts (default 3) of item 3 and
     the turn that items 3 and 12 describe. The two could not be told apart,
@@ -3126,6 +3146,7 @@ Decided in review (2026-10-18):
     effect and are not turned into another one, since no value of "keep for
     me" means the same. nightshift keeps `--threshold` for use on its own, so
     the protocol stays the same.
+    (Changed since: what is kept no longer shrinks evenly (item 29).)
 20. **Run now starts at once; tasks of one repository run together with
     care** (2026-12-23). A long task can hold the only slot for hours, and
     Run now on a second one only put it first in line. Now it starts next to
@@ -3140,6 +3161,8 @@ Decided in review (2026-10-18):
     This replaces what item 8 says of tasks of the same repository.
     Rejected: starting extra tasks automatically, and forecasts of how long
     the window lasts.
+    (No forecasts is no longer a rule for everything: item 23 has one, for
+    information only.)
 21. **A history first, before any rule for extra tasks** (2026-12-23). Item
     20 rejected starting tasks automatically and forecasts, because nothing
     says how often usage is lost at a reset or how much a task uses. Now that
@@ -3160,6 +3183,7 @@ Decided in review (2026-10-18):
     (section 5, "The forecast"). It is a range and not one number, because
     tasks differ by a factor of several, and it is kept from the first start,
     since a forecast made afterwards would always look good.
+    (The limits of a task are no longer in the tab Usage (item 28).)
 24. **Progress in steps, from the task's own notes** (2026-12-23). The card of
     a running task said how long it had worked, not how far it was; for that I
     had to open it and read the notes. Now every task keeps one list of steps in
@@ -3182,6 +3206,7 @@ Decided in review (2026-10-18):
     the board, making a task from a question and a list of the questions of all
     tasks are left out: first it has to show that tasks keep the two apart.
     (The list came with item 26: the Inbox.)
+    ("Decisions for me" was replaced by item 30.)
 26. **A new design, from a prototype** (2026-12-23). The board had grown one
     line at a time: everything was in one header and one page. The prototype in
     `docs/proposals` has a menu with views, and a look that is easier to read;
@@ -3195,6 +3220,7 @@ Decided in review (2026-10-18):
     is in, and an edge is too thin to group five columns at a look. The service
     gives the colours, not a hash of the name: with a hash, two of five projects
     get the same hue too often.
+    (Item 31 replaced that only an active project has a color.)
 27. **"Keep for me" has a handle, and what is kept now has stripes**
     (2026-12-23), replacing what items 17 and 19 say about the week's mark. The
     thin line where the tasks stop looked like the handle above it but could not
@@ -3205,6 +3231,7 @@ Decided in review (2026-10-18):
     and a handle has to stay where it was put. How the kept part is worked out
     does not change, no weekly "never above" comes back, and the margins and
     Codex's limits still have no handle.
+    (Changed since: the handle is at the edge of what is kept (item 29).)
 28. **A Settings tab for a task, and "Default" says what it is** (2026-12-23).
     The settings of a task stood below its long prompt, where nothing said that
     they were there, and its three limits in the Usage tab. Now they are in one
@@ -3214,7 +3241,7 @@ Decided in review (2026-10-18):
     and effort"). Claude Code's own settings are read for that, and where they do
     not settle the value the board says "Default" and does not guess.
 29. **"Keep for me" follows a daily plan, or a value set by hand** (2026-12-23),
-    replacing the rule of items 5, 11 and 19 and what item 27 says about the place of
+    replacing the rule of items 11, 15 and 19 and what item 27 says about the place of
     the handle. "Keep for me 20%, ~10% left", with the handle and the stripes at
     different places, could not be understood, and what I spent was taken off what
     was kept, so the tasks could use up the week in its first days. Now one number

@@ -240,7 +240,7 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 
 ### Updating from an earlier checkout
 
-- The database (now schema 28) is migrated when the service starts, or by the first
+- The database is migrated when the service starts, or by the first
   command of the new version. It is copied to `backlog.db.schema-<version>` first, and a
   migration that is cut short or started by several processes at once does no harm.
 - A service that still runs the old version after an update says "claude-backlog was

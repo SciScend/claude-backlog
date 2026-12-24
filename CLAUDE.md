@@ -20,5 +20,5 @@
 - This project will be published on GitHub for others to use: no personal
   paths, names or machine-specific settings in code, defaults, tests or
   examples; English for UI, docs and code.
-- Status: phase 1 (docs/design.md, section 11). The design is reviewed;
-  change it first when the implementation needs to differ from it.
+- Status: phase 1 of docs/design.md, section 11, is implemented; later
+  work is in section 14. The design is reviewed; change it first when the implementation needs to differ from it.

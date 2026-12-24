@@ -1079,7 +1079,7 @@ def _subfolders(path: Path) -> list[Path]:
 def _once(paths, seen=None) -> list:
     """Each real folder once, under the first path it was given as.
 
-    A folder reached through a symlink (say ~/projects -> /data/projects) has
+    A folder reached through a symlink (say ~/projects -> /srv/projects) has
     several paths; `seen` holds the real paths already listed elsewhere."""
     seen = set() if seen is None else seen
     unique = []
