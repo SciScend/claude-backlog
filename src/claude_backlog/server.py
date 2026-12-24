@@ -778,6 +778,34 @@ def move_task(request, data):
     return {"task": task}
 
 
+def _remove(svc: Service, task, action) -> dict:
+    """Archive, Delete the branch and Delete: what removes the task's worktree. The
+    folder goes last, so whatever refuses leaves it as it was."""
+    conn, task_id = svc.conn(), task["id"]
+    # The runner has a task before it is marked as running.
+    if task["status"] == "running" or task_id in svc.runner.slots:
+        raise tasks.TaskError(tasks.RUNNING)
+    if action == "delete-branch" and task["status"] not in ("archived", "done",
+                                                            "attention", "hold"):
+        raise tasks.TaskError("only a finished, held or archived task's branch "
+                              "can be deleted")
+    if action == "archive":
+        tasks.archive(conn, task_id)
+    elif action == "delete":
+        tasks.delete(conn, task_id)
+    if task["worktree"] and task["repo_root"]:
+        gitops.remove_worktree(task["repo_root"], task["worktree"])
+    if action == "delete":
+        return {"deleted": task_id}
+    if action == "delete-branch":
+        if task["branch"] and task["repo_root"]:
+            gitops.delete_branch(task["repo_root"], task["branch"])
+        tasks.set_status(conn, task_id, task["status"], worktree=None, branch=None,
+                         base_commit=None, base_ref=None, attempts=0,
+                         windows_used=None)
+    return {"task": tasks.get(conn, task_id)}
+
+
 def task_action(request, data):
     svc = _svc(request)
     conn = svc.conn()
@@ -838,28 +866,8 @@ def task_action(request, data):
     elif action == "redraft":
         tasks.start_draft(conn, task_id)
         svc.start_draft(task_id)
-    elif action == "archive":
-        if task["status"] == "running":
-            raise tasks.TaskError("the task is running; stop it first")
-        if task["worktree"] and task["repo_root"]:
-            gitops.remove_worktree(task["repo_root"], task["worktree"])
-        tasks.set_status(conn, task_id, "archived", worktree=None)
-    elif action == "delete-branch":
-        if task["status"] not in ("archived", "done", "attention", "hold"):
-            raise tasks.TaskError("only a finished, held or archived task's branch "
-                                  "can be deleted")
-        if task["worktree"] and task["repo_root"]:
-            gitops.remove_worktree(task["repo_root"], task["worktree"])
-        if task["branch"] and task["repo_root"]:
-            gitops.delete_branch(task["repo_root"], task["branch"])
-        tasks.set_status(conn, task_id, task["status"], worktree=None, branch=None,
-                         base_commit=None, base_ref=None, attempts=0,
-                         windows_used=None)
-    elif action == "delete":
-        if task["worktree"] and task["repo_root"]:
-            gitops.remove_worktree(task["repo_root"], task["worktree"])
-        tasks.delete(conn, task_id)
-        return {"deleted": task_id}
+    elif action in ("archive", "delete-branch", "delete"):
+        return _remove(svc, task, action)
     else:
         raise tasks.TaskError(f"unknown action {action!r}")
     return {"task": tasks.get(conn, task_id)}

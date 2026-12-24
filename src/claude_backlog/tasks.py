@@ -40,6 +40,7 @@ __all__ = [
     "answer",
     "open_blocking",
     "with_answers",
+    "archive",
     "delete",
     "parse_task_file",
     "format_task_file",
@@ -673,15 +674,28 @@ def mark_seen(conn, task_id) -> None:
         conn.execute("UPDATE tasks SET seen_at = ? WHERE id = ?", (db.now(), task_id))
 
 
+RUNNING = "the task is running; stop it first"
+
+
+def archive(conn, task_id) -> None:
+    """The task goes out of the board, and no longer has a worktree. Its folder is
+    removed after this, which refuses a task that runs."""
+    get(conn, task_id)
+    if not _write(conn, task_id, {"status": "archived", "worktree": None},
+                  "AND status != 'running'"):
+        raise TaskError(RUNNING)
+
+
 def delete(conn, task_id) -> None:
-    task = get(conn, task_id)
-    if task["status"] == "running":
-        raise TaskError("the task is running; stop it first")
+    get(conn, task_id)
     with db.transaction(conn):
+        gone = conn.execute("DELETE FROM tasks WHERE id = ? AND status != 'running'",
+                            (task_id,))
+        if not gone.rowcount:
+            raise TaskError(RUNNING)
         # Tasks that waited for this one start from their base branch instead.
         conn.execute("UPDATE tasks SET after_task = NULL WHERE after_task = ?",
                      (task_id,))
-        conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
 
 
 # --- task files ---------------------------------------------------------------
