@@ -126,7 +126,9 @@ function addResizeHandle(box, edge, factor) {
 // The form has two steps: 1, what to do (project, description and the
 // task's settings), then Add, and Claude writes the prompt in the
 // background; 2, only with "Write it myself": the prompt and the title.
-const newTask = { project: null, claude: null }; // claude: its defaults in the project
+// claude: its defaults in the project. git: what /api/project-info said of its repository.
+// gone: what I chose in "Start from" is no longer there, and I have not been told yet.
+const newTask = { project: null, claude: null, git: null, gone: false };
 
 function showStep(step) {
   for (const el of $$("#new-form [data-step]")) el.hidden = el.dataset.step !== String(step);
@@ -142,6 +144,8 @@ async function openNewTask(status) {
   form.reset();
   newTask.project = null;
   newTask.claude = null;
+  newTask.gone = false;
+  delete $("#base-branch").dataset.path; // a new form starts from the current branch
   form.status.value = status || "queued";
   forgetModels(form.model);
   nameNewDefaults();
@@ -364,6 +368,7 @@ async function checkProject() {
   const wrap = $("#base-branch-wrap");
   if (path !== newTask.project) {
     newTask.claude = null;
+    newTask.gone = false;
     nameNewDefaults();
   }
   newTask.project = path;
@@ -391,21 +396,39 @@ async function checkProject() {
     }
     const select = $("#base-branch");
     const after = afterChoices(data.root, null, null);
+    // The list is drawn again at every check: what I chose in it stays.
+    const chosen = select.dataset.path === path ? select.value : "";
     select.innerHTML = `<optgroup label="Branch">${data.branches.map((b) => `<option value="${esc(b)}"${b === data.branch ? " selected" : ""}>${esc(b)}</option>`).join("")}</optgroup>`
       + (after.length ? `<optgroup label="After a task (its branch, once it is done)">${after.map((o) => `<option value="after:${esc(o.id)}">${esc(o.label)}</option>`).join("")}</optgroup>` : "");
-    wrap.hidden = !data.branches.length && !after.length;
-    info.textContent = `Git repository. The task gets its own branch, starting from ${data.branch || "the current commit"}.`;
-    showUnmerged(data.root);
-    if (data.dirty) {
-      info.textContent += " It has uncommitted changes: they are not part of the task's starting point, and merging the task's branch later can conflict with them.";
-      info.className = "hint warn-text";
-      resetCommit(path, true);
+    select.dataset.path = path;
+    if (chosen) {
+      if ([...data.branches, ...after.map((o) => `after:${o.id}`)].includes(chosen)) select.value = chosen;
+      else newTask.gone = true;
     }
+    wrap.hidden = !data.branches.length && !after.length;
+    newTask.git = data;
+    showStartsFrom();
+    showUnmerged(data.root);
+    if (data.dirty) resetCommit(path, true);
     return true;
   } catch (err) {
     info.textContent = err.message;
     return false;
   }
+}
+
+// The line under the folder of a git repository: it names what is chosen in "Start from".
+function showStartsFrom() {
+  const { branch, dirty } = newTask.git;
+  const chosen = $("#base-branch").value;
+  const after = chosen.startsWith("after:") ? chosen.slice("after:".length) : "";
+  const task = after && taskById(after);
+  const from = after ? `the branch of "${task ? numbered(task.id, task.title) : after}", once that task is done`
+    : chosen || branch || "the current commit";
+  const info = $("#project-info");
+  info.textContent = `Git repository. The task gets its own branch, starting from ${from}.`
+    + (dirty ? " It has uncommitted changes: they are not part of the task's starting point, and merging the task's branch later can conflict with them." : "");
+  info.className = dirty ? "hint warn-text" : "hint";
 }
 
 // --- committing the project's changes first ("Commit now") ---
@@ -507,6 +530,11 @@ async function projectReady() {
   if (!(await checkProject())) {
     showError("The project folder does not exist.");
     form.project_dir.focus();
+    return false;
+  }
+  if (newTask.gone) {
+    newTask.gone = false;
+    showError("What you chose in Start from is no longer there. Choose again, or press the button once more to start from what it shows now.");
     return false;
   }
   return true;
@@ -631,6 +659,7 @@ function setupNewTask() {
   setupResizing();
   $("#new-add").addEventListener("click", addDescribed);
   $("#write-myself").addEventListener("click", writeMyself);
+  $("#base-branch").addEventListener("change", () => { newTask.gone = false; showStartsFrom(); });
   $("#back").addEventListener("click", () => { showStep(1); form.description.focus(); });
   $("#new-submit").addEventListener("click", addTask);
   for (const radio of form.querySelectorAll('input[name="status"]')) radio.addEventListener("change", updateSubmitLabel);
