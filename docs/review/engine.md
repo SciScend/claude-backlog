@@ -835,6 +835,8 @@ def test_e12(monkeypatch):
   - a running task cannot be archived (`server.py:841`);
   - one repository gets its worktrees one after another (`runner.py:1043`);
   - the ledger is locked between processes (`ledger.py:144`).
+
+  Nor does any test reach the commit that fails at the end of an attempt (E3).
 - **Suggested fix**: one test each, the first three together with E1, E8 and E4, whose
   causes lie in the same places.
 - **Size of the fix**: medium.
@@ -900,8 +902,9 @@ findings here are E11, E16 and E28.
 on a port of its own with 1080 requests and 90 event streams kept its memory (51 MB), and
 its threads and open files levelled off; SIGTERM ended it in 0.2 seconds. Found right: the
 inhibitor is released at the end of a run, and `KillMode=mixed` with 60 seconds leaves time
-for the stop. The logs of attempts are never deleted, also not with the task. A full disk was only played as an
-error of SQLite; a suspend only with a false clock; GNOME, KDE and logind only by reading.
+for the stop. The logs of attempts are never deleted, also not with the task. A full disk
+was only played as an error of SQLite; a suspend only with a false clock; GNOME, KDE and
+logind only by reading.
 
 **Security.** Raw requests to a board of its own. The local port refuses a foreign `Host`, a
 foreign or `null` `Origin`, and changes that are not JSON; paths out of the static folder
@@ -914,13 +917,14 @@ message of a commit. NaN, negative and huge numbers are refused; a number as the
 
 **The tests.** Read the names of all tests and the bodies of those next to a finding. Then
 broke 18 guards one at a time in copies of the repository and ran the tests: E35 has those
-that nobody noticed. Timing: up to eight test runs side by side on 14 cores made no test
+that nobody noticed. Timing: up to ten test runs side by side on 14 cores made no test
 fail that should pass, so the fixed waits (`sleep`, up to 1.2 seconds) in
 `test_side_by_side.py`, `test_windows.py` and `test_runner.py` have room.
 
 **Not covered**: the page's scripts and styles (next review), the real Claude and Codex, a
 real phone and Tailscale, macOS and Windows.
 
-**Result of the checks** at `99179d9`: `uv run pytest -q`: 1189 passed in 379 seconds.
+**Result of the checks** at `99179d9`: `uv run pytest -q`: 1189 passed in 379 seconds, and
+again at the end, in ten parts side by side: 1189 passed, the longest in 60 seconds.
 `uv run ruff check src tests nightshift`: "All checks passed!". The 14 tests of this report
 pass, so the findings E1 to E12 are as described.
