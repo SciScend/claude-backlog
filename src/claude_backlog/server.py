@@ -674,6 +674,9 @@ def _handler(fn):
             return JSONResponse({"error": str(exc)}, status_code=400)
         except gitops.GitError as exc:
             return JSONResponse({"error": str(exc)}, status_code=409)
+        except WouldLose as exc:
+            return JSONResponse({"error": "The worktree has work that would be lost. "
+                                          f"{exc}", "unsaved": str(exc)}, status_code=409)
         if isinstance(result, Response):
             return result
         return JSONResponse(result)
@@ -778,7 +781,22 @@ def move_task(request, data):
     return {"task": task}
 
 
-def _remove(svc: Service, task, action) -> dict:
+class WouldLose(Exception):
+    """The worktree has work that no branch has: in words, for the question whether
+    it may go."""
+
+
+def _ask_before_loss(task, agreed) -> None:
+    """Raise WouldLose, unless I ``agreed`` to lose just what is there now."""
+    try:
+        lost = str(gitops.unsaved(task["worktree"]))
+    except gitops.GitError as exc:
+        lost = f"Git cannot tell what is not committed there: {exc}"
+    if lost and agreed != lost:
+        raise WouldLose(lost)
+
+
+def _remove(svc: Service, task, action, agreed) -> dict:
     """Archive, Delete the branch and Delete: what removes the task's worktree. The
     folder goes last, so whatever refuses leaves it as it was."""
     conn, task_id = svc.conn(), task["id"]
@@ -789,6 +807,8 @@ def _remove(svc: Service, task, action) -> dict:
                                                             "attention", "hold"):
         raise tasks.TaskError("only a finished, held or archived task's branch "
                               "can be deleted")
+    if task["worktree"]:
+        _ask_before_loss(task, agreed)
     if action == "archive":
         tasks.archive(conn, task_id)
     elif action == "delete":
@@ -867,7 +887,8 @@ def task_action(request, data):
         tasks.start_draft(conn, task_id)
         svc.start_draft(task_id)
     elif action in ("archive", "delete-branch", "delete"):
-        return _remove(svc, task, action)
+        # "discard": the "unsaved" of the answer that refused.
+        return _remove(svc, task, action, data.get("discard"))
     else:
         raise tasks.TaskError(f"unknown action {action!r}")
     return {"task": tasks.get(conn, task_id)}

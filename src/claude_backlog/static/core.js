@@ -198,7 +198,11 @@ async function api(method, path, body) {
   const response = await fetch(path, options);
   const type = response.headers.get("content-type") || "";
   const data = type.includes("json") ? await response.json() : await response.text();
-  if (!response.ok) throw new Error((data && data.error) || data || `HTTP ${response.status}`);
+  if (!response.ok) {
+    const error = new Error((data && data.error) || data || `HTTP ${response.status}`);
+    error.unsaved = data && data.unsaved; // work that would be lost, see removeTask
+    throw error;
+  }
   return data;
 }
 
@@ -304,11 +308,12 @@ function setChildren(box, items) {
 
 // Asks before something that cannot be undone or that others notice. Gives
 // whether I agreed.
-function confirmIt({ title, text, ok, danger = false }) {
+// "careful": the keyboard is on Cancel, so that a second Enter does not agree.
+function confirmIt({ title, text, ok, danger = false, careful = false }) {
   const dialog = element(`<dialog class="ask"><form method="dialog">
     <h2>${esc(title)}</h2><p>${esc(text)}</p>
-    <div class="actions"><button class="btn ghost" value="" type="submit">Cancel</button>
-      <button class="btn ${danger ? "danger" : "primary"}" value="ok" type="submit" autofocus>${esc(ok)}</button></div>
+    <div class="actions"><button class="btn ghost" value="" type="submit"${careful ? " autofocus" : ""}>Cancel</button>
+      <button class="btn ${danger ? "danger" : "primary"}" value="ok" type="submit"${careful ? "" : " autofocus"}>${esc(ok)}</button></div>
   </form></dialog>`);
   document.body.append(dialog);
   dialog.showModal();

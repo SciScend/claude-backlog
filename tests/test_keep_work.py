@@ -313,3 +313,88 @@ def test_another_detached_head_does_not_replace_the_kept_branch(repo, clash):
     kept = f"{clash['branch']}-detached"
     assert git(repo, "log", "-1", "--format=%s", kept) == "beside 0"
     assert git(repo, "log", "-1", "--format=%s", f"{kept}-2") == "beside 1"
+
+
+# --- what removes the worktree ----------------------------------------------------
+
+
+def left_behind(board, conn, repo, plan, name="temp/model.py"):
+    """A done task with a new file that the commit left out."""
+    t = tasks.create(conn, "x", repo)
+    plan({"commit": True, "write": {name: "real work"}, "exit": 0, "summary": True})
+    run(board)
+    t = tasks.get(conn, t["id"])
+    assert t["status"] == "done" and "not committed" in t["note"]
+    return t
+
+
+@pytest.mark.parametrize("action", REMOVING)
+def test_the_worktree_goes_only_when_i_agreed_to_what_is_lost(board, conn, repo, plan,
+                                                              action):
+    t = left_behind(board, conn, repo, plan)
+    file = paths.worktree_dir(t["id"]) / "temp" / "model.py"
+    r = act(board, t, action)
+    assert r.status_code == 409
+    lost = r.json()["unsaved"]
+    assert lost == "1 file is not committed:\ntemp/model.py"
+    assert "temp/model.py" in r.json()["error"]
+    # Something else is there now: what I agreed to is not what would be lost.
+    (file.parent / "new.py").write_text("more")
+    r = act(board, t, action, discard=lost)
+    assert r.status_code == 409 and "2 files are not committed" in r.json()["unsaved"]
+    assert act(board, t, action, discard=True).status_code == 409
+    assert file.read_text() == "real work"
+    assert tasks.get(conn, t["id"]) == t
+    assert gitops.branch_exists(repo, t["branch"])
+
+    assert act(board, t, action, discard=r.json()["unsaved"]).status_code == 200
+    assert not paths.worktree_dir(t["id"]).exists()
+    assert gitops.branch_exists(repo, t["branch"]) == (action != "delete-branch")
+
+
+@pytest.mark.parametrize("action", REMOVING)
+def test_nothing_is_asked_when_all_is_committed(board, conn, repo, plan, action):
+    (repo / ".gitignore").write_text("cache/\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "ignore")
+    t = tasks.create(conn, "x", repo)
+    plan({"commit": True, "write": {"cache/x": "made again any time"}, "exit": 0,
+          "summary": True})
+    run(board)
+    assert act(board, t, action).status_code == 200
+    assert not paths.worktree_dir(t["id"]).exists()
+
+
+def test_what_a_worktree_has_that_no_branch_has(repo, clash, tmp_path):
+    worktree = paths.worktree_dir(clash["id"])
+    assert not gitops.unsaved(worktree)
+    assert not gitops.unsaved(tmp_path / "gone")
+    git(worktree, "checkout", "-q", "--detach")
+    git(worktree, "commit", "-q", "--allow-empty", "-m", "beside")
+    assert str(gitops.unsaved(worktree)) == "1 commit is on no branch."
+    git(worktree, "branch", "kept")
+    assert not gitops.unsaved(worktree)
+    start_operation(worktree, "merge", "main")
+    for n in range(12):
+        (worktree / f"n{n:02}.txt").write_text("x")
+    text = str(gitops.unsaved(worktree))
+    assert text.startswith("A merge is not finished.\n13 files are not committed:\na.txt\n")
+    assert text.endswith("n08.txt\nand 3 more")
+
+
+def test_archive_asks_when_git_cannot_tell(board, conn, repo, clash):
+    tasks.set_status(conn, clash["id"], "done")
+    (paths.worktree_dir(clash["id"]) / ".git").write_text("gitdir: /no/such\n")
+    r = act(board, clash, "archive")
+    assert r.status_code == 409 and "Git cannot tell" in r.json()["unsaved"]
+    assert tasks.get(conn, clash["id"])["status"] == "done"
+    assert act(board, clash, "archive", discard=r.json()["unsaved"]).status_code == 200
+
+
+def test_archive_keeps_the_work_of_a_commit_that_failed(board, conn, repo, plan):
+    t = tasks.create(conn, "x", repo)
+    plan({"write": {"left.txt": "work", **lock_index(repo, t)}, "exit": 0, "summary": True})
+    run(board)
+    r = act(board, t, "archive")
+    assert r.status_code == 409 and "left.txt" in r.json()["unsaved"]
+    assert (paths.worktree_dir(t["id"]) / "left.txt").exists()

@@ -283,7 +283,30 @@ function renderFoot() {
   setHtml($("#panel-more-menu"), rare.map(([name, label]) => `<button type="button" class="${name.startsWith("delete") ? "danger" : ""}" data-action="${name}">${icon(ACTION_ICONS[name])}${label}</button>`).join(""));
 }
 
-const DELETE_TEXT = "The history and the figures in the statistics are removed too. Branches are kept. Archive keeps it all.";
+const DELETE_TEXT = "The history, the figures in the statistics and the worktree are removed too. The branch is kept, with its commits. Archive keeps the history and the figures as well.";
+
+// Archive, Delete and Delete the branch remove the task's worktree. When it has work that
+// no branch has, the board refuses and says what: then this asks, and names just that
+// ("discard"), so that nothing else is lost. Gives null when I did not agree.
+const REMOVING = { archive: "Archive", "delete-branch": "Delete the branch", delete: "Delete" };
+const losingWork = (name, tasks, text) => confirmIt({
+  title: `Lose the work in the worktree${tasks > 1 ? "s" : ""}?`,
+  text: `${REMOVING[name]} removes the worktree${tasks > 1 ? "s" : ""}. This is only there, on no branch, and would be lost:\n\n${text}`,
+  ok: `${REMOVING[name]} and lose it`, danger: true, careful: true,
+});
+
+async function removeTask(id, name) {
+  let discard;
+  for (;;) {
+    try {
+      return await taskAction(id, discard === undefined ? { action: name } : { action: name, discard });
+    } catch (err) {
+      if (!err.unsaved) throw err;
+      discard = err.unsaved;
+    }
+    if (!(await losingWork(name, 1, discard))) return null;
+  }
+}
 
 // Does something with a task by the name of the action, from any view. Asks before
 // what cannot be undone. Gives null when nothing happened.
@@ -320,7 +343,8 @@ async function doAction(id, name) {
   if (name === "retry-note") return runAgainWithNote(id);
   if (name === "delete" && !(await confirmIt({ title: "Delete this task?", text: DELETE_TEXT, ok: "Delete", danger: true }))) return null;
   if (name === "delete-branch" && !(await confirmIt({ title: "Delete the branch and its worktree?", text: "Commits that are not merged are lost.", ok: "Delete the branch", danger: true }))) return null;
-  const result = await act(taskAction(id, { action: name }), done[name]);
+  const result = REMOVING[name] ? await act(removeTask(id, name)) : await act(taskAction(id, { action: name }), done[name]);
+  if (result && REMOVING[name]) toast(done[name]); // null: I did not agree
   if (result && id === openTaskId) {
     if (name === "delete" || name === "archive") closeTask();
     else loadDetail();
