@@ -10,8 +10,11 @@ import time
 
 import pytest
 
+from claude_nightshift import control
 from claude_nightshift.budget import STATE_PATH_ENV
+from claude_nightshift.guard import MARK_ENV
 from claude_nightshift.ledger import LEDGER_PATH_ENV
+from claude_nightshift.session import run_session
 
 # Before the code of each stand-in: it notes its process id and says who it is.
 AGENT = """#!{python}
@@ -138,3 +141,88 @@ def test_the_agent_does_not_outlive_a_killed_nightshift(night, sig):
     os.killpg(night.proc.pid, sig)  # as claude-backlog does with one that hangs
     night.proc.wait()
     assert until(lambda: not runs(agent))
+
+
+# --- what the agent started (E13, E33, E35) ---
+
+# Claude Code runs every shell command in a session of its own, so the process
+# group of the agent does not have it; only Linux tells whose it is.
+LINUX = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs /proc")
+IN_ITS_GROUP = pytest.param("", id="in its group")
+DETACHED = pytest.param(", start_new_session=True", id="detached", marks=LINUX)
+
+
+def child(options="", code="time.sleep(60)"):
+    """Code for the agent: a process that it starts and leaves behind."""
+    return (f"left = subprocess.Popen([sys.executable, '-c', {'import time; ' + code!r}]"
+            f"{options})\nnote('child', left.pid)\n")
+
+
+@pytest.mark.parametrize("options", [IN_ITS_GROUP, DETACHED])
+def test_a_process_that_keeps_the_output_open_does_not_keep_the_task(night, options):
+    night.start(child(options) + "done()\n")
+    assert night.code() == 0
+    assert not runs(night.pid("child"))
+
+
+def test_a_process_that_never_stops_printing_does_not_keep_the_task(night):
+    code = "[(print('tick', flush=True), time.sleep(0.01)) for _ in range(6000)]"
+    night.start(child(code=code) + "done()\n")
+    assert night.code() == 0
+    assert not runs(night.pid("child"))
+
+
+def test_the_rest_of_the_output_is_still_read(night):
+    night.start(child(code="time.sleep(0.5); print('the last line')") + "done()\n")
+    assert night.code() == 0
+    assert "the last line" in night.log
+
+
+@pytest.mark.parametrize("options", [IN_ITS_GROUP, DETACHED])
+def test_a_server_the_agent_left_running_ends_with_the_session(night, options):
+    quiet = ", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL" + options
+    night.start(child(quiet) + "done()\n")
+    assert night.code() == 0
+    assert not runs(night.pid("child"))
+
+
+@pytest.mark.parametrize("options", [IN_ITS_GROUP, DETACHED])
+def test_a_killed_nightshift_leaves_nothing_of_the_agent(night, options):
+    night.start(child(options) + "time.sleep(60)\n")
+    agent, left = night.pid(), night.pid("child")
+    night.proc.kill()
+    night.proc.wait()
+    assert until(lambda: not runs(agent) and not runs(left))
+
+
+def test_the_group_of_an_agent_that_does_not_stop_is_killed(tmp_path):
+    stubborn = ("import signal, subprocess, sys, time\n"
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                "if sys.argv[1:]:\n"
+                "    left = subprocess.Popen([sys.executable, __file__])\n"
+                "    time.sleep(0.5)\n"
+                "    print(left.pid, flush=True)\n"
+                "time.sleep(60)\n")
+    script = tmp_path / "stubborn.py"
+    script.write_text(stubborn)
+    proc = subprocess.Popen([sys.executable, str(script), "agent"], text=True,
+                            stdout=subprocess.PIPE, start_new_session=True)
+    left = int(proc.stdout.readline())
+    try:
+        control.terminate_process(proc, grace=0.3)
+        assert proc.poll() == -signal.SIGKILL
+        assert not runs(left)
+    finally:
+        proc.stdout.close()
+        for pid in (proc.pid, left):
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
+        proc.wait()
+
+
+def test_a_session_inside_a_session_belongs_to_both(monkeypatch):
+    monkeypatch.setenv(MARK_ENV, "outer")
+    seen = run_session([sys.executable, "-c",
+                        f"import os; print(os.environ[{MARK_ENV!r}])"]).output_text
+    outer, own = seen.strip().split(":")
+    assert outer == "outer" and len(own) == 32

@@ -97,6 +97,9 @@ def interruptible_sleep(seconds: float) -> bool:
 
 
 def terminate_process(proc, grace: float = 10) -> None:
-    """Terminate a process group, escalating to SIGKILL after `grace` seconds."""
+    """End the agent ``proc`` and all that it started; what does not end within
+    ``grace`` seconds is killed. Also ends what an agent left behind that has
+    ended by itself."""
     if proc is not None:
-        end_agent(proc.pid, grace, lambda: proc.poll() is not None)
+        end_agent(proc.pid, getattr(proc, "mark", None), grace,
+                  lambda: proc.poll() is not None)

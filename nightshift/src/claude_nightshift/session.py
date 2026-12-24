@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import codecs
 import contextlib
+import io
 import json
+import os
 import re
+import selectors
 import signal
 import subprocess
 import sys
 import time
+import uuid
 
 from claude_nightshift import activity, agents, guard
 from claude_nightshift.control import set_current_process, terminate_process
@@ -52,6 +57,10 @@ INTERRUPTED_CODES = (-signal.SIGINT, -signal.SIGTERM,
 # Claude Code's message for an error of the API that is no fault of the request
 # (500, 529 "overloaded"), when its result has no status of its own.
 _API_DOWN_RE = re.compile(r"\s*API Error: 5\d\d\b", re.IGNORECASE)
+
+# How long the output is still read once the agent has ended. Something it
+# started can hold the output open for ever.
+LAST_OUTPUT_SECONDS = 3
 
 _MAX_TURNS_RE = re.compile(r"reached max turns", re.IGNORECASE)
 
@@ -321,11 +330,11 @@ def _start_guard():
         return None
 
 
-def _watch_agent(watcher, pid) -> None:
+def _watch_agent(watcher, proc) -> None:
     if watcher is None:
         return
     try:
-        watcher.stdin.write(f"{pid}\n".encode())
+        watcher.stdin.write(f"{proc.pid} {proc.mark}\n".encode())
         watcher.stdin.flush()
     except OSError as exc:
         logger.warning(f"Nothing will end the agent if nightshift is killed: {exc}")
@@ -343,12 +352,15 @@ def run_session(cmd, structured=True, ledger=None) -> SessionResult:
     """Launch one claude process, stream its output, and collect what we need.
 
     With a ``ledger``, the tokens of the session are counted towards this run.
-    The process has ended when this returns, and also when it raises.
+    The process and all that it started have ended when this returns, and also
+    when it raises.
     """
     session = SessionResult()
     started_at = time.time()
     collected = []
     proc = None
+    mark = uuid.uuid4().hex
+    marks = ":".join(filter(None, [os.environ.get(guard.MARK_ENV), mark]))
     watcher = _start_guard()
     try:
         proc = subprocess.Popen(
@@ -356,12 +368,11 @@ def run_session(cmd, structured=True, ledger=None) -> SessionResult:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            encoding="utf-8",
-            errors="replace",  # what a command prints can be in any encoding
-            bufsize=1,
+            env=dict(os.environ, **{guard.MARK_ENV: marks}),
             start_new_session=True,  # own process group, so we can kill children
         )
-        _watch_agent(watcher, proc.pid)
+        proc.mark = mark
+        _watch_agent(watcher, proc)
         set_current_process(proc)
         _read_output(proc, session, collected, structured, ledger)
         proc.wait()
@@ -373,7 +384,8 @@ def run_session(cmd, structured=True, ledger=None) -> SessionResult:
         return session
     finally:
         if proc is not None:
-            terminate_process(proc)  # it still runs only when something went wrong
+            # The agent itself still runs only when something went wrong.
+            terminate_process(proc)
             proc.stdout.close()
             set_current_process(None)
         _end_guard(watcher)
@@ -384,10 +396,38 @@ def run_session(cmd, structured=True, ledger=None) -> SessionResult:
     return session
 
 
+def _lines(proc):
+    """The lines the agent prints, as they land: until its output ends, or
+    ``LAST_OUTPUT_SECONDS`` after the agent itself has ended."""
+    # What a command prints can be in any encoding.
+    decoder = io.IncrementalNewlineDecoder(
+        codecs.getincrementaldecoder("utf-8")("replace"), translate=True)
+    begun = []  # the parts of a line that has not ended yet
+    last_look = None
+    with selectors.DefaultSelector() as selector:
+        selector.register(proc.stdout, selectors.EVENT_READ)
+        while last_look is None or time.monotonic() < last_look:
+            ready = selector.select(0.2)
+            if last_look is None and proc.poll() is not None:
+                last_look = time.monotonic() + LAST_OUTPUT_SECONDS
+            if not ready:
+                continue
+            data = os.read(proc.stdout.fileno(), 65536)
+            if not data:
+                break
+            *whole, rest = decoder.decode(data).split("\n")
+            for line in whole:
+                yield "".join(begun) + line + "\n"
+                begun = []
+            begun.append(rest)
+    rest = "".join(begun) + decoder.decode(b"", final=True)
+    if rest:
+        yield rest
+
+
 def _read_output(proc, session, collected, structured, ledger) -> None:
     """Take in what the agent prints, line by line, until its output ends."""
-    # readline() rather than iteration: guarantees we see each line as it lands
-    for line in iter(proc.stdout.readline, ""):
+    for line in _lines(proc):
         collected.append(line)
 
         event = None
