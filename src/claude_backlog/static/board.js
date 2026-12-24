@@ -356,13 +356,16 @@ async function moveTask(id, how) {
   const move = (priority, index) => act(api("POST", taskPath(id, "/move"), { status: "queued", priority, index }));
   const list = siblings(task);
   const index = list.findIndex((t) => t.id === id);
+  // Over the next task that is shown, else nothing would seem to happen.
   if (how === "up") {
-    if (index > 0) return move(task.priority, index - 1);
+    const over = list.findLastIndex((t, i) => i < index && isShown(t));
+    if (over >= 0) return move(task.priority, over);
     if (task.priority > 1) return move(task.priority - 1);
     toast("It is the first one already.");
   }
   if (how === "down") {
-    if (index < list.length - 1) return move(task.priority, index + 1);
+    const over = list.findIndex((t, i) => i > index && isShown(t));
+    if (over >= 0) return move(task.priority, over);
     if (task.priority < 3) return move(task.priority + 1, 0);
     toast("It is the last one already.");
   }

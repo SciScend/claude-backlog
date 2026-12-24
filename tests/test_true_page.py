@@ -241,3 +241,22 @@ cut = false; resetChanges(); renderPanel(); await settle();
 return [first, text("#panel-body")];""")
     assert "3 files changed" in cut and "+3" in cut and "first 1 of" in cut
     assert "1 file changed" in whole and "first 1 of" not in whole
+
+
+# --- Up and Down ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("task, way, narrow, index", [
+    (2, "up", "true", 0), (0, "down", "true", 2),
+    (2, "up", "false", 1), (0, "down", "false", 1),
+])
+def test_up_and_down_go_over_a_task_that_is_shown(
+        board, task, way, narrow, index):  # noqa: F811
+    sent = page(board, f"""
+for (const id of [one, three]) change(id, {{ needs: "failed" }});
+await update();
+if ({narrow}) chooseFilter("needs"); // it hides the one in the middle
+await moveTask(board.ids[{task}], "{way}");
+return sent.filter(([, path]) => path.endsWith("/move"));""")
+    assert [body for *_, body in sent] == [
+        {"status": "queued", "priority": 2, "index": index}]
