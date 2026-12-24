@@ -528,6 +528,30 @@ the columns that would take it light up.
 A redraw replaces only the cards that changed, so a click, a selection, the
 focus and the place of a scrolled column survive it.
 
+### What is not saved
+
+What I type stays until I save it, send it or agree to lose it. One list in `core.js`
+(`UNSAVED`) knows all of it: the prompt and the settings of a task, answers to its
+questions in the panel and in the Inbox, a note, the board's settings and a filled New
+task form.
+
+- **An update never changes it.** The text, the caret and the focus stay. When a task
+  no longer asks for the answers that I am typing, because it started or was answered
+  elsewhere, its questions stay with them; so does an item of the Inbox that a search or
+  an update would take away, and the note when the task ends (Send is then off, and the
+  hint says why). After a request that failed the panel stays as it is; it closes when
+  the task no longer exists (HTTP 404), and not even then over something that is not saved.
+- **Leaving it asks** "Discard the changes?": another tab, task or item of the Inbox,
+  closing the panel, leaving Settings. Going from the Inbox to another view does not ask,
+  because the answer is still there afterwards. Closing or reloading the page asks for
+  everything in the list.
+- **Nothing starts without it.** What makes a task run or puts it in the queue asks first
+  when this task has an unsaved prompt, setting or answer, with Save, Discard and Cancel;
+  Save is the one that Enter takes, and when saving fails nothing starts. This holds for
+  every button, menu and drag, and for Run now of the queue, which asks for the tasks in
+  the queue and for the board's settings. A note does not count: it stays in its field.
+  What the service starts by itself, such as when I am away, cannot ask.
+
 ### Cards
 
 From top to bottom, in every column:
@@ -595,9 +619,8 @@ time (section 6, "Continuing the session"), Archive, Delete the branch, Delete t
 task. A finished task with nothing left to merge or to decide has Archive first
 instead. Only the next step is highlighted; what the banner offers already is not
 repeated. While the prompt or a setting is being changed, Save and Discard are in
-their place, and whatever leads to another tab or task, or closes the panel, asks
-before the changes are dropped. New data does not touch them, and Save sends only
-the fields that were changed here.
+their place, and what drops the changes or starts the task asks first ("What is not
+saved"). Save sends only the fields that were changed here.
 
 Below are up to seven tabs: **Overview**, **Choices** (only when there are any),
 **Prompt**, **Settings**, **Log**, **Changes** and **Usage**. Each fact has one place in it; a
@@ -609,7 +632,7 @@ tab that needs a fact of another one links to it.
     field for an answer of my own; and "Send answers" (section 6, "Deciding or
     asking");
   - after a draft, Claude's questions with their assumptions and an answer field
-    each; what is typed survives a redraw;
+    each;
   - for a task that has not started, the files it shares with other unmerged
     tasks, with "Start after it";
   - `SUMMARY.md` rendered, when there is one, without what the Choices tab shows.
@@ -645,7 +668,8 @@ tab that needs a fact of another one links to it.
   - **Limits**: weekly budget, "Max 5-hour windows" and "Use what I leave
     unused". They can be changed while the task runs too. An empty field is the
     default, which is named.
-- **Log**, for one attempt (a select chooses which), live while it runs:
+- **Log**, for one attempt (a select chooses which), live while it runs. Without a
+  choice it is the newest one, and it follows when the task begins another:
   - **Activity**: what the agent did, a row for each action with the hour, the
     action, its file or command and how long it took; a failed one is marked.
     What the agent said stands between the rows. It comes from nightshift's

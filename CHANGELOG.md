@@ -40,6 +40,10 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   `.ts.net` address, so no web page can read the board through the phone port.
 - A task's report neither leads away from the board nor loads anything: web links open
   in a new tab, links to files are text with their path, and images are links.
+- What you type stays: an update of the page, a failed request or the start of a task
+  does not touch a prompt, an answer, a note or a setting that is not saved. Leaving it
+  or closing the page asks first, and nothing you start runs before you choose to save
+  or discard the change.
 - Plain HTML, CSS and JavaScript without a build step, with one script for each view.
   Its two typefaces are part of the package; nothing is loaded from elsewhere. After
   an update the browser loads the new files by itself.
