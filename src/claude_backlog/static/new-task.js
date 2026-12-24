@@ -128,7 +128,8 @@ function addResizeHandle(box, edge, factor) {
 // background; 2, only with "Write it myself": the prompt and the title.
 // claude: its defaults in the project. git: what /api/project-info said of its repository.
 // gone: what I chose in "Start from" is no longer there, and I have not been told yet.
-const newTask = { project: null, claude: null, git: null, gone: false };
+// adding: an Add is under way.
+const newTask = { project: null, claude: null, git: null, gone: false, adding: false };
 
 function showStep(step) {
   for (const el of $$("#new-form [data-step]")) el.hidden = el.dataset.step !== String(step);
@@ -621,8 +622,23 @@ async function createTask(data, message) {
   }
 }
 
+// One Add at a time: a second click, while the first is under way, does nothing.
+async function addOnce(add) {
+  if (newTask.adding) return;
+  const busy = (on) => {
+    newTask.adding = on;
+    for (const id of ["#new-add", "#new-submit"]) $(id).disabled = on;
+  };
+  busy(true);
+  try {
+    await add();
+  } finally {
+    busy(false);
+  }
+}
+
 // Add from step 1: Claude writes the prompt in the background.
-async function addDescribed() {
+const addDescribed = () => addOnce(async () => {
   const form = $("#new-form");
   showError("");
   if (!(await projectReady())) return;
@@ -635,10 +651,10 @@ async function addDescribed() {
     return;
   }
   await createTask(data, "Added. Claude is writing the prompt.");
-}
+});
 
 // Add from step 2: the prompt written by hand.
-async function addTask() {
+const addTask = () => addOnce(async () => {
   const form = $("#new-form");
   const data = formData();
   delete data.description;
@@ -649,7 +665,7 @@ async function addTask() {
     return;
   }
   await createTask(data, data.status === "hold" ? "Put on hold." : "Added to the queue.");
-}
+});
 
 function setupNewTask() {
   const form = $("#new-form");

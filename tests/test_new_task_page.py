@@ -183,3 +183,43 @@ askOverlap = async () => {json.dumps(choice)};
 await runTaskNow("t-9");
 console.log(JSON.stringify(sent));""")
     assert got == steps
+
+
+@pytest.mark.parametrize("add", ["addDescribed", "writeThenAdd"])
+def test_a_double_click_adds_one_task(add):
+    got = run(f"""
+await checkProject();
+form.description.value = "do it";
+const writeThenAdd = () => addTask();
+if ("{add}" === "writeThenAdd") {{ await writeMyself(); form.prompt.value = "do it"; }}
+await Promise.all([{add}(), {add}()]);
+const first = sent.length;
+await {add}();
+console.log(JSON.stringify([first, sent.length]));""")
+    assert got == [1, 2]  # and the next task can be added
+
+
+def test_a_double_click_sends_one_note():
+    got = run("""
+openTaskId = "t-1"; loadDetail = nothing;
+const button = fake();
+const note = { text: fake({ value: "keep it" }), querySelector: () => button };
+const both = [sendNote(note), sendNote(note)];
+const busy = button.disabled;
+await Promise.all(both);
+const first = [sent.length, note.text.value, busy, button.disabled];
+note.text.value = "and this";
+await sendNote(note);
+console.log(JSON.stringify([...first, sent.length]));""")
+    assert got == [1, "", True, False, 2]
+
+
+def test_what_i_type_while_a_note_is_sent_stays():
+    got = run("""
+openTaskId = "t-1"; loadDetail = nothing;
+const note = { text: fake({ value: "first" }), querySelector: () => fake() };
+const going = sendNote(note);
+note.text.value = "second";
+await going;
+console.log(JSON.stringify(note.text.value));""")
+    assert got == "second"

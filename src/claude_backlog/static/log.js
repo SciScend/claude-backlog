@@ -252,14 +252,23 @@ function noteFormHtml(task) {
     <small class="hint">${last ? `Your last note, ${esc(when(last.at))}: ${last.read ? "the task has read it" : "not read yet"}. ` : ""}The task reads it when it finishes the step it is at.</small></form>`;
 }
 
+const sendingNotes = new Set(); // the tasks that a note is on its way to
+
 async function sendNote(form) {
   const text = form.text.value.trim();
   if (!text) {
     form.text.focus();
     return;
   }
-  const result = await act(api("POST", taskPath(openTaskId, "/note"), { text }), "Sent. The task reads it when it finishes the step it is at.");
+  const id = openTaskId;
+  if (sendingNotes.has(id)) return; // a second click
+  sendingNotes.add(id);
+  const button = form.querySelector("button");
+  button.disabled = true;
+  const result = await act(api("POST", taskPath(id, "/note"), { text }), "Sent. The task reads it when it finishes the step it is at.");
+  sendingNotes.delete(id);
+  button.disabled = false;
   if (!result) return;
-  form.text.value = "";
+  if (form.text.value.trim() === text) form.text.value = ""; // not what I typed meanwhile
   loadDetail();
 }
