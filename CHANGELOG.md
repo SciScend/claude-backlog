@@ -107,6 +107,8 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 - Both have a handle on the bars in the menu: drag it, or move it with the arrow keys,
   and confirm with Save. The stripes at the end of the "Week" bar are what is kept
   for you; the handle stands where they begin and the number under them is the same.
+- The color of each bar is its used percentage, on one scale: green at 0%, amber at
+  50%, red at 100% of the limit. "Parallel tasks" above them is in quiet greys.
 - For one task: a weekly budget (default 25%), a safety net against one that goes round
   in circles, which it may exceed while the week has room for tasks ("Use what I leave unused", on
   for new tasks); and

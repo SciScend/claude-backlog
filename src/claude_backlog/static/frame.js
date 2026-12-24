@@ -140,20 +140,22 @@ const MARKS = {
 // From a value to its place on the bar in percent, and back.
 const markPlace = (key, value) => (MARKS[key].fromRight ? 100 - value : value);
 
-// How full a bar is: near its limit, or over it.
-function fillClass(pct, limit) {
-  if (pct == null || limit == null) return "";
-  return pct >= limit ? "over" : pct >= limit * 0.85 ? "high" : "";
+// The color of every bar of a usage limit, by its used percentage alone: green at 0,
+// amber at 50, red at 100. It names the variables of the theme, so it changes with it.
+function limitColor(pct) {
+  const used = Math.min(100, Math.max(0, pct || 0));
+  return used <= 50 ? `color-mix(in srgb, var(--limit-mid) ${used * 2}%, var(--limit-low))`
+    : `color-mix(in srgb, var(--limit-full) ${(used - 50) * 2}%, var(--limit-mid))`;
 }
 
-// One bar: the window's usage, from where it is alarming, and the reset.
-function renderBar(name, pct, resets, limit) {
+// One bar: the window's usage and the reset.
+function renderBar(name, pct, resets) {
   const row = $(`.meter-row[data-bar="${name}"]`);
   const known = pct != null;
   $(".meter-pct", row).textContent = known ? pct0(pct) : "-";
   const fill = $(".meter-fill", row);
   fill.style.width = known ? `${Math.min(100, pct)}%` : "0";
-  fill.className = `meter-fill ${fillClass(pct, limit)}`;
+  fill.style.backgroundColor = limitColor(pct);
   const reset = $(".meter-reset", row);
   reset.textContent = known && resets ? `resets in ${left(resets - nowSeconds())}` : "";
   reset.title = known && resets ? `Resets ${when(resets)}` : "";
@@ -178,13 +180,6 @@ function renderHandle(key, hover) {
   // It stays inside the menu at both ends of the bar.
   bubble.style.left = `${Math.min(74, Math.max(26, place))}%`;
   bubble.textContent = text;
-}
-
-// Where the tasks stop in the week now: all that is not kept for the user, less the
-// margin. Null when not known.
-function weekStop() {
-  const { value } = keepNow();
-  return value == null ? null : Math.max(0, 100 - value - state.settings.week_margin);
 }
 
 // The stripes at the end of the week's bar are what is kept now. The element is as
@@ -214,14 +209,14 @@ function windowLimitText() {
 }
 
 function renderUsage() {
-  const { usage, settings: s } = state;
+  const { usage } = state;
   const u = usage.usage;
   for (const key of Object.keys(proposed)) {
     if (proposed[key] === limitNow(key) && !(drag && drag.key === key)) delete proposed[key];
   }
-  renderBar("window", u ? u.five_hour_pct : null, u && u.five_hour_resets, s.window_limit);
+  renderBar("window", u ? u.five_hour_pct : null, u && u.five_hour_resets);
   renderHandle("window_limit", `${windowLimitText()} Drag it to change the ceiling.`);
-  renderBar("week", u ? u.weekly_pct : null, u && u.weekly_resets, weekStop());
+  renderBar("week", u ? u.weekly_pct : null, u && u.weekly_resets);
   renderKept();
   const problem = $("#meter-problem");
   problem.hidden = Boolean(u);
@@ -237,9 +232,9 @@ function renderUsageLine(u) {
   const line = (limit) => `<span class="stop" style="left:${Math.min(100, limit)}%"></span>`;
   const keep = keepNow().value;
   const kept = keep ? `<span class="kept" style="clip-path:${keptCut(keep)}"></span>` : "";
-  const part = (name, pct, limit, mark) => `<span>${name}<span class="bar"><span class="fill ${fillClass(pct, limit) || "ok"}" style="width:${Math.min(100, pct || 0)}%"></span>${mark}</span><strong>${pct == null ? "-" : pct0(pct)}</strong></span>`;
-  setHtml($("#usage-line"), part("5 hours", u && u.five_hour_pct, state.settings.window_limit, line(state.settings.window_limit))
-    + part("Week", u && u.weekly_pct, weekStop(), kept));
+  const part = (name, pct, mark) => `<span>${name}<span class="bar"><span class="fill" style="width:${Math.min(100, pct || 0)}%;background-color:${limitColor(pct)}"></span>${mark}</span><strong>${pct == null ? "-" : pct0(pct)}</strong></span>`;
+  setHtml($("#usage-line"), part("5 hours", u && u.five_hour_pct, line(state.settings.window_limit))
+    + part("Week", u && u.weekly_pct, kept));
 }
 
 // The warning shows only while "keep for me" is being changed.
