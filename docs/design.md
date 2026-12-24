@@ -1670,7 +1670,9 @@ and the board and the report show it with a tilde ("~4% of 25%").
 a task whose own *weekly* budget is spent goes on as long as there is room below
 the weekly line. It never goes past the 5-hour ceiling or that line, where it waits
 like every other task. (For Codex it goes on with the released part of my share,
-as before: section 15.)
+as before: section 15.) So while it is on, the weekly budget does not stop a task
+that goes round in circles; its number of 5-hour windows does (below, "How long a
+task may work").
 
 Example: a task with a budget of 25% has spent it on the third day, when the week
 is at 30% and the line at 43%. It goes on to the line, waits there, and goes on the

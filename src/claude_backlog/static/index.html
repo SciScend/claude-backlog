@@ -168,9 +168,10 @@
             <label>Max 5-hour windows <input name="max_windows" type="number" min="1"></label>
           </div>
           <p class="hint">Safety nets against a task that goes round in circles, for tasks
-            without a value of their own. At its weekly budget a task waits for the next week; with
-            "Use what I leave unused" it goes on while the week has room for tasks. After its last window it goes to Needs attention and the
-            next task starts.</p>
+            without a value of their own. At its weekly budget a task waits for the next week. With
+            "Use what I leave unused" the budget does not stop it while the week has room for tasks,
+            but the number of 5-hour windows does: after its last window it goes to Needs attention
+            and the next task starts.</p>
         </fieldset>
         <fieldset class="card-box">
           <legend>Running the queue</legend>

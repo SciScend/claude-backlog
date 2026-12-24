@@ -126,3 +126,8 @@ def test_the_refusal_of_an_edit_names_all_that_can_change(conn, plain_dir):
     tasks.set_status(conn, task["id"], "running")
     with pytest.raises(tasks.TaskError, match="Use what I leave unused"):
         tasks.update(conn, task["id"], {"title": "other"})
+
+
+def test_the_settings_say_what_stops_a_task_that_goes_in_circles():
+    assert ('"Use what I leave unused" the budget does not stop it while the week has room '
+            "for tasks, but the number of 5-hour windows does") in page()

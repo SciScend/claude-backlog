@@ -323,7 +323,9 @@ starts at 40% stops at 65%, and one that starts at 70% stops near 80%.
   So what a task used is an estimate, shown with a tilde: "~4%".
 - **Use what I leave unused** (on for new tasks): the task may go past its
   own weekly budget while the week has room for tasks. It never goes past the
-  5-hour ceiling or what is kept for you.
+  5-hour ceiling or what is kept for you. So while it is on, the weekly budget
+  does not stop a task that goes round in circles; its number of 5-hour windows
+  does.
 
 If the usage cannot be read, nothing starts, and a running task stops when
 the last figure is within 10 points of where the tasks stop and older than 10
