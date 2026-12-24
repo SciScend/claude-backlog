@@ -1,9 +1,11 @@
 import json
+import subprocess
 import sys
 import time
 
 import pytest
 
+from claude_backlog import usage
 from claude_backlog.usage import (
     PROTOCOL,
     UsageCache,
@@ -100,6 +102,44 @@ def test_a_nightshift_without_capabilities_is_older(tmp_path):
     assert "older" in protocol_problem(fake_ns(tmp_path, "usage: ...", code=2))
     (tmp_path / "junk").mkdir()
     assert "older" in protocol_problem(fake_ns(tmp_path / "junk", "not json"))
+
+
+def test_a_failed_look_at_the_version_is_repeated(tmp_path, monkeypatch):
+    """The service starts with the computer, while the disk is busy."""
+    now = [100.0]
+    look = usage._Capabilities(clock=lambda: now[0])
+    monkeypatch.setattr(usage, "_capabilities", look)
+    out = json.dumps({"version": "1.1.0", "protocol": PROTOCOL})
+    calls = tmp_path / "calls"
+    script = tmp_path / "ns.py"
+    script.write_text(
+        "import pathlib, sys\n"
+        f"calls = pathlib.Path({str(calls)!r})\n"
+        "n = len(calls.read_text()) if calls.exists() else 0\n"
+        "calls.write_text('x' * (n + 1))\n"
+        "if n == 0: sys.exit(1)\n"
+        f"print({out!r})\n")
+    monkeypatch.setenv(usage.NIGHTSHIFT_ENV, f"{sys.executable} {script}")
+    problem = protocol_problem()
+    assert "could not be asked" in problem and "older" not in problem
+    assert "install" not in usage.protocol_warning()
+    assert len(calls.read_text()) == 1, "not asked again at once"
+    now[0] += look.AGAIN_SECONDS
+    assert protocol_problem() is None and usage.protocol_warning() is None
+    now[0] += 3600
+    assert protocol_problem() is None
+    assert len(calls.read_text()) == 2, "the answer is kept"
+
+
+def test_a_nightshift_that_hangs_or_is_missing_is_not_called_old(monkeypatch):
+    def hang(cmd, timeout, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, timeout)
+
+    monkeypatch.setattr(usage.subprocess, "run", hang)
+    assert "no answer in 20 seconds" in protocol_problem(("hangs",))
+    monkeypatch.undo()
+    assert "could not be asked" in protocol_problem(("/no/such/nightshift",))
+    assert not usage.agent_available("codex", ("/no/such/nightshift",))
 
 
 def test_the_usage_is_read_again_when_another_part_of_the_week_is_kept(monkeypatch):

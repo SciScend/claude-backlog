@@ -5,7 +5,6 @@ The board only shows it. Decisions about the weekly limit are nightshift's.
 
 from __future__ import annotations
 
-import functools
 import json
 import os
 import shlex
@@ -16,7 +15,7 @@ import time
 from pathlib import Path
 
 __all__ = ["NIGHTSHIFT_ENV", "PROTOCOL", "agent_available", "nightshift_command",
-           "protocol_problem",
+           "protocol_problem", "protocol_warning",
            "ask_usage", "events_path", "read_events", "read_runs", "read_wait",
            "resume_failed", "tail_events", "worked_seconds", "RunsCache", "UsageCache"]
 
@@ -37,31 +36,102 @@ def nightshift_command() -> list[str]:
 PROTOCOL = 8
 
 
-@functools.cache
-def _capabilities(command: tuple[str, ...]) -> dict | None:
-    """nightshift's ``--capabilities``, or None when it cannot be read (a
-    nightshift older than protocol 1 rejects the option). Cached: a new
-    nightshift comes with a restart of the service."""
-    try:
-        result = subprocess.run([*command, "--capabilities"],
-                                capture_output=True, text=True, timeout=20)
-        data = json.loads(result.stdout or "null")
-    except (OSError, subprocess.SubprocessError, ValueError):
+class NoAnswer(RuntimeError):
+    """nightshift said nothing about itself this time; it may the next time."""
+
+
+class _Capabilities:
+    """nightshift's ``--capabilities``. An answer is kept for the life of the
+    service: a new nightshift comes with a restart of it. After a failure
+    nightshift is asked again, but not at once, because every update of the page
+    looks at this."""
+
+    AGAIN_SECONDS = 10
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.cache_clear()
+
+    def cache_clear(self) -> None:
+        self.answers = {}
+        self.failures = {}  # command -> (when, what _ask gave or raised)
+
+    def __call__(self, command: tuple[str, ...]) -> dict | None:
+        """The answer, or None from a nightshift older than protocol 1, which
+        rejects the option. Raises NoAnswer."""
+        with self.lock:  # one look serves all who wait for it
+            if command in self.answers:
+                return self.answers[command]
+            at, failure = self.failures.get(command, (None, None))
+            if at is None or self.clock() - at >= self.AGAIN_SECONDS:
+                failure = None
+                try:
+                    found = self._ask(command)
+                except NoAnswer as exc:
+                    failure = exc
+                else:
+                    if found is not None:
+                        self.answers[command] = found
+                        return found
+                self.failures[command] = (self.clock(), failure)
+        if failure:
+            raise NoAnswer(str(failure))
         return None
-    return data if result.returncode == 0 and isinstance(data, dict) else None
+
+    @staticmethod
+    def _ask(command) -> dict | None:
+        try:
+            result = subprocess.run([*command, "--capabilities"],
+                                    capture_output=True, text=True, timeout=20)
+        except subprocess.TimeoutExpired as exc:
+            raise NoAnswer(f"no answer in {exc.timeout:.0f} seconds") from None
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise NoAnswer(str(exc)) from None
+        if result.returncode not in (0, 2):  # 2: argparse does not know the option
+            raise NoAnswer(f"it ended with exit code {result.returncode}")
+        try:
+            data = json.loads(result.stdout or "null")
+        except ValueError:
+            return None
+        return data if result.returncode == 0 and isinstance(data, dict) else None
+
+
+_capabilities = _Capabilities()
 
 
 def protocol_problem(command: tuple[str, ...] | None = None) -> str | None:
     """Why the nightshift the board runs does not belong with this board, or
     None when it speaks the board's protocol."""
-    caps = _capabilities(tuple(command or nightshift_command()))
+    return _protocol_problem(command)[0]
+
+
+def protocol_warning() -> str | None:
+    """``protocol_problem`` for the top of the page, with what to do about it."""
+    problem, passes = _protocol_problem()
+    if problem is None:
+        return None
+    if passes:
+        return f"Tasks cannot run now: {problem}."
+    return (f"The installed {problem}, so tasks cannot run: install claude-backlog again "
+            "(it brings the claude-nightshift that belongs to it) and restart the "
+            "service.")
+
+
+def _protocol_problem(command=None) -> tuple[str | None, bool]:
+    """The problem, and whether it may pass by itself."""
+    try:
+        caps = _capabilities(tuple(command or nightshift_command()))
+    except NoAnswer as exc:
+        return (f"claude-nightshift could not be asked for its version ({exc}); it is "
+                "asked again in a few seconds"), True
     if caps is None:
         return ("claude-nightshift does not answer --capabilities, so it is older "
-                "than this board")
+                "than this board"), False
     if caps.get("protocol") != PROTOCOL:
         return (f"claude-nightshift {caps.get('version', '?')} speaks protocol "
-                f"{caps.get('protocol')}, this board needs protocol {PROTOCOL}")
-    return None
+                f"{caps.get('protocol')}, this board needs protocol {PROTOCOL}"), False
+    return None, False
 
 
 def agent_available(agent: str, command: tuple[str, ...] | None = None) -> bool:
@@ -69,7 +139,10 @@ def agent_available(agent: str, command: tuple[str, ...] | None = None) -> bool:
     (``--capabilities``, design section 15)? Claude is assumed to be."""
     if agent == "claude":
         return True
-    caps = _capabilities(tuple(command or nightshift_command())) or {}
+    try:
+        caps = _capabilities(tuple(command or nightshift_command())) or {}
+    except NoAnswer:
+        return False
     info = (caps.get("agents") or {}).get(agent) or {}
     return bool(info.get("cli"))
 

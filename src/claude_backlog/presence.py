@@ -210,8 +210,8 @@ class Watcher:
                 and status["state"] == "idle" and not self.started_this_time
                 and tasks.next_queued(conn) is not None):
             logger.info("away for %ss; starting the queue", away)
-            self.started_this_time = True
-            self.runner.start(trigger="away")
+            # When nightshift does not answer now, the next poll tries again.
+            self.started_this_time = self.runner.start(trigger="away")
 
     def _loop(self) -> None:
         conn = db.connect(self.db_path)

@@ -61,6 +61,7 @@ from claude_backlog.usage import (
     UsageCache,
     agent_available,
     protocol_problem,
+    protocol_warning,
     read_wait,
     worked_seconds,
 )
@@ -507,10 +508,8 @@ def _state(svc: Service) -> dict:
     warnings = []
     if not runner.nightshift_available():
         warnings.append("claude-nightshift was not found, so tasks cannot run.")
-    elif problem := protocol_problem():
-        warnings.append(f"The installed {problem}, so tasks cannot run: install "
-                        "claude-backlog again (it brings the claude-nightshift that "
-                        "belongs to it) and restart the service.")
+    elif warning := protocol_warning():
+        warnings.append(warning)
     if not svc.runner.inhibitor.available:
         warnings.append("systemd-inhibit was not found: the computer may go to sleep "
                         "during a run.")

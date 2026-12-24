@@ -28,6 +28,7 @@ class FakeRunner:
         self.trigger = None
         self.stop_mode = self.stop_cause = None
         self.starts = []
+        self.can_start = True
         self.stops = []
 
     def status(self):
@@ -36,6 +37,8 @@ class FakeRunner:
 
     def start(self, trigger="run-now", until=None):
         self.starts.append(trigger)
+        if not self.can_start:
+            return False
         self.state = "running"
         self.trigger = trigger
         return True
@@ -78,6 +81,18 @@ def test_starts_only_once_per_absence(conn, setup):
     detector.value = 0
     watcher.tick(conn)
     detector.value = 20 * 60
+    watcher.tick(conn)
+    assert runner.starts == ["away", "away"]
+
+
+def test_a_start_that_failed_is_tried_again(conn, setup):
+    detector, runner, watcher = setup
+    detector.value = 20 * 60
+    runner.can_start = False
+    watcher.tick(conn)
+    runner.can_start = True
+    watcher.tick(conn)
+    runner.state = "idle"
     watcher.tick(conn)
     assert runner.starts == ["away", "away"]
 
