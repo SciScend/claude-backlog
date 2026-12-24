@@ -389,7 +389,7 @@ Three rules hold for all of it:
   is open in the part it would replace.
 - Motion only answers an action, except for two signs of work that goes on: the
   dot of a running task and the current step. With reduced motion they stand
-  still.
+  still, and what a script scrolls to is there at once (`gliding` in `core.js`).
 
 ### Colours of the projects
 
@@ -571,6 +571,22 @@ the columns that would take it light up.
 A redraw replaces only the cards that changed, so a click, a selection, the
 focus and the place of a scrolled column survive it.
 
+### What is old, cut or failed
+
+The page never shows something old, or a part, as if it were new and whole.
+
+- **The usage** that cannot be read again keeps its last figures, and an amber line
+  under the bars says from when they are and why they cannot be read now
+  (`value_at` in `/api/state` is the time of the last good reading, `read_at` that of
+  the last attempt). The line on the phone has the word "old"; Codex's line says the
+  same as the amber one. A window whose reset has passed says "reset was 14:05".
+- **Statistics** that cannot be read show the error in place of the figures of another
+  period or project, and above those of the chosen one.
+- **A long log or diff** says that it is cut: Full log has "Show it from the start",
+  and Changes counts all changed files and says how many of them are here.
+- **When the service does not answer**, a bar under the header says so until it answers
+  again, and every action says "The service does not answer. Is it running?".
+
 ### What is not saved
 
 What I type stays until I save it, send it or agree to lose it. One list in `core.js`
@@ -636,7 +652,8 @@ not a bill and when it is not exact; Statistics explains it once.
 Buttons: Pause and Resume are always there. Top, Up, Down and Hold appear in the
 head of the card, and Queue it, Run again, Answer, Retry the draft and Write it
 myself in its foot, when the mouse or the focus is on the card. On a touch screen
-all of them are always there, large, at the bottom of the card.
+all of them are always there, large, at the bottom of the card. With a filter or a
+search on, Up and Down go over the next card that is shown, also past hidden ones.
 
 ### The task's panel
 
@@ -645,7 +662,8 @@ but does not cover all of it, and another card can be clicked while it is open.
 Its left edge can be dragged; the width is kept in the browser, and a double click
 on the edge sets it back. Escape, the
 cross and a click on the empty board close it; Back too. On the phone it fills
-the screen.
+the screen. Opened with the keyboard, it takes the focus to its title, and closing it
+gives the focus back. Answer, Write it myself and Write a note go to their field.
 
 Its head has the project, the number, the state, the title, the branch and the
 worktree (a click copies them), the model and effort ("Model and effort" below),
@@ -718,8 +736,8 @@ tab that needs a fact of another one links to it.
     What the agent said stands between the rows. It comes from nightshift's
     events (section 2, "The contract"), not from the log. A filter shows only
     changes, only commands or only what failed.
-  - **Full log**: nightshift's log as it is. An attempt from before the events
-    were recorded has only this one.
+  - **Full log**: nightshift's log as it is; of a long one the end, with a button
+    for all of it. An attempt from before the events were recorded has only this one.
   - **Note to the task**, while it runs (section 6, "Notes to a running task");
     Send does nothing while a note is on its way.
 - **Changes**: the number of lines added and removed, the changed files, and the
@@ -1118,7 +1136,8 @@ In a narrower window the columns that matter less give way: agent, last change,
 steps, priority and at last the button; a title takes two lines.
 
 Archived tasks are here too, under the filter Archived, with Run again and
-Delete. They are read when the filter is chosen, not with every refresh.
+Delete. They are read when the filter is chosen, and again with every new state
+while it is.
 
 The cards that the page gets, here and on the board, have no prompt and no
 description: these come with the detail of a task (`GET /api/tasks/{id}`).
@@ -1275,7 +1294,8 @@ menu already shows. The arrow keys choose, Enter does it.
 
 Outside of a field, N opens New task, 1 to 6 the views, "/" the search (in a view
 without one, Cmd/Ctrl+K), and "?" the list of these keys. Every action of the board can be reached with Tab and
-Enter; the focus is always visible.
+Enter; the focus is always visible. Every dialog, tab and form error has the name or
+role by which a screen reader says it, and the usage line of the phone says its figures.
 
 ### On the phone
 

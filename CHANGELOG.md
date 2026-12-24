@@ -44,6 +44,15 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   does not touch a prompt, an answer, a note or a setting that is not saved. Leaving it
   or closing the page asks first, and nothing you start runs before you choose to save
   or discard the change.
+- The page says when something is old, cut or failed: usage and statistics that cannot
+  be read again, a long log ("Show it from the start") or diff, and a service that does
+  not answer. The filter Archived always has what was just archived.
+- File names that are not ASCII are shown as they are, and count when the board checks
+  whether two tasks change the same file.
+- With the keyboard and a screen reader: a task that is opened takes the focus and gives
+  it back, Answer goes to its field the first time, and tabs, dialogs, form errors and
+  the usage line of the phone have their names. Reduced motion holds for scrolling too.
+- Up and Down go over the next task that is shown when a filter or the search is on.
 - The board stays quick with hundreds of finished tasks: git is asked about a branch
   only when it moves, and the cards leave the long texts to the detail of a task.
 - Plain HTML, CSS and JavaScript without a build step, with one script for each view.
