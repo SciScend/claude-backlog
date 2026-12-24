@@ -318,14 +318,6 @@ def _read(path: Path) -> str | None:
         return None
 
 
-def _commit_count(task) -> int:
-    if not (task["branch"] and task["base_commit"] and task["repo_root"]):
-        return 0
-    out = gitops.git("rev-list", "--count", f"{task['base_commit']}..{task['branch']}",
-                     cwd=task["repo_root"], check=False)
-    return int(out) if out.isdigit() else 0
-
-
 def _live(svc: Service) -> dict[int, dict]:
     """What each running attempt cost and worked so far, by its id."""
     rows = svc.conn().execute("SELECT id, task_id, started_at, log_path FROM runs "
@@ -358,8 +350,9 @@ def _needs(card) -> str | None:
     return None
 
 
-def _card(conn, task, spent=None) -> dict:
-    card = {**task, **NOTHING_SPENT, **((spent or {}).get(task["id"]) or {})}
+def _card(conn, task, spent, tips) -> dict:
+    """The card of a task. ``tips``: a conflicts.Tips for all cards of one answer."""
+    card = {**task, **NOTHING_SPENT, **(spent.get(task["id"]) or {})}
     card["decisions"] = 0
     card["decisions_tab"] = False  # whether the number leads to the tab Decisions
     card["decision"] = None  # the first open question, as plain text
@@ -379,7 +372,7 @@ def _card(conn, task, spent=None) -> dict:
                 card["decisions"] = len(left)
                 card["decisions_tab"] = True
                 card["decision"] = left[0].text[:DECISION_LENGTH] if left else None
-        card["commits"] = _commit_count(task)
+        card["commits"] = conflicts.commit_count(task, tips)
     card["new"] = bool(task["finished_at"] and (task["seen_at"] or 0) < task["finished_at"])
     card["blocking"] = len(tasks.open_blocking(task))
     card["paused"] = tasks.is_paused(task)
@@ -387,27 +380,50 @@ def _card(conn, task, spent=None) -> dict:
     return card
 
 
-def _cards(conn, spent=None) -> list[dict]:
+def _start_after(conn, card, by_id) -> None:
+    """Fill in what the card's task starts after, and whether it waits for that."""
+    card.update(after_title=None, waiting=False, waits_in_vain=False)
+    if not card["after_task"]:
+        return
+    before = by_id.get(card["after_task"])
+    if before is None:  # archived
+        with contextlib.suppress(tasks.TaskError):
+            before = tasks.get(conn, card["after_task"])
+    if before is not None:
+        card["after_title"] = before["title"]
+        card["waiting"] = (not tasks.is_finished(before)
+                           and card["status"] in ("queued", "hold"))
+        card["waits_in_vain"] = card["waiting"] and tasks.is_given_up(before)
+
+
+def _cards(conn, spent) -> list[dict]:
     """All cards, with "start after" and the merge check filled in."""
-    cards = [_card(conn, t, spent) for t in tasks.list_tasks(conn)]
+    tips = conflicts.Tips()
+    cards = [_card(conn, t, spent, tips) for t in tasks.list_tasks(conn)]
     by_id = {c["id"]: c for c in cards}
     for card in cards:
-        card["after_title"] = None
-        card["waiting"] = False
-        card["waits_in_vain"] = False
-        if not card["after_task"]:
-            continue
-        before = by_id.get(card["after_task"])
-        if before is None:  # archived
-            with contextlib.suppress(tasks.TaskError):
-                before = tasks.get(conn, card["after_task"])
-        if before is not None:
-            card["after_title"] = before["title"]
-            card["waiting"] = (not tasks.is_finished(before)
-                               and card["status"] in ("queued", "hold"))
-            card["waits_in_vain"] = card["waiting"] and tasks.is_given_up(before)
-    conflicts.annotate(cards)
+        _start_after(conn, card, by_id)
+    conflicts.annotate(cards, tips)
     return cards
+
+
+def _one_card(conn, task_id, spent) -> dict:
+    """The card of one task, as in _cards(). Of the others it needs only what the merge
+    check compares: the tasks of the same repository as they are in the database."""
+    tips = conflicts.Tips()
+    all_tasks = tasks.list_tasks(conn)
+    task = next((t for t in all_tasks if t["id"] == task_id), None)
+    if task is None:  # archived
+        card = _card(conn, tasks.get(conn, task_id), spent, tips)
+        card.update(after_title=None, waiting=False, waits_in_vain=False, merged=False,
+                    conflicts=[], included_in=None, overlaps=[], followers=[])
+        return card
+    card = _card(conn, task, spent, tips)
+    group = [card if t is task else t for t in all_tasks
+             if t["repo_root"] == task["repo_root"]]
+    _start_after(conn, card, {t["id"]: t for t in group})
+    conflicts.annotate(group, tips)
+    return card
 
 
 def _gsetting(schema, key):
@@ -622,11 +638,7 @@ def _notes(task_id, runs) -> list[dict]:
 def _detail(svc: Service, task_id) -> dict:
     conn = svc.conn()
     spent = stats.of_tasks(conn, _live(svc))
-    task = next((c for c in _cards(conn, spent) if c["id"] == task_id), None)
-    if task is None:  # archived
-        task = _card(conn, tasks.get(conn, task_id), spent)
-        task.update(after_title=None, waiting=False, waits_in_vain=False,
-                    merged=False, conflicts=[], included_in=None, overlaps=[], followers=[])
+    task = _one_card(conn, task_id, spent)
     rows = conn.execute("SELECT * FROM runs WHERE task_id = ? ORDER BY started_at DESC",
                         (task_id,)).fetchall()
     runs = [_run(svc, r) for r in rows]
@@ -725,7 +737,8 @@ def archived_tasks(request, _):
     spent = stats.of_tasks(conn)
     rows = conn.execute("SELECT * FROM tasks WHERE status = 'archived' "
                         "ORDER BY updated_at DESC").fetchall()
-    return {"tasks": [_card(conn, tasks.to_dict(r), spent) for r in rows]}
+    tips = conflicts.Tips()
+    return {"tasks": [_card(conn, tasks.to_dict(r), spent, tips) for r in rows]}
 
 
 def settled_decisions(request, _):

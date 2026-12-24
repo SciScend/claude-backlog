@@ -20,12 +20,14 @@ import threading
 
 from claude_backlog import catalog, gitops, pack, paths, settings, tasks
 
-__all__ = ["Running", "annotate", "follow_up"]
+__all__ = ["Running", "Tips", "annotate", "commit_count", "follow_up", "is_merged"]
 
 CHECKED = ("done", "attention")
 # A task that has not started yet is compared with tasks in these states.
 BEFORE = ("running", "done", "attention")
-CACHE_LIMIT = 2000
+# More than one answer for the board needs: it asks about every pair of the finished
+# tasks that are not merged. With fewer the cache would be emptied in each one.
+CACHE_LIMIT = 50_000
 
 _cache: dict[tuple, object] = {}
 _lock = threading.Lock()
@@ -41,6 +43,29 @@ def _cached(key, compute):
             _cache.clear()
         _cache[key] = value
     return value
+
+
+class Tips(dict):
+    """The branches of each repository (gitops.branch_tips), read once for all that
+    asks for them while one answer is worked out."""
+
+    def __missing__(self, root):
+        self[root] = found = gitops.branch_tips(root)
+        return found
+
+
+def commit_count(task, tips) -> int:
+    """How many commits a task's branch has since it began."""
+    root, base = task["repo_root"], task["base_commit"]
+    if not (root and base and task["branch"]):
+        return 0
+    tip = tips[root].get(task["branch"])
+    if tip is None or tip == base:
+        return 0
+    try:
+        return _cached(("count", root, base, tip), lambda: gitops.count(root, base, tip))
+    except gitops.GitError:  # not kept: the next look asks again
+        return 0
 
 
 def _merged(root, tip, base) -> bool:
@@ -125,7 +150,7 @@ class Running:
         return found
 
 
-def annotate(cards: list[dict]) -> None:
+def annotate(cards: list[dict], tips=None) -> None:
     """Add the merge check and the overlap hint to the cards.
 
     ``merged``: the branch is in its base branch. ``included_in``: the branch
@@ -136,6 +161,7 @@ def annotate(cards: list[dict]) -> None:
     unmerged tasks before it that change files its prompt names, in the same
     form. ``followers``: the tasks that start after this one.
     """
+    tips = Tips() if tips is None else tips
     by_id = {card["id"]: card for card in cards}
     by_repo: dict[str, list[dict]] = {}
     for card in cards:
@@ -152,28 +178,40 @@ def annotate(cards: list[dict]) -> None:
             before["followers"].append({"task_id": card["id"], "with": card["title"],
                                         "status": card["status"]})
     for root, group in by_repo.items():
-        tips = gitops.branch_tips(root)
-        _merge_check(root, group, tips)
-        _overlap_hint(root, group, tips, by_id)
+        _merge_check(root, group, tips[root])
+        _overlap_hint(root, group, tips[root], by_id)
+
+
+def _tip_and_base(root, card, tips) -> tuple[str, str, str] | None:
+    """The commits of a card's branch and of its base branch, and the name of that one.
+    None without a branch, or while it has no commits of its own."""
+    tip = tips.get(card.get("branch") or "")
+    if tip is None or tip == card.get("base_commit"):
+        return None
+    base_name = card.get("base_branch") or "HEAD"
+    base = tips.get(base_name)
+    if base is None:
+        try:
+            base = gitops.resolve_commit(root, base_name)
+        except gitops.GitError:
+            return None
+    return tip, base, base_name
+
+
+def is_merged(task, tips) -> bool:
+    """Is the task's branch in its base branch? Also for a task that is archived."""
+    root = task["repo_root"]
+    found = _tip_and_base(root, task, tips[root]) if root else None
+    return bool(found) and _merged(root, found[0], found[1])
 
 
 def _merge_check(root, group, tips) -> None:
     finished = []
     for card in group:
-        if card["status"] not in CHECKED or not card.get("branch"):
+        found = _tip_and_base(root, card, tips) if card["status"] in CHECKED else None
+        if found is None:
             continue
-        tip = tips.get(card["branch"])
-        base_name = card.get("base_branch") or "HEAD"
-        base = tips.get(base_name)
-        if base is None:
-            try:
-                base = gitops.resolve_commit(root, base_name)
-            except gitops.GitError:
-                base = None
-        if tip is None or base is None:
-            continue
-        if tip == card.get("base_commit"):
-            continue  # no commits of its own yet
+        tip, base, base_name = found
         if _merged(root, tip, base):
             card["merged"] = True
             continue

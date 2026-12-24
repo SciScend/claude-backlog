@@ -1,11 +1,12 @@
 """Tasks on the same project: "start after" and the merge check."""
 
 import sqlite3
+import subprocess
 from pathlib import Path
 
 import pytest
 
-from claude_backlog import cli, conflicts, db, gitops, paths, settings, tasks
+from claude_backlog import cli, conflicts, db, gitops, paths, server, settings, tasks
 from claude_backlog.runner import Runner
 from claude_backlog.tasks import TaskError
 from conftest import git
@@ -230,6 +231,75 @@ def test_the_board_shows_who_a_task_waits_for(client, conn, repo):  # noqa: F811
     info = client.get("/api/project-info", params={"path": str(repo)}).json()
     assert info["root"] == str(repo)
 
+
+# --- many finished tasks ----------------------------------------------------------
+
+
+@pytest.fixture
+def git_calls(monkeypatch):
+    """The git commands that run, by their first word."""
+    calls, start = [], subprocess.Popen.__init__
+
+    def note(self, args, *more, **options):
+        if isinstance(args, list) and args[0] == "git":
+            calls.append(args[1])
+        start(self, args, *more, **options)
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", note)
+    return calls
+
+
+def test_git_is_not_asked_about_every_finished_task_again(client, conn, repo, git_calls):  # noqa: F811
+    made = [finished(conn, repo, f"t{i}", {f"{i}.txt": "x\n"}) for i in range(4)]
+    git(repo, "merge", "-q", "--no-edit", made[0]["branch"])
+    first = cards_by_title(client)
+    assert [c["commits"] for c in first.values()] == [1] * 4
+    git_calls.clear()
+    assert cards_by_title(client) == first
+    assert git_calls == ["for-each-ref"]
+    # The branch of one task moves: only that one is counted again.
+    git(repo, "switch", "-q", made[1]["branch"])
+    git(repo, "commit", "-q", "--allow-empty", "-m", "more")
+    git(repo, "switch", "-q", "main")
+    git_calls.clear()
+    assert cards_by_title(client)["t1"]["commits"] == 2
+    assert git_calls.count("rev-list") == 1
+
+
+def test_the_detail_of_a_task_works_out_only_its_own_card(client, conn, repo, monkeypatch):  # noqa: F811
+    first = finished(conn, repo, "one", {"README.md": "one\n"})
+    finished(conn, repo, "two", {"README.md": "two\n"})
+    waiting = tasks.create(conn, "Change README.md", repo, title="three")
+    after = tasks.create(conn, "four", repo, after_task=first["id"])
+    cards = cards_by_title(client)
+    made, card = [], server._card
+    monkeypatch.setattr(server, "_card", lambda conn, task, *more: (
+        made.append(task["id"]), card(conn, task, *more))[1])
+    for task in (first, waiting, after):
+        made.clear()
+        found = client.get(f"/api/tasks/{task['id']}").json()["task"]
+        assert made == [task["id"]]
+        shown = cards[task["title"]]
+        assert {key: found[key] for key in shown} == shown, "the same as on the board"
+
+
+def test_the_cache_holds_all_pairs_of_the_open_branches(monkeypatch):
+    asked = []
+    monkeypatch.setattr(conflicts, "_cache", {})
+    monkeypatch.setattr(gitops, "is_ancestor", lambda *a: asked.append(a) and False)
+    monkeypatch.setattr(gitops, "merge_conflicts", lambda *a: asked.append(a) or [])
+    tips = {"/r": {"main": "m", **{f"b{i}": f"c{i}" for i in range(100)}}}
+
+    def annotate():
+        conflicts.annotate([{"id": str(i), "title": "t", "status": "done",
+                             "repo_root": "/r", "branch": f"b{i}", "base_branch": "main"}
+                            for i in range(100)], tips)
+
+    annotate()
+    assert len(asked) > 10_000
+    asked.clear()
+    annotate()
+    assert asked == []
 
 
 # --- a branch inside another one ----------------------------------------------

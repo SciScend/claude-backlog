@@ -22,6 +22,7 @@ __all__ = [
     "resolve_commit",
     "is_ancestor",
     "branch_tips",
+    "count",
     "merge_conflicts",
     "changed_names",
     "tracked_files",
@@ -218,6 +219,11 @@ def branch_tips(repo_root) -> dict[str, str]:
     out = git("for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads",
               cwd=repo_root, check=False)
     return dict(line.rsplit(" ", 1) for line in out.splitlines() if " " in line)
+
+
+def count(repo_root, base, tip) -> int:
+    """How many commits ``tip`` has that ``base`` has not."""
+    return int(git("rev-list", "--count", f"{base}..{tip}", cwd=repo_root))
 
 
 def merge_conflicts(repo_root, ours, theirs) -> list[str] | None:
