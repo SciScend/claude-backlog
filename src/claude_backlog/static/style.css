@@ -69,6 +69,10 @@
   --fill-ok: #8cc4a3;
   --fill-high: #dfb767;
   --fill-over: #e39190;
+  /* the used part of a limit at 0, 50 and 100%: limitColor in frame.js mixes them */
+  --limit-low: #5cc489; --limit-mid: #e9b949; --limit-full: #f0625b;
+  /* the used places of "Parallel tasks" */
+  --slot: #82818a;
   --backdrop: rgba(8, 8, 10, 0.6);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-high: 0 10px 36px rgba(0, 0, 0, 0.45);
@@ -108,6 +112,8 @@
   --fill-ok: #7cbd98;
   --fill-high: #dcae49;
   --fill-over: #d97f7f;
+  --limit-low: #2c9159; --limit-mid: #a97700; --limit-full: #cf3a36;
+  --slot: #7f7f89;
   --backdrop: rgba(40, 40, 46, 0.35);
   --shadow: 0 1px 2px rgba(40, 40, 46, 0.07);
   --shadow-high: 0 12px 40px rgba(40, 40, 46, 0.2);
@@ -296,7 +302,6 @@ kbd {
 
 .bar { position: relative; flex: 1; height: 6px; border-radius: 999px; background: var(--track); }
 .bar > .fill { display: block; height: 100%; max-width: 100%; border-radius: inherit; background: var(--fill); }
-.bar > .fill.ok { background: var(--fill-ok); }
 .bar > .fill.high { background: var(--fill-high); }
 .bar > .fill.over { background: var(--fill-over); }
 
@@ -384,19 +389,18 @@ kbd {
 
 .slots-head, .meter-head { display: flex; align-items: baseline; gap: 6px; font-size: var(--t1); color: var(--text-2); }
 .slots-head strong, .meter-reset { margin-left: auto; }
-.slots-head strong, .meter-pct { color: var(--text); font-family: var(--mono); font-size: var(--t1); font-weight: 500; }
+.slots-head strong, .meter-pct { font-family: var(--mono); font-size: var(--t1); font-weight: 500; }
+.meter-pct { color: var(--text); }
 .slots { display: flex; gap: 4px; margin-top: 6px; }
-.slots i { flex: 1; height: 6px; border-radius: 999px; background: var(--track); }
-.slots i.on { background: var(--fill); }
-.slots i.wait { background: repeating-linear-gradient(90deg, var(--fill) 0 4px, transparent 4px 7px); }
+.slots i { flex: 1; height: 4px; border-radius: 999px; background: var(--track); }
+.slots i.on { background: var(--slot); }
+.slots i.wait { background: repeating-linear-gradient(90deg, var(--slot) 0 4px, transparent 4px 7px); }
 
 .meter { display: flex; flex-direction: column; gap: 9px; }
 .meter-track { position: relative; height: 6px; margin-top: 6px; border-radius: 999px; background: var(--track); }
-.meter-fill { height: 100%; border-radius: inherit; background: var(--fill-ok); transition: width 0.3s; }
-.meter-fill.high { background: var(--fill-high); }
-.meter-fill.over { background: var(--fill-over); }
+.meter-fill { height: 100%; border-radius: inherit; transition: width 0.3s, background-color 0.3s; }
 /* What is still kept for the user: stripes over the bar, cut to size by frame.js. Of
-   the two colors one can always be seen, on the empty track and on each fill. */
+   the two colors one can always be seen, on the empty track and on every color of the scale. */
 .kept, .kept-sign { background: repeating-linear-gradient(-45deg, var(--text) 0 1.5px, var(--track) 1.5px 3px, transparent 3px 5px); }
 .kept { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
 .kept-sign { display: inline-block; width: 11px; height: 11px; margin-right: 5px; border-radius: 3px; background-color: var(--track); vertical-align: -1px; }
@@ -611,7 +615,7 @@ dialog::backdrop { background: var(--backdrop); }
   .meter-track { height: 10px; }
   .meter-mark { width: 10px; height: 24px; margin-left: -5px; }
   .meter-mark::before { inset: -10px -14px; }
-  .slots i { height: 8px; }
+  .slots i { height: 5px; }
 
   .head { gap: 6px; padding: 0 10px; padding-top: env(safe-area-inset-top); height: calc(52px + env(safe-area-inset-top)); }
   .menu-open, .app:not(.no-search) .search-open { display: inline-flex; }
@@ -653,7 +657,7 @@ dialog::backdrop { background: var(--backdrop); }
 .usage-line strong { font-family: var(--mono); font-weight: 500; color: var(--text); }
 .usage-line .old { color: var(--amber); font-style: normal; }
 .usage-line .bar { height: 5px; }
-.usage-line .bar .stop { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text-2); }
+.usage-line .bar .stop { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text-2); box-shadow: 0 0 0 1px var(--surface); }
 @media (max-width: 860px) { .usage-line { display: flex; } }
 
 .menu-status, .menu-away { display: none; }

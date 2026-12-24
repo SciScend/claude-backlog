@@ -331,7 +331,9 @@ If the usage cannot be read, nothing starts, and a running task stops when
 the last figure is within 10 points of where the tasks stop and older than 10
 minutes.
 
-The menu shows both windows, each with a handle. The one on "5 hours" is the
+The menu shows both windows. The color of a bar is its used percentage: green at 0%,
+amber at 50%, red at 100% of the limit, wherever the handle stands.
+Each bar has a handle. The one on "5 hours" is the
 ceiling, the one on "Week" is "Keep for me": drag it to the left to keep more.
 Drag a handle, or move it with the arrow keys; Save (Enter) confirms the new
 value, Cancel (Escape) puts it back. The stripes at the end of "Week" are what

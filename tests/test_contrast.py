@@ -2,7 +2,11 @@
 both themes, also on the colors of the projects (design section 3, "The look"). The
 colors are read from the variables of style.css."""
 
+import itertools
+import json
 import re
+import shutil
+import subprocess
 
 import pytest
 
@@ -45,6 +49,45 @@ def contrast(one, other):
     return (light + 0.05) / (dark + 0.05)
 
 
+def frame_function(name):
+    script = (STATIC / "frame.js").read_text(encoding="utf-8")
+    found = re.search(rf"^function {name}\(.*?^}}", script, re.M | re.S)
+    assert found, f"no function {name} in frame.js"
+    return found.group(0)
+
+
+def limit_colors(percents):
+    """What limitColor of frame.js gives for each of them, run with node."""
+    if not shutil.which("node"):
+        pytest.skip("needs node")
+    call = f"console.log(JSON.stringify({json.dumps(percents)}.map(limitColor)));"
+    code = f"{frame_function('limitColor')}\n{call}"
+    out = subprocess.run(["node", "-"], input=code, capture_output=True, text=True,
+                         timeout=30)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def mixed(css, colors):
+    """The color of "color-mix(in srgb, var(--a) N%, var(--b))"."""
+    pattern = r"color-mix\(in srgb, var\(--([\w-]+)\) ([\d.]+)%, var\(--([\w-]+)\)\)"
+    one, share, other = re.fullmatch(pattern, css).groups()
+    part = float(share) / 100
+    assert 0 <= part <= 1
+    pairs = zip(channels(colors[one]), channels(colors[other]), strict=True)
+    return "#" + "".join(f"{round(a * part + b * (1 - part)):02x}" for a, b in pairs)
+
+
+def scale(theme):
+    """The color of a limit's bar at 0%, 1%, ... 100%."""
+    colors = variables(theme)
+    return [mixed(css, colors) for css in limit_colors(list(range(101)))]
+
+
+def channels(color):
+    return [int(color[i:i + 2], 16) for i in (1, 3, 5)]
+
+
 def test_the_measure():
     assert contrast("#000000", "#ffffff") == pytest.approx(21)
     assert contrast("#777777", "#ffffff") == pytest.approx(4.48, abs=0.01)
@@ -67,8 +110,61 @@ def test_the_stripes_of_the_week_can_be_seen(theme):
     colors = variables(theme)
     stripes = [colors[name] for name in re.findall(r"var\(--([\w-]+)\)", rule)]
     assert len(stripes) == 2
-    for back in ("track", "fill-ok", "fill-high", "fill-over"):
-        assert max(contrast(stripe, colors[back]) for stripe in stripes) >= 3, back
+    for back in (colors["track"], *scale(theme)):
+        assert max(contrast(stripe, back) for stripe in stripes) >= 3, back
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_scale_of_the_limits(theme):
+    """Green at 0%, amber at 50%, red at 100%, without a jump between two percents."""
+    colors, steps = variables(theme), scale(theme)
+    assert [steps[0], steps[50], steps[100]] == [
+        colors[f"limit-{name}"] for name in ("low", "mid", "full")]
+    (r, g, b), (mr, mg, mb), (fr, fg, fb) = (channels(steps[n]) for n in (0, 50, 100))
+    assert g > max(r, b) and mr > mg > 2 * mb and fr > 2 * max(fg, fb)
+    for one, other in itertools.pairwise(steps):
+        pairs = zip(channels(one), channels(other), strict=True)
+        assert max(abs(a - b) for a, b in pairs) <= 6
+
+
+def test_the_scale_ends_at_the_whole_limit():
+    below, zero, full, above = limit_colors([-5, 0, 100, 130])
+    assert below == zero and above == full
+
+
+def test_every_bar_of_a_limit_has_the_scale():
+    """Both bars of the menu and both on the phone, each by its own percentage; the
+    ceiling and "Keep for me" have no part in it."""
+    for name in ("renderBar", "renderUsageLine"):
+        assert "limitColor(pct)" in frame_function(name)
+    usage = frame_function("renderUsage")
+    assert re.search(r'renderBar\("window", [^;]*five_hour_pct', usage)
+    assert re.search(r'renderBar\("week", [^;]*weekly_pct', usage)
+    assert "fillClass" not in (STATIC / "frame.js").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_the_limits_can_be_seen(theme):
+    """The filled part, against the empty track and the card, and the line around a
+    handle or a mark against the filled part: 3:1 as for all graphics."""
+    colors = variables(theme)
+    for color in scale(theme):
+        for name in ("track", "card", "surface"):
+            assert contrast(color, colors[name]) >= 3, (color, name)
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_parallel_tasks_are_grey(theme):
+    """The segments have no color of the limits or the brand, and a used one can still
+    be told from a free one."""
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    rules = "".join(re.findall(r"^\.slots i.*?}", css, re.M))
+    assert set(re.findall(r"var\(--([\w-]+)\)", rules)) == {"track", "slot"}
+    colors = variables(theme)
+    for name in ("track", "slot"):
+        assert max(channels(colors[name])) - min(channels(colors[name])) <= 12, name
+    assert contrast(colors["slot"], colors["track"]) >= 3
+    assert contrast(colors["slot"], colors["card"]) >= 3
 
 
 def test_both_themes_have_the_same_colors():

@@ -380,7 +380,8 @@ Three rules hold for all of it:
   icon: terracotta for the brand, the main button and work that goes on; amber
   for what needs me; sage for what is done and for "on"; rose for a failure and
   for what cannot be undone; plum for a prompt that Claude writes. Everything
-  else is grey: there is no blue.
+  else is grey: there is no blue. The two usage bars have a scale of their own,
+  from green to red (below, "The menu").
 - **Type**: Inter for text, JetBrains Mono for numbers that change, branches,
   files and models. 14 px for text and titles of cards, 12 px for the rest,
   never below 11 px.
@@ -442,11 +443,16 @@ Which cards belong together must be visible at a look, across the columns.
   dot while a task works.
 - **Parallel tasks**: "2 / 3", one segment for each task that may run at once (the
   setting "Parallel tasks"); a filled one works, a dashed one waits for a limit.
-  Tasks started by hand above that number have a segment too.
+  Tasks started by hand above that number have a segment too. The segments are grey
+  and thinner than the usage bars: the look goes to the limits first.
 - **Two usage bars**, "5 hours" and "Week": the used percentage right after the
   name, above the filled part ("Week 41%"), when the window resets at the right,
   and the bar with a handle for its common limit. Hovering "Week 41%" says "Used
-  this week, by you and tasks".
+  this week, by you and tasks". Both bars, also on the phone, take their colour from
+  one scale (`limitColor` in `frame.js`), each by its own used percentage: green at
+  0%, amber at 50%, red at 100%, with a smooth passage between them. Red is the end
+  of the whole limit: the ceiling and what is kept for me do not change the colour,
+  the handles and the stripes show them.
 
   ```
   5 hours 74%            resets in 1h 22m
@@ -480,8 +486,7 @@ Which cards belong together must be visible at a look, across the columns.
   the end of the bar. They are no control: no edge line, no grip, and the mouse
   goes through them. They lie over the filled part, so usage that has gone into
   them can be seen, and have two colours, one of which stands out from the empty
-  track and from every fill. The colour of the filled part depends on where the
-  tasks stop now: 100 less what is kept, less the margin.
+  track and from every colour of the filled part.
 - **Keep for me 43%**, one number, at the right under the stripes, with a small
   striped square before it as their legend. A click opens an input in place (Enter
   saves, Esc leaves it); saving sets the value by hand. Hovering it (or the
@@ -3282,6 +3287,13 @@ Decided in review (2026-10-18):
 33. **The data folder is only for me** (2026-12-24): mode 0700, also for one that
     exists already. Other users of the computer could read the prompts, the logs and
     the worktrees. The local port still asks for no login (section 3, "Access").
+34. **The colour of a usage bar is its percentage** (2026-12-24), from green over amber
+    to red at 100% of the limit, the same scale for both bars. Before, a bar was green
+    until 85% of the place where the tasks stop, then amber, and red from there. That
+    place is already shown by the handle and the stripes, and with an automatic
+    "Keep for me" it moves every day, so one percentage had different colours. The
+    segments of "Parallel tasks" lost their terracotta, which drew the eye before the
+    limits did.
 
 ## 15. Other agents (Codex)
 
