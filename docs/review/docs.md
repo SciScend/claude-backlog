@@ -32,7 +32,7 @@ What matters:
 
 - **Severity**: high (starts tasks that nobody meant to start)
 - **Status**: confirmed (the network call replaced by a stand-in; it shows the address)
-- **Where**: `src/claude_backlog/cli.py:115-120` (`_port` reads the setting) and `:292`;
+- **Where**: `src/claude_backlog/cli.py:115-120` (`_port` reads the setting) and `:293`;
   `CONTRIBUTING.md:26`, `README.md:605`
 - **How to see it**: start a trial board as CONTRIBUTING.md says, with a `CLAUDE_BACKLOG_HOME` of
   its own and `serve --port 18765`. In a second terminal, with the same `CLAUDE_BACKLOG_HOME`, type
@@ -135,8 +135,8 @@ What matters:
   - `docs/design.md:1733-1737`: the settings that are ignored lack `reserve`, the permanent share
     that item 29 dropped (`settings.py:106`).
   - `docs/design.md:190`: `--capabilities` also gives `agents`, which backlog reads
-    (`usage.py:80`). Section 15 has it, section 2, "The contract", does not.
-  - `docs/design.md:2394`: "the git lines are left out" for a task outside a repository. They are
+    (`usage.py:73`). Section 15 has it, section 2, "The contract", does not.
+  - `docs/design.md:2394-2395`: "the git lines are left out" for a task outside a repository. They are
     replaced by three other rules (`prompt.py`, `PLAIN_RULES`: only this folder, small steps, do not
     commit or push), which the design does not have.
   - Section 5 says nothing about the table `meta` (schema version, change counter, next task
