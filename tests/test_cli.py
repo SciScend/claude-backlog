@@ -77,6 +77,18 @@ def test_go_without_the_service(conn, monkeypatch):
         cli.main(["go"])
 
 
+@pytest.mark.parametrize("answer, code", [
+    ({"started": True, "running": True, "message": "The queue is started."}, 0),
+    ({"started": False, "running": True, "message": "The queue runs already."}, 0),
+    ({"started": False, "running": False, "message": "The queue cannot start: x."}, 1),
+])
+def test_go_says_what_happened(conn, monkeypatch, capsys, answer, code):
+    monkeypatch.setattr(cli, "_api", lambda *args: answer)
+    assert cli.main(["go"]) == code
+    out, err = capsys.readouterr()
+    assert answer["message"] in (err if code else out)
+
+
 def test_unit_file_runs_this_python_with_path():
     from claude_backlog.install import desktop_text, unit_text
 

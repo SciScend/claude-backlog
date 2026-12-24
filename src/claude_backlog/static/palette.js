@@ -11,7 +11,7 @@ function paletteActions() {
   const { runner, settings } = state;
   const busy = runner.state !== "idle";
   const waiting = inboxOrder().length;
-  const run = busy && runner.trigger === "away" ? [{ icon: "play", name: "Keep running when I am back", words: "run", go: startQueue }]
+  const run = mayKeepRunning(runner) ? [{ icon: "play", name: "Keep running when I am back", words: "run", go: startQueue }]
     : busy ? [] : [{ icon: "play", name: "Run now", more: "Start the queue", words: "start queue", go: startQueue }];
   const stop = !busy || runner.stop_mode ? [] : [{ icon: "stop", name: $("#stop-label").textContent, words: "stop end", go: stopAfter }];
   const actions = [

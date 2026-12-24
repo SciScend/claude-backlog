@@ -40,6 +40,9 @@ class IdleRunner:
         self.started.append((trigger, until))
         return True
 
+    def begin(self, trigger, until=None, go_on=False):
+        return {"started": self.start(trigger, until), "running": True, "message": "ok"}
+
     def stop(self, now=False, cause="you"):
         self.stopped.append(now)
         return False
@@ -1187,6 +1190,24 @@ def test_run_now_queues_a_held_task_only_when_it_can_start(live, conn, make_task
     task_plans({held: [SLOW]})
     assert run_now(live, held).json()["started"]
     wait_for(lambda: tasks.get(conn, held)["status"] == "running")
+
+
+def test_run_says_why_the_queue_does_not_start(live, conn, make_task, monkeypatch):
+    make_task("one")
+    monkeypatch.setenv("FAKE_NS_PROTOCOL", "1")
+    data = post(live, "/api/run").json()
+    assert not data["started"] and not data["running"]
+    assert "protocol 1" in data["message"]
+    assert data["runner"]["state"] == "idle"
+
+
+def test_run_says_what_it_started(live, make_task, task_plans):
+    task_plans({make_task("one"): [SLOW]})
+    data = post(live, "/api/run", {"until": "07:30"}).json()
+    assert data["started"] and data["running"]
+    assert data["message"] == "The queue is started. No new task after 07:30."
+    again = post(live, "/api/run").json()
+    assert not again["started"] and again["running"]
 
 
 def test_run_now_with_the_wrong_nightshift_is_refused(live, conn, make_task,

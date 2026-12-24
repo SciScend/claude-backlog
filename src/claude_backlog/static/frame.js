@@ -509,13 +509,13 @@ function renderHeader() {
 
   const busy = runner.state !== "idle";
   const several = (runner.tasks || []).length > 1;
-  const keep = busy && runner.trigger === "away";
+  const keep = mayKeepRunning(runner);
   $("#run-split").hidden = busy && !keep;
   // With less room it is in the menu of Stop.
   $("#run-controls").classList.toggle("keeping", keep);
   $("#keep-running").hidden = !keep;
   $("#run-now-label").textContent = keep ? "Keep running" : "Run now";
-  $("#run-now").title = keep ? "Do not stop when you come back" : "Start the queue: until it is empty or a limit is reached";
+  $("#run-now").title = keep ? `${runner.stop_mode ? "Go on after this task, and do" : "Do"} not stop when you come back` : "Start the queue: until it is empty or a limit is reached";
   $("#run-menu-btn").hidden = busy;
   $("#stop-split").hidden = !busy;
   $("#stop").disabled = runner.state === "stopping" || runner.stop_mode === "after";
@@ -677,10 +677,15 @@ function queueIsEmpty() {
   return true;
 }
 
-async function startQueue() {
-  if (queueIsEmpty() || !(await mayStartQueue())) return null;
-  const keep = state.runner.state !== "idle";
-  return act(api("POST", "/api/run", {}), keep ? "It keeps running when you come back." : "The queue is started.");
+// A run that started because I was away can become mine, also after "Stop after this
+// task", but not when it is being stopped now.
+const mayKeepRunning = (runner) => runner.state !== "idle" && runner.trigger === "away" && runner.stop_mode !== "now";
+
+// Run now and Keep running. The service says what happened, or why nothing starts.
+async function startQueue(options = {}) {
+  if (queueIsEmpty() || !(await mayStartQueue())) return;
+  const result = await act(api("POST", "/api/run", options));
+  if (result) toast(result.message, { error: !result.running });
 }
 
 const stopAfter = () => act(api("POST", "/api/stop", { now: false }),
@@ -700,15 +705,14 @@ function setupRunControls() {
   setupMenu($("#run-menu-btn"), $("#run-menu"));
   setupMenu($("#stop-menu-btn"), $("#stop-menu"));
   $("#run-now").addEventListener("click", () => { if (state) startQueue(); });
-  const runUntil = async () => {
+  const runUntil = () => {
     const until = $("#run-until").value;
     if (!until) {
       toast("Pick a time first.", { error: true });
       return;
     }
     closeMenu(true);
-    if (queueIsEmpty() || !(await mayStartQueue())) return;
-    act(api("POST", "/api/run", { until }), `Started. No new task after ${until}.`);
+    startQueue({ until });
   };
   $("#run-until-go").addEventListener("click", runUntil);
   $("#run-until").addEventListener("keydown", (e) => { if (e.key === "Enter") runUntil(); });

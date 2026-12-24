@@ -987,8 +987,8 @@ def task_log(request, _):
 
 def start_run(request, data):
     svc = _svc(request)
-    started = svc.runner.start("run-now", _until(data.get("until")))
-    return {"started": started, "runner": svc.runner.status()}
+    result = svc.runner.begin("run-now", _until(data.get("until")), go_on=True)
+    return {**result, "runner": svc.runner.status()}
 
 
 def stop_run(request, data):

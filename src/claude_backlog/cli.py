@@ -291,8 +291,11 @@ def cmd_template(args, conn) -> int:
 
 def cmd_go(args, conn) -> int:
     result = _api("POST", "/api/run", {"until": args.until})
-    print("Started." if result["started"] else "Already running.")
-    return 0
+    if result["running"]:
+        print(result["message"])
+        return 0
+    print(f"claude-backlog: {result['message']}", file=sys.stderr)
+    return 1
 
 
 def cmd_stop(args, conn) -> int:

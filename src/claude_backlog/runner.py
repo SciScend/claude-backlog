@@ -302,6 +302,11 @@ def _scratch_place(path) -> str:
     return path
 
 
+def _clock(at) -> str:
+    """The unix time ``at`` as HH:MM."""
+    return f"{datetime.datetime.fromtimestamp(at):%H:%M}"
+
+
 def _inside(a, b) -> bool:
     """Is folder ``a`` the folder ``b`` or inside it?"""
     return a == b or a.startswith(b.rstrip(os.sep) + os.sep)
@@ -415,23 +420,25 @@ class Runner:
         self.on_change()
 
     def start(self, trigger="run-now", until=None) -> bool:
-        """Start working through the queue. False if it is already running, or
-        if the installed nightshift does not belong with this board (the board
-        says why)."""
+        """Start working through the queue, or take over a run that started
+        because I was away. False when neither happened; ``begin`` says why."""
+        return self.begin(trigger, until)["started"]
+
+    def begin(self, trigger="run-now", until=None, go_on=False) -> dict:
+        """``start``, and what happened in words, for the page and the command
+        line: ``started``, ``running`` (the queue runs and takes new tasks) and
+        ``message``. ``go_on``: the start also takes back "Stop after this
+        task" of a run that started because I was away."""
+        def answer(started, message, running=True):
+            return {"started": started, "running": running, "message": message}
+
         problem = protocol_problem()
         if problem:
             logger.warning("not starting the queue: %s", problem)
-            return False
+            return answer(False, f"The queue cannot start: {problem}.", running=False)
         with self._lock:
             if self.state != "idle":
-                if trigger == "run-now" and self.trigger == "away":
-                    # I pressed Run now while an away run was going: it is mine now,
-                    # so coming back no longer stops it.
-                    self.trigger = "run-now"
-                    self.until = until
-                    self._changed()
-                    return True
-                return False
+                return answer(*self._begin_again(trigger, until, go_on))
             self.state = "running"
             self.trigger = trigger
             self.until = until
@@ -451,7 +458,37 @@ class Runner:
                                             daemon=True)
             self._thread.start()
             self._changed()
-            return True
+            message = "The queue is started."
+            if until:
+                message += f" No new task after {_clock(until)}."
+            return answer(True, message)
+
+    def _begin_again(self, trigger, until, go_on) -> tuple[bool, str, bool]:
+        """``begin`` while a run goes on: started, message, running."""
+        if self.stop_mode == "now" or (self._halted and not self.slots):
+            return False, ("The queue is stopping. Start it again when it has "
+                           "stopped."), False
+        mine = trigger == "run-now" and self.trigger == "away"
+        if self.stop_mode and not (mine and go_on):
+            return False, ("The queue stops after what runs now. Start it again when "
+                           "it has stopped."), False
+        ends = "" if self.stop_mode or not self._halted else (
+            f" No new task starts in this run: {self._halted}.")
+        if not mine:
+            return False, f"The queue runs already; nothing is changed.{ends}", not ends
+        # I pressed Run now while an away run was going: it is mine now, so
+        # coming back no longer stops it.
+        self.trigger = "run-now"
+        self.until = until
+        if self.stop_mode:
+            self.state = "running"
+            self.stop_mode = self.stop_cause = self._halted = None
+        self._finished.put(None)  # wakes the loop
+        self._changed()
+        message = "The queue runs already. It keeps running when you come back."
+        if until:
+            message += f" No new task after {_clock(until)}."
+        return True, message + ends, not ends
 
     def stop(self, now=False, cause="you") -> bool:
         with self._lock:
@@ -773,7 +810,7 @@ class Runner:
 
     def _loop(self) -> None:
         attempts = []
-        halt = None  # why no new task starts any more
+        ended = None  # why the run takes no new task any more, for good
         started = time.time()
         trigger = self.trigger
         try:
@@ -785,7 +822,8 @@ class Runner:
         try:
             self.inhibitor.start("working through the claude-backlog queue")
             while True:
-                halt = halt or self._halt_reason()
+                # My stop holds only until I take it back (begin).
+                halt = ended or self._halt_reason()
                 if self.paused_until and self._pickable(conn):
                     # A task was added, a budget changed, or a task of
                     # another agent's pool may start: no need to wait.
@@ -800,25 +838,27 @@ class Runner:
                 if halt is None and not self.paused_until:
                     self._fill(conn)
                     if not self.slots:
-                        halt = self._rest_or_halt(conn)
+                        ended = self._rest_or_halt(conn)
                         with self._lock:
-                            if halt is None or self._wishes:
-                                halt = None  # Run now came in just before the end
+                            if ended is None or self._wishes:
+                                ended = None  # Run now came in just before the end
                                 continue
-                            self._halted = halt
-                self._halted = halt
-                if halt and not self.slots:
-                    break
+                            self._halted = ended
+                with self._lock:  # from the break on, begin() starts nothing
+                    halt = self._halted = ended or self._halt_reason()
+                    if halt and not self.slots:
+                        break
                 try:
                     attempt = self._finished.get(timeout=0.5)
                 except queue.Empty:
                     continue
                 if attempt is None:
                     continue  # Run now on a task woke the loop
-                self._take_back(attempt, attempts)
+                slot = self._take_back(attempt, attempts)
+                halt = ended or self._halt_reason()
                 if attempt.result == NOT_STARTED:
                     if attempt.stop_queue:  # the next one could not start either
-                        halt = halt or attempt.note
+                        ended = ended or attempt.note
                     continue
                 pool = self.pools.setdefault(attempt.agent, {
                     "blocked": None, "until": None, "retries": 0})
@@ -852,17 +892,19 @@ class Runner:
                     pool["blocked"] = attempt.note
                     continue
                 if attempt.stop_queue and not halt:
-                    if attempt.result == "interrupted":
-                        halt = self._halt_reason() or "stopped by you"
-                    else:
-                        halt = attempt.note
+                    if attempt.result != "interrupted":
+                        ended = attempt.note
+                    elif not slot.get("stopped_waiting_at"):
+                        ended = "stopped by you"
+                    # else: it only waited when I came back, and since then I
+                    # took back that the queue stops.
         except Exception as exc:  # the service must survive anything a run does
             logger.exception("the runner failed")
-            halt = f"internal error: {exc}"
+            ended = f"internal error: {exc}"
             self.stop(now=True, cause=self.stop_cause or "you")
             self._drain(attempts)
         finally:
-            self._finish(conn, attempts, started, halt, trigger)
+            self._finish(conn, attempts, started, ended or self._halt_reason(), trigger)
 
     def _drain(self, attempts, timeout=STOP_GRACE_SECONDS + 10) -> None:
         """Wait for the workers still running after the loop failed."""
@@ -874,15 +916,18 @@ class Runner:
                     continue
                 self._take_back(attempt, attempts)
 
-    def _take_back(self, attempt, attempts) -> None:
-        """A worker is done: its place is free, and what it did counts."""
+    def _take_back(self, attempt, attempts) -> dict:
+        """A worker is done: its place is free, and what it did counts. Returns
+        what its slot held."""
         if attempt.result != NOT_STARTED:
             attempts.append(attempt)
         with self._lock:
-            self.slots.pop(attempt.task_id, None)
+            slot = self.slots.pop(attempt.task_id, None)
             self._changed()
+        return slot or {}
 
     def _finish(self, conn, attempts, started, reason, trigger) -> None:
+        self._halted = reason  # nothing takes this run over any more
         self.inhibitor.stop()
         ended = time.time()
         quiet = (not attempts and self.last_stop

@@ -388,6 +388,115 @@ def test_run_now_takes_over_an_away_run(make_runner, conn, plain_dir, plan):
     r.wait(20)
 
 
+@pytest.mark.parametrize("trigger, cause", [("away", "back"), ("run-now", "you")])
+def test_run_now_while_the_queue_is_stopping_starts_nothing(conn, plain_dir, plan,
+                                                            make_runner, trigger, cause):
+    task = tasks.create(conn, "x", plain_dir)
+    plan({"sleep": True, "sleep_seconds": 20})
+    r = make_runner()
+    assert r.start(trigger)
+    _wait_until_running(r, task["id"])
+    r.stop(now=True, cause=cause)
+    assert not r.start("run-now")
+    said = r.begin("run-now", go_on=True)
+    assert not said["started"] and not said["running"]
+    assert "stopping" in said["message"]
+    assert r.trigger == trigger and r.stop_mode == "now"
+    r.wait(20)
+    assert r.last_stop["reason"] == ("you came back" if cause == "back"
+                                     else "stopped by you")
+
+
+def test_run_now_at_the_very_end_of_a_run_starts_nothing(conn, make_runner):
+    """The run has ended, but its report and notification are still on their way."""
+    r = make_runner()
+    said = []
+    r.notifier = lambda title, body: said.append(r.begin("run-now", go_on=True))
+    assert r.start("away")
+    r.wait(10)
+    assert [(s["started"], s["running"]) for s in said] == [(False, False)]
+    assert r.state == "idle"
+
+
+@pytest.mark.parametrize("cause", ["you", "back"])
+def test_keep_running_takes_back_stop_after_this_task(conn, plain_dir, plan, calls,
+                                                      make_runner, cause):
+    first = tasks.create(conn, "x", plain_dir)
+    second = tasks.create(conn, "y", plain_dir)
+    plan({"sleep": True, "sleep_seconds": 2, "exit": 0, "summary": True},
+         {"exit": 0, "summary": True})
+    r = make_runner()
+    assert r.start("away")
+    _wait_until_running(r, first["id"])
+    r.stop(cause=cause)
+    time.sleep(0.7)  # the loop has seen the stop
+    said = r.begin("run-now", go_on=True)
+    assert said["started"] and said["running"] and "keeps running" in said["message"]
+    status = r.status()
+    assert (status["state"], status["trigger"], status["stop_mode"]) == (
+        "running", "run-now", None)
+    r.wait(30)
+    assert len(calls()) == 2
+    assert tasks.get(conn, second["id"])["status"] == "done"
+    assert r.last_stop["reason"] == "the queue is empty"
+
+
+def test_keep_running_also_when_a_waiting_task_was_just_stopped(
+        conn, plain_dir, plan, calls, make_runner, monkeypatch):
+    """Coming back stopped the task that only waited; I took that back before its
+    nightshift had ended."""
+    monkeypatch.setattr(runner, "WAIT_CHECK_SECONDS", 0)
+    task = tasks.create(conn, "waits", plain_dir)
+    plan({"sleep": True, "sleep_seconds": 20, "exit": 0, "summary": True,
+          "wait": {"reason": "usage-endpoint", "minutes": 47}},
+         {"exit": 0, "summary": True})
+    r = make_runner()
+    interrupt = r._interrupt
+
+    def take_back_first(proc):
+        assert r.begin("run-now", go_on=True)["started"]
+        interrupt(proc)
+
+    monkeypatch.setattr(r, "_interrupt", take_back_first)
+    assert r.start("away")
+    _wait_until_running(r, task["id"])
+    r.stop(cause="back")
+    r.wait(30)
+    assert len(calls()) == 2
+    assert tasks.get(conn, task["id"])["status"] == "done"
+
+
+def test_only_run_now_of_the_queue_takes_back_a_stop(conn, plain_dir, plan, make_runner):
+    """Resume, or Run now on one task, leaves "Stop after this task" as it is."""
+    task = tasks.create(conn, "x", plain_dir)
+    plan({"sleep": True, "sleep_seconds": 20})
+    r = make_runner()
+    assert r.start("away")
+    _wait_until_running(r, task["id"])
+    r.stop()
+    assert not r.resume(task["id"])
+    status = r.status()
+    assert (status["trigger"], status["stop_mode"]) == ("away", "after")
+    said = r.begin("away")
+    assert not said["started"] and "stops after" in said["message"]
+    r.stop(now=True)
+    r.wait(20)
+
+
+def test_run_now_on_a_queue_that_i_started_changes_nothing(conn, plain_dir, plan,
+                                                           make_runner):
+    task = tasks.create(conn, "x", plain_dir)
+    plan({"sleep": True, "sleep_seconds": 20})
+    r = make_runner()
+    assert r.start("run-now")
+    _wait_until_running(r, task["id"])
+    said = r.begin("run-now", until=time.time() + 60, go_on=True)
+    assert not said["started"] and said["running"]
+    assert "runs already" in said["message"] and r.until is None
+    r.stop(now=True)
+    r.wait(20)
+
+
 def test_recover_puts_running_tasks_back(conn, plain_dir):
     t = tasks.create(conn, "x", plain_dir)
     tasks.set_status(conn, t["id"], "running")
