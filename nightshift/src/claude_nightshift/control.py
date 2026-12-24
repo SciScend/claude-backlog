@@ -7,11 +7,10 @@ scattered across the runner.
 
 from __future__ import annotations
 
-import os
-import signal
-import subprocess
 import threading
 import time
+
+from claude_nightshift.guard import end_agent
 
 __all__ = [
     "clear_stop",
@@ -99,16 +98,5 @@ def interruptible_sleep(seconds: float) -> bool:
 
 def terminate_process(proc, grace: float = 10) -> None:
     """Terminate a process group, escalating to SIGKILL after `grace` seconds."""
-    if proc is None or proc.poll() is not None:
-        return
-    try:
-        os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
-    except (ProcessLookupError, PermissionError, OSError):
-        proc.terminate()
-    try:
-        proc.wait(timeout=grace)
-    except subprocess.TimeoutExpired:
-        try:
-            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-        except (ProcessLookupError, PermissionError, OSError):
-            proc.kill()
+    if proc is not None:
+        end_agent(proc.pid, grace, lambda: proc.poll() is not None)

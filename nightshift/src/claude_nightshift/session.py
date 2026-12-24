@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import signal
 import subprocess
+import sys
 import time
 
-from claude_nightshift import activity, agents
-from claude_nightshift.control import set_current_process
+from claude_nightshift import activity, agents, guard
+from claude_nightshift.control import set_current_process, terminate_process
 from claude_nightshift.limits import looks_like_limit
 from claude_nightshift.logsetup import get_logger, log_output
 from claude_nightshift.timeutil import parse_iso_epoch
@@ -282,33 +284,99 @@ def codex_event(event, session, ledger=None):
     return None
 
 
+def _parse_event(line):
+    """The JSON object on ``line``, or None.
+
+    JSON can hold half of a surrogate pair (an emoji that was cut in two), which
+    no file, pipe or other program takes: a question mark replaces it.
+    """
+    try:
+        event = json.loads(line)
+        if "\\ud" in line.lower():
+            whole = json.dumps(event, ensure_ascii=False).encode("utf-8", "replace")
+            event = json.loads(whole)
+    except ValueError:
+        return None
+    return event
+
+
+def _start_guard():
+    """The process that ends the agent when nightshift is gone, or None."""
+    try:
+        return subprocess.Popen(
+            [sys.executable, "-I", guard.__file__], stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True)  # what ends nightshift's group spares it
+    except OSError as exc:
+        logger.warning(f"Nothing will end the agent if nightshift is killed: {exc}")
+        return None
+
+
+def _watch_agent(watcher, pid) -> None:
+    if watcher is None:
+        return
+    try:
+        watcher.stdin.write(f"{pid}\n".encode())
+        watcher.stdin.flush()
+    except OSError as exc:
+        logger.warning(f"Nothing will end the agent if nightshift is killed: {exc}")
+
+
+def _end_guard(watcher) -> None:
+    if watcher:
+        watcher.kill()  # first: the end of its input would set it to work
+        watcher.wait()
+        with contextlib.suppress(OSError):
+            watcher.stdin.close()
+
+
 def run_session(cmd, structured=True, ledger=None) -> SessionResult:
     """Launch one claude process, stream its output, and collect what we need.
 
     With a ``ledger``, the tokens of the session are counted towards this run.
+    The process has ended when this returns, and also when it raises.
     """
     session = SessionResult()
     started_at = time.time()
-
+    collected = []
+    proc = None
+    watcher = _start_guard()
     try:
         proc = subprocess.Popen(
             cmd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            text=True,
+            encoding="utf-8",
+            errors="replace",  # what a command prints can be in any encoding
             bufsize=1,
-            universal_newlines=True,
             start_new_session=True,  # own process group, so we can kill children
         )
-    except (FileNotFoundError, PermissionError) as e:
+        _watch_agent(watcher, proc.pid)
+        set_current_process(proc)
+        _read_output(proc, session, collected, structured, ledger)
+        proc.wait()
+    except OSError as e:
+        if proc is not None:
+            raise
         logger.error(f"Could not start process: {e}")
         session.returncode = 127
         return session
+    finally:
+        if proc is not None:
+            terminate_process(proc)  # it still runs only when something went wrong
+            proc.stdout.close()
+            set_current_process(None)
+        _end_guard(watcher)
 
-    set_current_process(proc)
-    collected = []
+    session.returncode = proc.returncode
+    session.output_text = "".join(collected)
+    session.duration = time.time() - started_at
+    return session
 
+
+def _read_output(proc, session, collected, structured, ledger) -> None:
+    """Take in what the agent prints, line by line, until its output ends."""
     # readline() rather than iteration: guarantees we see each line as it lands
     for line in iter(proc.stdout.readline, ""):
         collected.append(line)
@@ -317,10 +385,7 @@ def run_session(cmd, structured=True, ledger=None) -> SessionResult:
         if structured:
             stripped = line.strip()
             if stripped.startswith("{"):
-                try:
-                    event = json.loads(stripped)
-                except ValueError:
-                    event = None
+                event = _parse_event(stripped)
 
         if event is None:
             # Non-JSON line (or raw text mode): pass through untouched.
@@ -374,15 +439,6 @@ def run_session(cmd, structured=True, ledger=None) -> SessionResult:
             out = rendered + "\n"
             print(out, end="", flush=True)
             log_output(out)
-
-    proc.wait()
-    proc.stdout.close()
-    set_current_process(None)
-
-    session.returncode = proc.returncode
-    session.output_text = "".join(collected)
-    session.duration = time.time() - started_at
-    return session
 
 
 def classify(session: SessionResult) -> str:
