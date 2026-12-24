@@ -180,6 +180,8 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   tasks; and how each window was used. For this the service reads the usage at least
   every 20 minutes, also when no task runs. A cost is what the tokens cost at the prices
   of the API; with a subscription it is not a bill.
+- A clock that was wrong for a while stops neither the statistics nor the reading of the
+  usage: an attempt that ended in the future counts today.
 - Statistics also say what extra tasks near the end of a 5-hour window would have saved
   (design section 5, "Extra tasks near the end of a window"). This is only counted: no
   extra task is started.

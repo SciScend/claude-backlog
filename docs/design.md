@@ -1200,7 +1200,8 @@ estimate from the tokens otherwise. Attempts without a known cost are left out
 of the sums, and their number is given. Where no attempt has a known cost or
 time, the figure is "-" or "not recorded", never 0.
 
-An attempt counts on the day it ended, a running one today. A task counts as
+An attempt counts on the day it ended, a running one today, and so does
+one that ended in the future because the clock was wrong. A task counts as
 finished on the day it was done. Deleting a task deletes its attempts, so they
 leave the statistics too; archiving keeps them.
 

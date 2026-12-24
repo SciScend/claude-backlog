@@ -331,7 +331,7 @@ def _rest_for_model(budget, session) -> None:
         until = f"; try again at {fmt_epoch(retry)}"
         if budget.ledger:
             budget.ledger.set_retry_at(retry)
-    logger.warning(f"🛑 The weekly limit of this model is reached "
+    logger.warning(f"The weekly limit of this model is reached "
                    f"({session.refused_type}){until}")
 
 
@@ -789,7 +789,7 @@ def run(
                 cached_usage = None
                 limit_waits += 1
                 continue
-            logger.warning(f"🛑 Not starting another session: {reason}")
+            logger.warning(f"Not starting another session: {reason}")
             return Outcome.WEEKLY_LIMIT
         if weekly:
             # Not a 5-hour limit: the window is not over, and waiting for its
