@@ -44,6 +44,6 @@ def parse_duration(text) -> float:
     match = _DURATION_RE.fullmatch(str(text).lower())
     if not match:
         raise argparse.ArgumentTypeError(
-            f"invalid duration {text!r} — use e.g. 20h, 90m, 2d"
+            f"invalid duration {text!r} - use e.g. 20h, 90m, 2d"
         )
     return float(match.group(1)) * _DURATION_SCALE[match.group(2)]

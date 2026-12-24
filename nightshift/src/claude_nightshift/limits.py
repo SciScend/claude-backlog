@@ -14,7 +14,7 @@ __all__ = ["LIMIT_PHRASES", "looks_like_limit", "parse_renewal_time"]
 
 LIMIT_PHRASES = (
     "usage limit reached",  # older Claude Code wording
-    "hit your limit",  # "You've hit your limit · resets 3pm"
+    "hit your limit",  # "You've hit your limit - resets 3pm"
     "hit your usage limit",
     "hit your session limit",
     "hit your 5-hour limit",  # "You have hit your 5-hour limit, resets 7:20pm"

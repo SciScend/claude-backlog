@@ -149,14 +149,14 @@ def _render_stream_event(event):
                 detail = str(detail).replace("\n", " ")
                 if len(detail) > 100:
                     detail = detail[:97] + "..."
-                out.append(f"⏺ {name}({detail})")
+                out.append(f"* {name}({detail})")
         return "\n".join(out) if out else None
 
     if etype == "result":
         subtype = event.get("subtype")
         turns = event.get("num_turns")
         secs = (event.get("duration_ms") or 0) / 1000.0
-        return f"— session ended: {subtype} ({turns} turns, {secs:.0f}s)"
+        return f"- session ended: {subtype} ({turns} turns, {secs:.0f}s)"
 
     return None
 
@@ -555,7 +555,7 @@ def classify(session: SessionResult) -> str:
         return "limit"
 
     if result is not None:
-        # Structured result available — trust it over any text matching.
+        # Structured result available - trust it over any text matching.
         if result.get("subtype") == "success" and not result.get("is_error"):
             return "success"
         if result.get("subtype") == "error_max_turns":

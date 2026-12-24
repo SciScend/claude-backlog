@@ -1,6 +1,6 @@
 # claude-nightshift
 
-**Run a Claude Code task autonomously for hours — across every 5-hour limit — without blowing your weekly budget.**
+**Run a Claude Code task autonomously for hours - across every 5-hour limit - without blowing your weekly budget.**
 
 [![CI](https://github.com/SciScend/claude-backlog/actions/workflows/ci.yml/badge.svg)](https://github.com/SciScend/claude-backlog/actions/workflows/ci.yml)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
@@ -9,10 +9,10 @@
 Claude Code on a Pro or Max plan has two limits: a **5-hour session window** that
 resets all day, and a **7-day pool** that decides how many of those windows you
 get. Start a long task in the evening and the 5-hour limit stops it an hour
-later — the remaining windows overnight go unused.
+later - the remaining windows overnight go unused.
 
 `claude-nightshift` uses them. It runs your task, and each time the 5-hour limit
-lands it waits for the reset and resumes — while a weekly budget you control
+lands it waits for the reset and resumes - while a weekly budget you control
 decides whether there should be another session at all.
 
 ```bash
@@ -75,7 +75,7 @@ script (a queue, a cron job) why the run stopped:
 | `1` | Failed: Claude exited with an error, `--max-retries` ran out, the API stayed down for an hour of waiting, or the Claude session was interrupted from outside three times in a row (it is continued twice). | Look at the log. |
 | `2` | Usage error: bad arguments (argparse), unreadable or empty `--task-file`. | Fix the command. |
 | `3` | Weekly limit: `--threshold` reached (also by `--hard-stop`), or Claude refused a session at the limit of the whole week. No budget left this week. | Stop; nothing else should start either. |
-| `4` | Run budget spent: the `-w N` window count or the `-w auto` run ceiling, task not finished. | Run it again later; it resumes from the status file. |
+| `4` | Run budget spent: the `-w N` window count, the `-w auto` run ceiling or `--spend`, task not finished. | Run it again later; it resumes from the status file. |
 | `5` | Weekly usage could not be read (a rate-limited or unreachable endpoint after an hour of waiting), so no session was started (see `--allow-unknown-usage`). | Stop; it is an environment problem (login, network), not the task. |
 | `6` | The week ended: the weekly limit reset after `--week-of` (with `--next-threshold`: reset a second time). | Stop; start again when you want to spend the new week. |
 | `7` | The task's weekly budget (`--task-budget`) is spent (with `--use-leftover`: and nothing of the `--reserve` is released for it), or Claude refused a session at the weekly limit of this model. | Let the task rest until the `retry_at` the ledger gives (`--runs-json`), and run other tasks meanwhile. |
@@ -84,7 +84,7 @@ script (a queue, a cron job) why the run stopped:
 
 > **Heads up:** every session runs with `--dangerously-skip-permissions`, because
 > nobody is there to approve tool calls. Run it on work you are willing to leave
-> unsupervised — a checkout you can `git reset`, ideally in a container.
+> unsupervised - a checkout you can `git reset`, ideally in a container.
 
 ---
 
@@ -94,17 +94,17 @@ script (a queue, a cron job) why the run stopped:
 |---|---|---|
 | `-t, --threshold` | *Am I out of weekly budget?* Never start a session at or above this weekly percentage. | `70` |
 | `-w, --max-windows N` | *What is this one task worth?* Stop after N five-hour windows. A window counts when the run got at least half of it; smaller parts add up. `--windows-used` goes on with the count of the task's earlier runs. | no cap |
-| `-w auto --horizon 20h` | *What share of the week does an unattended 20h stretch deserve?* | — |
+| `-w auto --horizon 20h` | *What share of the week does an unattended 20h stretch deserve?* | - |
 
 `auto` gives this run an even spread of what is left over the time that is left:
 
 ```
-allowance = weekly_remaining × (horizon / time_to_reset)
+allowance = weekly_remaining x (horizon / time_to_reset)
 N windows = allowance / measured_cost_of_one_window
 ```
 
 With 78% left, 3d18h until the weekly reset and a 20h horizon, this run is
-entitled to `78 × 20/90 = 17.3%` of the pool — about two windows. The other two
+entitled to `78 x 20/90 = 17.3%` of the pool - about two windows. The other two
 that a 20-hour stretch could have held are left for the rest of the week.
 
 **What a window costs is measured, not guessed.** The weekly figure is read
@@ -266,7 +266,7 @@ going.
 On each limit hit nightshift resumes. The first `--compress-after` resumes
 (default 3) continue the real conversation by session id, carrying full history.
 After that it starts fresh sessions seeded with the original task plus a progress
-summary Claude writes to `.nightshift-status.md` before each session ends — so an
+summary Claude writes to `.nightshift-status.md` before each session ends - so an
 all-night run does not drag a growing transcript behind it.
 
 Add `.nightshift-status.md` to your `.gitignore`, or commit it; it is the handoff
@@ -297,12 +297,12 @@ claude-nightshift -w 1 --session-file task.session \
 
 In priority order, none of which cost tokens:
 
-1. **`rate_limit_event` in Claude's own `stream-json` output** — free, already
+1. **`rate_limit_event` in Claude's own `stream-json` output** - free, already
    there, carries both windows and the exact reset time.
-2. **`https://api.anthropic.com/api/oauth/usage`** — one ~0.5s request using the
+2. **`https://api.anthropic.com/api/oauth/usage`** - one ~0.5s request using the
    OAuth token Claude Code keeps in `~/.claude/.credentials.json`. The same
    endpoint `/usage` uses. The token is read locally and sent only to Anthropic.
-3. **`cclimits --claude --json`** — fallback, only if both above fail.
+3. **`cclimits --claude --json`** - fallback, only if both above fail.
 
 A typical overnight run makes one request at startup and one after each 5-hour
 wait. Everything else is read out of the stream.
@@ -355,10 +355,10 @@ claude-nightshift --agent codex --usage-json
 
 ## Documentation
 
-- **[Usage guide](docs/nightshift-guide.md)** — every flag, the budget maths,
+- **[Usage guide](docs/nightshift-guide.md)** - every flag, the budget maths,
   worked examples, how to read the startup banner, and what a program that
   runs nightshift can rely on (exit codes, `--events-file`, `--capabilities`).
-- **[Contributing](CONTRIBUTING.md)** — dev setup, tests, and the release flow.
+- **[Contributing](CONTRIBUTING.md)** - dev setup, tests, and the release flow.
 
 ---
 
@@ -372,4 +372,4 @@ welcome there; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE) © Iva Popova
+[MIT](LICENSE) (c) Iva Popova

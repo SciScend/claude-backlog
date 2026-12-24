@@ -2,16 +2,16 @@
 
 Three sources, in priority order:
 
-1. ``rate_limit_event`` messages in Claude's own ``stream-json`` output — free,
+1. ``rate_limit_event`` messages in Claude's own ``stream-json`` output - free,
    already part of the session, and carrying both windows plus the exact reset
    time (see :mod:`claude_nightshift.session`).
-2. ``https://api.anthropic.com/api/oauth/usage`` — one HTTPS request authorised
+2. ``https://api.anthropic.com/api/oauth/usage`` - one HTTPS request authorised
    with the OAuth token Claude Code maintains in ``~/.claude/.credentials.json``.
    This is the endpoint ``/usage`` itself uses. Only Claude Code refreshes
    that token, so after hours with no session running (a long wait for a
    reset) it has expired and the endpoint answers 401 or 429; a short
    ``claude -p`` call refreshes it (:func:`refresh_token`).
-3. ``cclimits --claude --json`` — fallback, only if the two above fail.
+3. ``cclimits --claude --json`` - fallback, only if the two above fail.
 
 For Codex (``--agent codex``) the only source is ``cclimits --codex --json``,
 which asks the installed Codex itself (its read-only app-server) and falls
@@ -296,7 +296,7 @@ def fetch_usage_cclimits(timeout=60):
         if usage:
             return usage
     except ValueError:
-        pass  # not JSON — old cclimits, fall through to text scraping
+        pass  # not JSON - old cclimits, fall through to text scraping
 
     result = subprocess.run(
         [*base, "--claude"], capture_output=True, text=True, timeout=timeout
@@ -456,7 +456,7 @@ def fetch_usage(attempts=3):
             if e.code == 429:
                 retry_after = _retry_after_seconds(e.headers)
                 if attempt < attempts:
-                    logger.warning(f"[usage] endpoint rate limited — backing off "
+                    logger.warning(f"[usage] endpoint rate limited - backing off "
                                    f"{RATE_LIMITED_BACKOFF}s")
                     if interruptible_sleep(RATE_LIMITED_BACKOFF):
                         return None
@@ -478,7 +478,7 @@ def fetch_usage(attempts=3):
 
         if attempt < attempts:
             logger.warning(
-                f"[usage] lookup failed ({last_error}) — retry {attempt}/{attempts - 1}"
+                f"[usage] lookup failed ({last_error}) - retry {attempt}/{attempts - 1}"
             )
             if interruptible_sleep(5 * attempt):
                 return None

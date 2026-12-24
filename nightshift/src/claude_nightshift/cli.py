@@ -91,7 +91,7 @@ spending the next week's pool. With --next-threshold it may also spend the
 next week, up to that threshold: reaching --threshold before the reset
 waits for the reset instead of stopping.
 Usage figures are read from Claude's own stream, then the OAuth usage
-endpoint, then cclimits — none of them cost tokens.
+endpoint, then cclimits - none of them cost tokens.
 --agent codex runs OpenAI's Codex CLI (codex exec) instead of Claude Code.
 Codex has its own weekly pool: its usage is read with cclimits --codex
 (npm install -g cclimits), and its runs have a ledger of their own.
@@ -151,8 +151,9 @@ def build_parser() -> argparse.ArgumentParser:
                              "(default: no cap)")
     parser.add_argument("--windows-used", type=windows_used_arg, default=None,
                         metavar="N",
-                        help="With -w N and --task-key: how many of the windows "
-                             "earlier runs of the task used. The run goes on with "
+                        help="With -w N and --run-id: how many of the windows "
+                             "earlier runs of the task used (the task is --task-key, "
+                             "else the run id). The run goes on with "
                              "that count, and with the window the last run left "
                              "unfinished. The windows a run counts are in "
                              "--runs-json (default: a new count)")

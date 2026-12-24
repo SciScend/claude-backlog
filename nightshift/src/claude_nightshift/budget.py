@@ -74,8 +74,8 @@ STATE_PATH_ENV = "NIGHTSHIFT_STATE_PATH"
 def state_path() -> str:
     """Where measured window costs are persisted.
 
-    Overridable with ``$NIGHTSHIFT_STATE_PATH`` so tests — and users with an
-    unusual ``$HOME`` — do not have to touch the real file.
+    Overridable with ``$NIGHTSHIFT_STATE_PATH`` so tests - and users with an
+    unusual ``$HOME`` - do not have to touch the real file.
     """
     from claude_nightshift.agents import pool_path
 
@@ -246,8 +246,8 @@ class Budget:
 
     Five independent rules, all checked before a session starts:
 
-      1. Threshold    — never cross ``--threshold``. Always on.
-      2. Run ceiling  — with ``--max-windows auto``, this run gets only the share
+      1. Threshold    - never cross ``--threshold``. Always on.
+      2. Run ceiling  - with ``--max-windows auto``, this run gets only the share
                         of the remaining pool that its ``--horizon`` is worth, so
                         one long task cannot eat the whole week.
       3. Window count - stop after ``--max-windows`` five-hour windows, with
@@ -635,7 +635,7 @@ class Budget:
                 note = (
                     ""
                     if self.cost_is_measured
-                    else " — estimated, refined after the first full window"
+                    else " - estimated, refined after the first full window"
                 )
                 self.stop_kind = refused_kind
                 reason = (

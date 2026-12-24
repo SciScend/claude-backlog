@@ -1,8 +1,8 @@
-# claude-nightshift — usage guide
+# claude-nightshift - usage guide
 
 Run a Claude Code task autonomously for hours. Each time the 5-hour session
-limit is hit, nightshift waits for the window to reset and resumes — so an
-unattended stretch uses the session gaps that would otherwise be lost — while
+limit is hit, nightshift waits for the window to reset and resumes - so an
+unattended stretch uses the session gaps that would otherwise be lost - while
 keeping a single task from eating your whole weekly budget.
 
 For Pro and Max plans. Nothing here spends tokens on bookkeeping.
@@ -18,7 +18,7 @@ claude-nightshift "fix all the failing tests"
 That runs the task, waits out every 5-hour limit, and stops when weekly usage
 reaches 70%.
 
-Leaving it for a long unattended stretch — the case it is built for:
+Leaving it for a long unattended stretch - the case it is built for:
 
 ```bash
 claude-nightshift -w auto --horizon 20h "migrate the API layer to v2"
@@ -44,7 +44,7 @@ controls, which is why there are two.
 
 ## Controlling weekly spend
 
-### `-t, --threshold` — the wall
+### `-t, --threshold` - the wall
 
 ```bash
 claude-nightshift -t 85 "long refactor"
@@ -54,10 +54,10 @@ Never start a session at or above this weekly percentage. Default 70. This is an
 absolute ceiling: nothing below can raise it, and it is the right tool for
 "always keep 30% in reserve for my interactive work".
 
-On its own it answers *"am I out of weekly budget?"* — but not *"should this one
+On its own it answers *"am I out of weekly budget?"* - but not *"should this one
 task be allowed to spend what's left?"*
 
-### `-w, --max-windows N` — the boring, predictable cap
+### `-w, --max-windows N` - the boring, predictable cap
 
 ```bash
 claude-nightshift -w 2 "big refactor"
@@ -86,7 +86,7 @@ the count, and with the window the last run left unfinished. `windows` in
 claude-nightshift -w 6 --windows-used 2 --run-id api-3 --task-key api "a task"
 ```
 
-### `-w auto` — spread what's left over the time that's left
+### `-w auto` - spread what's left over the time that's left
 
 ```bash
 claude-nightshift -w auto --horizon 20h "big refactor"
@@ -96,7 +96,7 @@ This run is entitled to the share of the remaining pool that its horizon is of
 the time before the weekly window resets:
 
 ```
-allowance = weekly_remaining × (horizon / time_to_reset)
+allowance = weekly_remaining x (horizon / time_to_reset)
 N windows = allowance / measured_cost_of_one_window
 ```
 
@@ -104,45 +104,46 @@ N windows = allowance / measured_cost_of_one_window
 (90h); you are away for 20h:
 
 ```
-allowance = 78% × 20/90 = 17.3%     →  run ceiling 22 + 17.3 = 39.3%
-N         = 17.3% / ~8% per window  →  2 windows
+allowance = 78% x 20/90 = 17.3%     ->  run ceiling 22 + 17.3 = 39.3%
+N         = 17.3% / ~8% per window  ->  2 windows
 ```
 
 A 20-hour stretch could hold four 5-hour windows. `auto` deliberately takes two
-and leaves the rest of the week alone. **That trade is the whole point** — if
+and leaves the rest of the week alone. **That trade is the whole point** - if
 you would rather have all four tonight, say `-w 4` or drop `-w` entirely.
 
-### `--horizon` — the one input only you know
+### `--horizon` - the one input only you know
 
 How long you are actually leaving it unattended: `20h`, `90m`, `2d`, or a bare
 number meaning hours. Default `12h`. Only `-w auto` reads it.
 
 The denominator is wall-clock time to the reset, not time you are *available*.
 If you have 90h before the reset but only two 20h stretches in it, `auto`
-under-allocates. That errs on the safe side — the slack stays available for your
-daytime interactive use — but it is why `auto` can feel stingy. Raise
+under-allocates. That errs on the safe side - the slack stays available for your
+daytime interactive use - but it is why `auto` can feel stingy. Raise
 `--horizon`, or use an explicit `-w N`, when you want it to lean the other way.
 
-### `--no-overshoot` — don't start what you can't finish
+### `--no-overshoot` - don't start what you can't finish
 
 Weekly usage moves in lumps of roughly one window at a time. A plain threshold
 can only notice you crossed it *after* a session already did. `--no-overshoot`
 checks before starting: if `current + one window` lands past the ceiling, it
 stops instead.
 
-`-w` turns this on for you. Use the flag alone to get it without a window cap:
+`-w` does not turn this on: within a few points of the ceiling it would refuse a start
+that a capped run may make. Add the flag when you want both, or use it alone:
 
 ```bash
 claude-nightshift -t 70 --no-overshoot "long task"
 ```
 
-### `--min-window-left` — don't start in a window that's already gone
+### `--min-window-left` - don't start in a window that's already gone
 
 The threshold and the window budget both answer *weekly* questions. Neither
 looks at the 5-hour window the next session would actually run in.
 
 Start nine minutes before a 5-hour reset and you get a session that dies on the
-limit having done nothing — and, before this flag existed, that stub was still
+limit having done nothing - and, before this flag existed, that stub was still
 charged to the window budget. A `-w auto --horizon 10h` run that had budgeted
 exactly one window would end after five minutes, having produced nothing.
 
@@ -155,7 +156,7 @@ instead of spending a budgeted window on it:
 2026-09-04 15:40:00 (~9.5 minutes) rather than spending a window on it.
 ```
 
-A wait is not a retry and not a window — it costs nothing but time. Three
+A wait is not a retry and not a window - it costs nothing but time. Three
 consecutive waits that fail to clear the window means something is wrong with
 the reading, so the session starts anyway rather than looping. With
 `--window-threshold` it never does: above that limit the run keeps waiting.
@@ -168,7 +169,7 @@ other way round: without a figure nothing starts.
 **A stub is also not a window for accounting.** A session that hits the limit
 within 15 minutes ran in a window that was already spent, so for `-w` it is
 only a tenth of a window, and it is no sample of what a window costs. It does still
-spend real weekly budget, so a tight run ceiling can still stop the run — which
+spend real weekly budget, so a tight run ceiling can still stop the run - which
 is the other reason to leave this gate on.
 
 ### Two things worth knowing about `auto`
@@ -344,7 +345,7 @@ change the limits of a run that is already going.
 
 The budget maths needs one number: what a full 5-hour window costs in weekly
 percent. Nightshift reads the weekly figure before and after every window that
-ends on a limit — the difference is the real cost, and it is free, because the
+ends on a limit - the difference is the real cost, and it is free, because the
 figures are already in Claude's output stream.
 
 The median of the last 20 samples lives in `~/.claude/nightshift-state.json`.
@@ -382,17 +383,17 @@ Gate open: 7-day usage 22.0%, run ceiling 39.3%, window 1/2
 
 The first `Window budget` line is what you asked for; the second is what that
 worked out to once real usage was read. `Run ceiling` is the number actually
-enforced — always the *lower* of your threshold and the auto allowance.
+enforced - always the *lower* of your threshold and the auto allowance.
 
 ### Why it stopped
 
 | Message | Meaning |
 |---|---|
 | `window budget spent - 2 of 2 five-hour window(s) used` | `-w` count exhausted. |
-| `7-day usage X% is at or above the run ceiling Y%` | The `auto` allowance for this run is gone. The week isn't — a new run gets a fresh share. |
+| `7-day usage X% is at or above the run ceiling Y%` | The `auto` allowance for this run is gone. The week isn't - a new run gets a fresh share. |
 | `7-day usage X% is at or above the threshold Y%` | The real wall. |
 | `another window would reach ~X%, past the ceiling Y%` | `--no-overshoot` declined to start a window that wouldn't fit. |
-| `5-hour window is X% spent … Waiting for it to reset` | Not a stop — a wait. The next window is worth more than the minutes left in this one. |
+| `5-hour window is X% spent ... Waiting for it to reset` | Not a stop - a wait. The next window is worth more than the minutes left in this one. |
 | `... at or above the threshold Y%; waiting for the weekly reset` | Not a stop either: `--next-threshold` lets the run go on in the next week, up to its own limit. |
 | `the usage endpoint is rate limited (HTTP 429)` or `could not be reached (network). Asking again in ~N minutes` | Not a stop: the endpoint is busy or the network is down. The gate waits 5, 10, 15, 15 ... minutes (up to 15 if the endpoint's `Retry-After` asks for longer) and gives up after an hour. An expired access token gets 429 too: nightshift refreshes it first with one tiny `claude -p` call. |
 | `... would reach the X% kept for you ... Looking again at <time>` | Not a stop: `--keep` or `--reserve` keeps part of the week for you, and that part shrinks as the week goes by (a `--keep PCT` holds until the reset). |
@@ -429,7 +430,7 @@ claude-backlog) reads these instead:
 
   | `event` | Fields | Meaning |
   |---|---|---|
-  | `wait` | `reason`, `until`, `message` | The run sleeps until `until` (epoch). `reason` is `5-hour`, `window-limit`, `weekly`, `reserve` or `usage-endpoint`; `message` is the line it also logs. |
+  | `wait` | `reason`, `until`, `message`, `agent` | The run sleeps until `until` (epoch). `reason` is `5-hour`, `window-limit`, `weekly`, `reserve` or `usage-endpoint`; `message` is the line it also logs; `agent` is `claude` or `codex`, whose usage the run waits for. |
   | `wait-end` | | The sleep is over (time up, or a changed `--limits-file`). |
   | `session` | | A Claude session starts. |
   | `resume-failed` | `session` | The `--resume-session` session could not be continued; the task starts afresh. |
@@ -441,7 +442,8 @@ claude-backlog) reads these instead:
   the content of files are never in it.
 - **`--capabilities`**: prints `{"name": "claude-nightshift", "version": ...,
   "protocol": N, "agents": {...}}` and exits. `agents` says for `claude` and
-  `codex` whether its command is installed. `protocol` is raised whenever an option, an exit
+  `codex` whether its command is installed (`cli`) and where its usage is read
+  (`usage`: `oauth/usage`, `cclimits`, `npx cclimits`, or null when neither is there). `protocol` is raised whenever an option, an exit
   code, a file or a JSON output changes in a way a wrapper relies on, so a
   wrapper checks it instead of the version.
 - The exit codes above, `--status-file`, `--session-file`, `--limits-file`,
@@ -457,7 +459,7 @@ On each limit hit nightshift resumes automatically. The first `--compress-after`
 resumes (default 3) continue the real conversation by session id, carrying full
 history. After that it starts fresh sessions seeded with the original task plus
 a progress summary Claude writes to `.nightshift-status.md` before each session
-ends — which keeps context from growing without bound across a long night.
+ends - which keeps context from growing without bound across a long night.
 
 ```bash
 claude-nightshift --compress-after 2 "very large refactor"
@@ -500,7 +502,7 @@ claude-nightshift -m opus -e medium "long refactor"
 ```
 
 `-e/--effort` is `low|medium|high|xhigh|max`. Lower effort spends fewer thinking
-tokens, so more work fits inside one 5-hour window — often a better trade than a
+tokens, so more work fits inside one 5-hour window - often a better trade than a
 bigger budget.
 
 ### Bounded sessions
@@ -589,12 +591,12 @@ status file may then not be written, so the compressed-resume handoff breaks.
 
 In priority order, none of which cost tokens:
 
-1. **`rate_limit_event` in Claude's own output stream** — free, already there,
+1. **`rate_limit_event` in Claude's own output stream** - free, already there,
    carries both windows and the exact reset time.
-2. **`https://api.anthropic.com/api/oauth/usage`** — one ~0.5s request, using the
+2. **`https://api.anthropic.com/api/oauth/usage`** - one ~0.5s request, using the
    OAuth token Claude Code keeps in `~/.claude/.credentials.json`. Same endpoint
    `/usage` uses.
-3. **`cclimits --claude --json`** — fallback only, if both above fail.
+3. **`cclimits --claude --json`** - fallback only, if both above fail.
 
 A typical overnight run makes one request at startup and one after each 5-hour
 wait. Everything else is read out of the stream.

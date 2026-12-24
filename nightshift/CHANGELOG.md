@@ -2,6 +2,9 @@
 
 ## 1.1.0 - unreleased
 
+- `-w` no longer turns on `--no-overshoot`: it refused a start within 8 points of the
+  ceiling. A run with `-w` now starts windows that it refused before; give
+  `--no-overshoot` to keep the old behavior.
 - A weekly limit is no longer taken for the 5-hour one. When Claude refuses a session
   at the weekly limit of one model, the run ends with exit `7`, with the reset time as
   `retry_at` in `--runs-json`; at the limit of the whole week it ends with exit `3`, or

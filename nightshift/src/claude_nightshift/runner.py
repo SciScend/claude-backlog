@@ -175,7 +175,7 @@ def watchdog_thread(threshold, interval) -> None:
     from being written.
     """
     logger.info(
-        f"[watchdog] Hard stop armed — threshold={threshold}%, interval={interval}s"
+        f"[watchdog] Hard stop armed - threshold={threshold}%, interval={interval}s"
     )
 
     while True:
@@ -192,7 +192,7 @@ def watchdog_thread(threshold, interval) -> None:
             reason = (
                 f"7-day usage {usage.weekly_pct:.1f}% reached threshold {threshold}%"
             )
-            logger.warning(f"[watchdog] 🛑 {reason} — stopping Claude")
+            logger.warning(f"[watchdog] {reason} - stopping Claude")
             control.set_stop(reason, kind="weekly_limit")
             control.terminate_process(control.get_current_process())
             break
@@ -361,7 +361,7 @@ def weekly_gate(budget, cached, max_age, allow_unknown):
     if not usable(usage):
         missing = "weekly" if usage is None or usage.weekly_pct is None else "5-hour"
         if allow_unknown:
-            return True, f"{missing} usage unknown — proceeding (--allow-unknown-usage)", None
+            return True, f"{missing} usage unknown - proceeding (--allow-unknown-usage)", None
         budget.stop_kind = "no_window_figure" if missing == "5-hour" else None
         return (
             False,
@@ -476,7 +476,7 @@ def build_session_resume_command(session_id, base_flags, prompt="continue"):
 def build_resume_command(retries, compress_after, session_id, original_task, base_flags):
     """Build the command for resume attempt number ``retries``."""
     if retries < compress_after and session_id:
-        # Full context resume — continue the real conversation by id.
+        # Full context resume - continue the real conversation by id.
         cmd = build_session_resume_command(session_id, base_flags)
         return cmd, f"full context (--resume {session_id[:8]})"
 
@@ -488,7 +488,7 @@ def build_resume_command(retries, compress_after, session_id, original_task, bas
             base_flags, "continue" + status_instruction()))
         return cmd, "full context (-c)"
 
-    # Compressed context resume — fresh start seeded with the status summary.
+    # Compressed context resume - fresh start seeded with the status summary.
     status = read_status_file()
     parts = []
     if original_task:
@@ -607,7 +607,7 @@ def run(
             cached_usage = None  # stale after the wait; force a fresh reading
             continue
         if not allowed:
-            logger.warning(f"🛑 Not starting another session: {reason}")
+            logger.warning(f"Not starting another session: {reason}")
             if budget.stop_kind == "run_budget":
                 return Outcome.RUN_BUDGET
             if budget.stop_kind == "weekly_limit":
@@ -753,7 +753,7 @@ def run(
             continue
 
         if control.should_stop():
-            logger.info(f"\n🛑 Stopped by watchdog: {control.stop_reason()}")
+            logger.info(f"\nStopped by watchdog: {control.stop_reason()}")
             return _stopped_outcome()
 
         outcome = classify(session)
@@ -777,7 +777,7 @@ def run(
         interruptions = 0
 
         if outcome == "success":
-            logger.info("✅ Task completed successfully.")
+            logger.info("Task completed successfully.")
             return Outcome.COMPLETED
 
         weekly = _weekly_refusal(session) if outcome == "limit" else None
@@ -829,7 +829,7 @@ def run(
 
         if outcome == "max_turns":
             logger.warning(
-                f"Turn limit reached — resuming to continue "
+                f"Turn limit reached - resuming to continue "
                 f"(attempt {retries + 1}/{max_retries})."
             )
             retries += 1

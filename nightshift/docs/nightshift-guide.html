@@ -416,9 +416,9 @@
 <div class="page">
 
   <header class="masthead">
-    <p class="eyebrow">claude-nightshift · Pro &amp; Max plans</p>
+    <p class="eyebrow">claude-nightshift - Pro &amp; Max plans</p>
     <h1>Working the night shift without spending the week</h1>
-    <p class="standfirst">Run one Claude Code task for hours unattended. Every time the 5-hour session limit lands, nightshift waits out the window and resumes — so the session gaps you'd otherwise sleep through get used — while a <strong>window budget</strong> keeps a single task from eating your whole weekly pool.</p>
+    <p class="standfirst">Run one Claude Code task for hours unattended. Every time the 5-hour session limit lands, nightshift waits out the window and resumes - so the session gaps you'd otherwise sleep through get used - while a <strong>window budget</strong> keeps a single task from eating your whole weekly pool.</p>
   </header>
 
   <nav class="rail" aria-label="Contents">
@@ -444,7 +444,7 @@
       <h2>Quick start</h2>
       <pre><code>claude-nightshift <span class="cmt">"fix all the failing tests"</span></code></pre>
       <p>Runs the task, waits out every 5-hour limit, stops when weekly usage reaches 70%.</p>
-      <p>For a long unattended stretch — the case this is built for:</p>
+      <p>For a long unattended stretch - the case this is built for:</p>
       <pre><code>claude-nightshift <span class="flg">-w</span> auto <span class="flg">--horizon</span> 20h <span class="cmt">"migrate the API layer to v2"</span></code></pre>
       <p>Now it also refuses to spend more of the week than a 20-hour stretch is entitled to.</p>
     </section>
@@ -476,38 +476,38 @@
     <section id="budget">
       <h2>Controlling weekly spend</h2>
 
-      <h3><code>-t, --threshold</code> — the wall</h3>
+      <h3><code>-t, --threshold</code> - the wall</h3>
       <pre><code>claude-nightshift <span class="flg">-t</span> 85 <span class="cmt">"long refactor"</span></code></pre>
-      <p>Never start a session at or above this weekly percentage. Default 70. An absolute ceiling — nothing below can raise it, and it's the right tool for <em>"always keep 30% in reserve for my interactive work."</em></p>
-      <p class="note">On its own it answers <strong>"am I out of weekly budget?"</strong> — but not <strong>"should this one task be allowed to spend what's left?"</strong> That second question is what everything below is for.</p>
+      <p>Never start a session at or above this weekly percentage. Default 70. An absolute ceiling - nothing below can raise it, and it's the right tool for <em>"always keep 30% in reserve for my interactive work."</em></p>
+      <p class="note">On its own it answers <strong>"am I out of weekly budget?"</strong> - but not <strong>"should this one task be allowed to spend what's left?"</strong> That second question is what everything below is for.</p>
 
-      <h3><code>-w N</code> — the boring, predictable cap</h3>
+      <h3><code>-w N</code> - the boring, predictable cap</h3>
       <pre><code>claude-nightshift <span class="flg">-w</span> 2 <span class="cmt">"big refactor"</span></code></pre>
       <p>At most two 5-hour windows, then stop, even if the threshold is nowhere near. Use it when you know what a task is worth.</p>
       <p>A window counts when the run got a fair part of it, at least half: of the usage the window allows, or of its 5 hours. Smaller parts are added up, each as at least a tenth, and count as one when they make a whole one. <code>--windows-used N</code> goes on with the count of earlier runs of the same <code>--task-key</code>.</p>
 
-      <h3><code>-w auto</code> — spread what's left over the time that's left</h3>
+      <h3><code>-w auto</code> - spread what's left over the time that's left</h3>
       <pre><code>claude-nightshift <span class="flg">-w</span> auto <span class="flg">--horizon</span> 20h <span class="cmt">"big refactor"</span></code></pre>
       <p>This run is entitled to the share of the remaining pool that its horizon is of the time before the weekly window resets.</p>
 
-      <h3><code>--horizon</code> — the one input only you know</h3>
+      <h3><code>--horizon</code> - the one input only you know</h3>
       <p>How long you're actually leaving it unattended: <code>20h</code>, <code>90m</code>, <code>2d</code>, or a bare number meaning hours. Default <code>12h</code>. Only <code>-w auto</code> reads it.</p>
-      <p class="note">The denominator is wall-clock time to the reset, not time you're <strong>available</strong>. With 90h before the reset but only two 20h stretches in it, <code>auto</code> under-allocates. That errs safe — the slack stays there for your daytime work — but it's why <code>auto</code> can feel stingy. Raise <code>--horizon</code>, or use an explicit <code>-w N</code>, to lean the other way.</p>
+      <p class="note">The denominator is wall-clock time to the reset, not time you're <strong>available</strong>. With 90h before the reset but only two 20h stretches in it, <code>auto</code> under-allocates. That errs safe - the slack stays there for your daytime work - but it's why <code>auto</code> can feel stingy. Raise <code>--horizon</code>, or use an explicit <code>-w N</code>, to lean the other way.</p>
 
-      <h3><code>--no-overshoot</code> — don't start what you can't finish</h3>
+      <h3><code>--no-overshoot</code> - don't start what you can't finish</h3>
       <p>Weekly usage moves in lumps of roughly one window at a time, so a plain threshold can only notice you crossed it <em>after</em> a session already did. This checks first: if <em>current + one window</em> lands past the ceiling, it declines to start.</p>
       <pre><code>claude-nightshift <span class="flg">-t</span> 70 <span class="flg">--no-overshoot</span> <span class="cmt">"long task"</span></code></pre>
       <p><code>-w</code> switches this on for you. The flag alone gives it to you without a window cap.</p>
 
-      <h3><code>--min-window-left</code> — don't start in a window that's already gone</h3>
+      <h3><code>--min-window-left</code> - don't start in a window that's already gone</h3>
       <p>The threshold and the window budget both answer <em>weekly</em> questions. Neither looks at the 5-hour window the next session would actually run in.</p>
-      <p>Start nine minutes before a 5-hour reset and you get a session that dies on the limit having done nothing — and that stub used to be charged to the window budget anyway. A <code>-w auto --horizon 10h</code> run that had budgeted exactly one window would end after five minutes, having produced nothing.</p>
+      <p>Start nine minutes before a 5-hour reset and you get a session that dies on the limit having done nothing - and that stub used to be charged to the window budget anyway. A <code>-w auto --horizon 10h</code> run that had budgeted exactly one window would end after five minutes, having produced nothing.</p>
       <p>So the 5-hour window is now checked before each session too. If less than <code>--min-window-left</code> percent of it is left, nightshift waits for the reset instead of spending a budgeted window on it:</p>
       <pre><code>5-hour window is 100% spent (0% left, need 5%). Waiting for it to reset at
 2026-09-04 15:40:00 (~9.5 minutes) rather than spending a window on it.</code></pre>
-      <p>A wait is not a retry and not a window — it costs nothing but time. Three consecutive waits that fail to clear the window mean something is wrong with the reading, so the session starts anyway rather than looping.</p>
+      <p>A wait is not a retry and not a window - it costs nothing but time. Three consecutive waits that fail to clear the window mean something is wrong with the reading, so the session starts anyway rather than looping.</p>
       <p><code>--min-window-left 0</code> disables it. An unreadable 5-hour figure, or one with no credible reset time to wait for, always reads as ready: this gate can only block on a number it actually has.</p>
-      <p class="note"><strong>A stub is not a window for accounting either.</strong> A session that hits the limit within 15 minutes ran in a window that was already spent, so it's neither counted against <code>-w</code> nor used as a sample of what a window costs. It does still spend real weekly budget, so a tight run ceiling can still stop the run — the other reason to leave this gate on.</p>
+      <p class="note"><strong>A stub is not a window for accounting either.</strong> A session that hits the limit within 15 minutes ran in a window that was already spent, so it's neither counted against <code>-w</code> nor used as a sample of what a window costs. It does still spend real weekly budget, so a tight run ceiling can still stop the run - the other reason to leave this gate on.</p>
     </section>
 
     <section id="math">
@@ -525,17 +525,17 @@
         </div>
 
         <div class="steps">
-          <div class="step"><span class="lhs">allowance</span><span class="rhs">= 78.0% × 20/90 =</span><span class="out">17.3%</span></div>
+          <div class="step"><span class="lhs">allowance</span><span class="rhs">= 78.0% x 20/90 =</span><span class="out">17.3%</span></div>
           <div class="step"><span class="lhs">ceiling</span><span class="rhs">= 22.0% + 17.3% =</span><span class="out">39.3%</span></div>
-          <div class="step"><span class="lhs">windows</span><span class="rhs">= 17.3% ÷ 8% =</span><span class="out">2</span></div>
+          <div class="step"><span class="lhs">windows</span><span class="rhs">= 17.3% / 8% =</span><span class="out">2</span></div>
         </div>
 
-        <p class="verdict">A 20-hour stretch could hold <strong>four</strong> 5-hour windows. <code>auto</code> deliberately takes <strong>two</strong> and leaves the rest of the week alone. That trade is the whole point — if you'd rather have all four tonight, say <code>-w 4</code>, or drop <code>-w</code> entirely.</p>
+        <p class="verdict">A 20-hour stretch could hold <strong>four</strong> 5-hour windows. <code>auto</code> deliberately takes <strong>two</strong> and leaves the rest of the week alone. That trade is the whole point - if you'd rather have all four tonight, say <code>-w 4</code>, or drop <code>-w</code> entirely.</p>
       </div>
 
       <h3>Two properties worth knowing</h3>
-      <p><strong>It never quite empties the pool.</strong> Each run takes a <em>share</em> of what remains, so the remainder decays but never reaches zero. Slight systematic under-use — the price of never being caught short.</p>
-      <p><strong>The last day is generous.</strong> As the reset approaches, <code>horizon ÷ time_to_reset</code> approaches 1, so the allowance approaches everything left. Use-it-or-lose-it, automatically. Expect the first day of a weekly window to feel much tighter than the last.</p>
+      <p><strong>It never quite empties the pool.</strong> Each run takes a <em>share</em> of what remains, so the remainder decays but never reaches zero. Slight systematic under-use - the price of never being caught short.</p>
+      <p><strong>The last day is generous.</strong> As the reset approaches, <code>horizon / time_to_reset</code> approaches 1, so the allowance approaches everything left. Use-it-or-lose-it, automatically. Expect the first day of a weekly window to feel much tighter than the last.</p>
     </section>
 
     <section id="window">
@@ -580,12 +580,12 @@ claude-nightshift <span class="flg">-t</span> 100 <span class="flg">--week-of</s
 
     <section id="cost">
       <h2>Window cost is measured, not guessed</h2>
-      <p>The budget needs one number: what a full 5-hour window costs in weekly percent. Nightshift reads the weekly figure at the gate, then again from the session's last rate-limit event. The difference is the real cost — and it's free, because both figures are already in Claude's output stream.</p>
+      <p>The budget needs one number: what a full 5-hour window costs in weekly percent. Nightshift reads the weekly figure at the gate, then again from the session's last rate-limit event. The difference is the real cost - and it's free, because both figures are already in Claude's output stream.</p>
       <p>The median of the last 20 samples lives in <code>~/.claude/nightshift-state.json</code>, so from your second run onward the arithmetic is calibrated to your actual workload instead of an assumption. Until then a conservative 8% placeholder is used, and the log says so:</p>
       <pre><code>Window cost   : ~8.0% of weekly (estimated, no samples yet)
 ...
 [budget] window 1 cost 6.4% of the weekly pool (estimate now 6.4% from 1 sample(s))</code></pre>
-      <p>Samples that can't be real are discarded — a negative delta means the weekly window reset mid-run. Delete the state file to start over.</p>
+      <p>Samples that can't be real are discarded - a negative delta means the weekly window reset mid-run. Delete the state file to start over.</p>
     </section>
 
     <section id="banner">
@@ -601,7 +601,7 @@ claude-nightshift <span class="flg">-t</span> 100 <span class="flg">--week-of</s
   Window budget : 2 x 5h window(s) at ~6.4%/window (measured)
   Run ceiling   : stop before 7-day usage reaches 39.3%
 Gate open: 7-day usage 22.0%, run ceiling 39.3%, window 1/2</code></pre>
-      <p>The first <code>Window budget</code> line is what you asked for; the second is what it worked out to once real usage was read. <code>Run ceiling</code> is the number actually enforced — always the <em>lower</em> of your threshold and the auto allowance.</p>
+      <p>The first <code>Window budget</code> line is what you asked for; the second is what it worked out to once real usage was read. <code>Run ceiling</code> is the number actually enforced - always the <em>lower</em> of your threshold and the auto allowance.</p>
 
       <h3>Why it stopped</h3>
       <div class="tablewrap">
@@ -618,7 +618,7 @@ Gate open: 7-day usage 22.0%, run ceiling 39.3%, window 1/2</code></pre>
             <tr data-sev="budget">
               <td>7-day usage X% is at or above the run ceiling Y%</td>
               <td><span class="sev sev-budget">budget</span></td>
-              <td>This run's <code>auto</code> allowance is gone. The week isn't — a new run gets a fresh share.</td>
+              <td>This run's <code>auto</code> allowance is gone. The week isn't - a new run gets a fresh share.</td>
             </tr>
             <tr data-sev="stop">
               <td>7-day usage X% is at or above the threshold Y%</td>
@@ -631,7 +631,7 @@ Gate open: 7-day usage 22.0%, run ceiling 39.3%, window 1/2</code></pre>
               <td><code>--no-overshoot</code> declined to start a window that wouldn't fit.</td>
             </tr>
             <tr data-sev="budget">
-              <td>5-hour window is X% spent … Waiting for it to reset</td>
+              <td>5-hour window is X% spent ... Waiting for it to reset</td>
               <td><span class="sev sev-budget">wait</span></td>
               <td>Not a stop. The next window is worth more than the minutes left in this one.</td>
             </tr>
@@ -696,7 +696,7 @@ Gate open: 7-day usage 22.0%, run ceiling 39.3%, window 1/2</code></pre>
 
     <section id="context">
       <h2>Resuming, and how context survives</h2>
-      <p>On each limit hit nightshift resumes automatically. The first <code>--compress-after</code> resumes (default 3) continue the real conversation by session id, carrying full history. After that it starts fresh sessions seeded with the original task plus a progress summary Claude writes to <code>.nightshift-status.md</code> before each session ends — which keeps context from growing without bound across a long night.</p>
+      <p>On each limit hit nightshift resumes automatically. The first <code>--compress-after</code> resumes (default 3) continue the real conversation by session id, carrying full history. After that it starts fresh sessions seeded with the original task plus a progress summary Claude writes to <code>.nightshift-status.md</code> before each session ends - which keeps context from growing without bound across a long night.</p>
       <pre><code>claude-nightshift <span class="flg">--compress-after</span> 2 <span class="cmt">"very large refactor"</span></code></pre>
       <p class="note">Commit <code>.nightshift-status.md</code> or add it to <code>.gitignore</code>. It's the handoff between sessions and gets rewritten constantly.</p>
 
@@ -710,7 +710,7 @@ claude-nightshift <span class="flg">-w</span> 1 <span class="flg">--session-file
 
       <h3>Model and effort</h3>
       <pre><code>claude-nightshift <span class="flg">-m</span> opus <span class="flg">-e</span> medium <span class="cmt">"long refactor"</span></code></pre>
-      <p><code>-e/--effort</code> takes <code>low|medium|high|xhigh|max</code>. Lower effort spends fewer thinking tokens, so more work fits inside one 5-hour window — often a better trade than a bigger budget.</p>
+      <p><code>-e/--effort</code> takes <code>low|medium|high|xhigh|max</code>. Lower effort spends fewer thinking tokens, so more work fits inside one 5-hour window - often a better trade than a bigger budget.</p>
 
       <h3>Bounded sessions</h3>
       <pre><code>claude-nightshift <span class="flg">--max-turns</span> 50 <span class="cmt">"fix all lint errors"</span></code></pre>
@@ -750,10 +750,10 @@ claude-nightshift <span class="flg">-w</span> 1 <span class="flg">--session-file
             <tr><td><code>--task-budget</code></td><td>off</td><td>The task may spend this % of the week, over all its runs; then exit 7.</td></tr>
             <tr><td><code>--use-leftover</code></td><td>off</td><td>With <code>--task-budget</code>: go on with the released part of the reserve, or with <code>--keep</code> while there is room below the line.</td></tr>
             <tr><td><code>--limits-file</code></td><td>-</td><td>JSON with limits that are read again before and during sessions.</td></tr>
-            <tr><td><code>-m, --model</code></td><td>—</td><td><code>opus</code>, <code>sonnet</code>, <code>haiku</code>, <code>fable</code>, or a full model id.</td></tr>
-            <tr><td><code>-e, --effort</code></td><td>—</td><td><code>low</code> … <code>max</code>. Lower fits more work in a window.</td></tr>
+            <tr><td><code>-m, --model</code></td><td>-</td><td><code>opus</code>, <code>sonnet</code>, <code>haiku</code>, <code>fable</code>, or a full model id.</td></tr>
+            <tr><td><code>-e, --effort</code></td><td>-</td><td><code>low</code> ... <code>max</code>. Lower fits more work in a window.</td></tr>
             <tr><td><code>-r, --max-retries</code></td><td>10</td><td>Resume attempts across limits and turn caps. With <code>-w</code>, waits for a reset do not count. Nor do waits for an API that is down, which end after an hour.</td></tr>
-            <tr><td><code>--max-turns</code></td><td>—</td><td>Turn cap per session. Resumable, not an error.</td></tr>
+            <tr><td><code>--max-turns</code></td><td>-</td><td>Turn cap per session. Resumable, not an error.</td></tr>
             <tr><td><code>--compress-after</code></td><td>3</td><td>Resumes before switching to compressed context.</td></tr>
             <tr><td><code>--usage-max-age</code></td><td>120</td><td>Seconds a stream usage reading stays fresh.</td></tr>
             <tr><td><code>--allow-unknown-usage</code></td><td>off</td><td>Run even when usage can't be read.</td></tr>
@@ -772,16 +772,16 @@ claude-nightshift <span class="flg">-w</span> 1 <span class="flg">--session-file
           </tbody>
         </table>
       </div>
-      <p class="note"><strong><code>--hard-stop</code> is off for a reason.</strong> By default the threshold is a gate checked <em>before</em> a session starts, and a session already running always finishes. <code>--hard-stop</code> restores the old behaviour of polling and killing mid-session — which loses unsaved work and stops the status file being written, breaking the compressed-resume handoff.</p>
+      <p class="note"><strong><code>--hard-stop</code> is off for a reason.</strong> By default the threshold is a gate checked <em>before</em> a session starts, and a session already running always finishes. <code>--hard-stop</code> restores the old behaviour of polling and killing mid-session - which loses unsaved work and stops the status file being written, breaking the compressed-resume handoff.</p>
     </section>
 
     <section id="sources">
       <h2>Where the numbers come from</h2>
       <p>In priority order. None of these spend tokens.</p>
       <ol>
-        <li><strong>The <code>rate_limit_event</code> in Claude's own output stream</strong> — free, already there, carries both windows and the exact reset time.</li>
-        <li><strong><code>api.anthropic.com/api/oauth/usage</code></strong> — one ~0.5s request using the OAuth token Claude Code keeps in <code>~/.claude/.credentials.json</code>. The same endpoint <code>/usage</code> uses.</li>
-        <li><strong><code>cclimits --claude --json</code></strong> — fallback only, if both above fail.</li>
+        <li><strong>The <code>rate_limit_event</code> in Claude's own output stream</strong> - free, already there, carries both windows and the exact reset time.</li>
+        <li><strong><code>api.anthropic.com/api/oauth/usage</code></strong> - one ~0.5s request using the OAuth token Claude Code keeps in <code>~/.claude/.credentials.json</code>. The same endpoint <code>/usage</code> uses.</li>
+        <li><strong><code>cclimits --claude --json</code></strong> - fallback only, if both above fail.</li>
       </ol>
       <p>A typical overnight run makes one request at startup and one after each 5-hour wait. Everything else is read out of the stream.</p>
     </section>
