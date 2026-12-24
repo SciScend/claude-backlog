@@ -28,6 +28,9 @@ const memory = {
   },
 };
 
+// How a scroll that a script starts goes: at once when the system asks for less motion.
+const gliding = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth");
+
 const isPhone = () => matchMedia("(max-width: 860px)").matches;
 
 // --- texts ------------------------------------------------------------------

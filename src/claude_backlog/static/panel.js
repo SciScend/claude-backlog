@@ -364,7 +364,7 @@ async function doAction(id, name) {
   if (name === "conflict") {
     if (!(await opened(id, "overview"))) return null;
     const part = $("#panel .part-merge");
-    if (part) part.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (part) part.scrollIntoView({ behavior: gliding(), block: "start" });
     return null;
   }
   if (name === "write") {

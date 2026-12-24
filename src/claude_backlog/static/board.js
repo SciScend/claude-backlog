@@ -223,7 +223,7 @@ function renderColTabs(counts) {
 function showColumn(status, smooth = true) {
   const board = $("#board");
   const col = $(`[data-col="${status}"]`, board);
-  board.scrollTo({ left: col.offsetLeft - (board.clientWidth - col.offsetWidth) / 2, behavior: smooth && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "instant" });
+  board.scrollTo({ left: col.offsetLeft - (board.clientWidth - col.offsetWidth) / 2, behavior: smooth ? gliding() : "instant" });
 }
 
 function markColumn(status) {
@@ -233,7 +233,7 @@ function markColumn(status) {
     tab.setAttribute("aria-current", now);
     if (now) {
       const box = $("#col-tabs");
-      box.scrollTo({ left: tab.offsetLeft - (box.clientWidth - tab.offsetWidth) / 2, behavior: "smooth" });
+      box.scrollTo({ left: tab.offsetLeft - (box.clientWidth - tab.offsetWidth) / 2, behavior: gliding() });
     }
   }
 }

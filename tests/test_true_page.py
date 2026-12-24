@@ -6,6 +6,7 @@ import shutil
 
 import pytest
 
+from claude_backlog.server import STATIC
 from page import run_page
 from test_server import client  # noqa: F401 (a fixture)
 from test_typed_text import board  # noqa: F401 (a fixture)
@@ -342,3 +343,25 @@ names.push($$("dialog").every((d) => d.getAttribute("aria-labelledby")
   || d.getAttribute("aria-label")));
 return names;""")
     assert names == ["Keys", "Sure?", "Run again with a note", True]
+
+
+# --- reduced motion -------------------------------------------------------------------
+
+
+def test_only_one_place_decides_whether_a_scroll_glides():
+    found = [(path.name, line.strip()) for path in sorted(STATIC.glob("*.js"))
+             for line in path.read_text(encoding="utf-8").splitlines()
+             if '"smooth"' in line]
+    assert [name for name, _ in found] == ["core.js"], found
+
+
+@pytest.mark.parametrize("reduce, behavior", [("true", "instant"), ("false", "smooth")])
+def test_show_at_a_conflict_heeds_reduced_motion(board, reduce, behavior):  # noqa: F811
+    assert page(board, f"""
+globalThis.matchMedia = (query) => ({{ matches: query.includes("reduce") && {reduce} }});
+change(one, {{ status: "done", conflicts: [{{ with: "main", files: ["a"] }}] }});
+await update();
+const how = [];
+Object.getPrototypeOf($("#panel")).scrollIntoView = (o) => how.push(o.behavior);
+await doAction(one, "conflict");
+return how.filter(Boolean);""") == [behavior]

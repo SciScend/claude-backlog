@@ -358,7 +358,7 @@ function setupStats() {
       e.preventDefault();
       const about = $("#what-it-costs");
       if (about) {
-        about.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        about.scrollIntoView({ block: "nearest", behavior: gliding() });
         about.focus({ preventScroll: true });
       }
       return undefined;
