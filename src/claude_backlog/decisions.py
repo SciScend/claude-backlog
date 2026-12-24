@@ -10,6 +10,8 @@ from functools import lru_cache
 from typing import NamedTuple
 
 from markdown_it import MarkdownIt
+from markdown_it.common.utils import escapeHtml
+from markdown_it.renderer import RendererHTML
 
 from claude_backlog import db
 
@@ -17,7 +19,63 @@ __all__ = ["Question", "Report", "is_old", "render", "settle", "settled", "split
 
 QUESTIONS, CHOICES = "decisions for me", "choices made"
 
-_markdown = MarkdownIt("commonmark", {"html": False, "linkify": False}).enable("table")
+
+class _Renderer(RendererHTML):
+    """A report neither leads away from the board nor loads anything (design section 3,
+    Overview). Only the HTML differs: the tokens, and so the keys of
+    the questions, stay as they are."""
+
+    def link_open(self, tokens, idx, options, env):
+        return _new_tab(tokens[idx].attrs) if _opens(tokens[idx].attrs["href"]) else ""
+
+    def link_close(self, tokens, idx, options, env):
+        start = _link_around(tokens, idx)
+        href = tokens[start].attrs["href"]
+        if _opens(href):
+            return "</a>"
+        return _pointing("".join(t.content for t in tokens[start:idx]), href)
+
+    def image(self, tokens, idx, options, env):
+        src = tokens[idx].attrs["src"]
+        if src.startswith("data:"):  # it is in the report itself
+            return super().image(tokens, idx, options, env)
+        alt = self.renderInlineAsText(tokens[idx].children, options, env)
+        around = _link_around(tokens, idx)
+        if around is not None and _opens(tokens[around].attrs["href"]):
+            return escapeHtml(alt or src)  # no link inside a link
+        if _opens(src):
+            return f"{_new_tab({'href': src})}{escapeHtml(alt or src)}</a>"
+        return escapeHtml(alt) + _pointing(alt, src)
+
+
+def _opens(href) -> bool:
+    """Is it an address of its own, not one inside the board's?"""
+    return href.lower().startswith(("http://", "https://", "mailto:"))
+
+
+def _new_tab(attrs) -> str:
+    attrs = {**attrs, "target": "_blank", "rel": "noopener noreferrer"}
+    return "<a" + "".join(f' {k}="{escapeHtml(str(v))}"' for k, v in attrs.items()) + ">"
+
+
+def _pointing(label, href) -> str:
+    """Where a link that is only text points, unless its label says it."""
+    href = _markdown.normalizeLinkText(href)
+    return f" ({escapeHtml(href)})" if href and href != label else ""
+
+
+def _link_around(tokens, idx) -> int | None:
+    """The start of the link that the token is in, or that it closes."""
+    for i in range(idx - 1, -1, -1):
+        if tokens[i].type == "link_open":
+            return i
+        if tokens[i].type == "link_close":
+            return None
+    return None
+
+
+_markdown = MarkdownIt("commonmark", {"html": False, "linkify": False},
+                       renderer_cls=_Renderer).enable("table")
 
 # A number or marks before the name of a section, and what else its heading says.
 _HEADING = re.compile(rf"[\s*_`]*(?:\d+[.)]\s*)?[\s*_`]*({QUESTIONS}|{CHOICES})"

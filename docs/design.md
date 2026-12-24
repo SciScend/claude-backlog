@@ -613,7 +613,10 @@ tab that needs a fact of another one links to it.
   - for a task that has not started, the files it shares with other unmerged
     tasks, with "Start after it";
   - `SUMMARY.md` rendered, when there is one, without what the Choices tab shows.
-    What only I can do ("## Only you can do") stays here;
+    What only I can do ("## Only you can do") stays here. A report, here and in
+    the other places, neither leads away from the board nor loads anything: a web
+    link opens in a new tab, a link to a file is text with its path, and an image
+    is a link (one that is in the report itself, as `data:`, is shown);
   - **Steps**: the list of the task's steps, with ticks at the finished ones and
     a mark at the current one while the task runs. Steps that are open after the
     end stay open. While a task runs without a list it says "No steps yet".

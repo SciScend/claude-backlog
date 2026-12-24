@@ -519,8 +519,12 @@ in mind when you write tasks.
   outline of the project that the board puts in the request.
 - The board listens on `127.0.0.1` only and refuses requests from other web
   pages, because anyone who can use it can make Claude run commands.
+- A task's report loads nothing from the network when you open it: its images
+  are links, and its web links open in a new tab.
 - Phone access goes through `tailscale serve` to your own devices, and only
-  the Tailscale login set in Settings gets in. Never expose the board with
+  the Tailscale login set in Settings gets in, at the computer's own address
+  (`https://<machine>.<tailnet>.ts.net`): requests under any other name are
+  refused, so no web page can read the board through the phone port. Never expose the board with
   Tailscale Funnel or an open port.
 
 ## Commands

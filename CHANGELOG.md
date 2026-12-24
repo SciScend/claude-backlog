@@ -36,7 +36,10 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 - An empty field in Settings means the default, and names it. The database stores only
   values of your own, so a new default in an update reaches every setting you left alone.
 - On a phone: one column at a time, large buttons in place of dragging, and access
-  through `tailscale serve`, limited to one Tailscale login.
+  through `tailscale serve`, limited to one Tailscale login and to the computer's
+  `.ts.net` address, so no web page can read the board through the phone port.
+- A task's report neither leads away from the board nor loads anything: web links open
+  in a new tab, links to files are text with their path, and images are links.
 - Plain HTML, CSS and JavaScript without a build step, with one script for each view.
   Its two typefaces are part of the package; nothing is loaded from elsewhere. After
   an update the browser loads the new files by itself.

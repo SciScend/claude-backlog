@@ -271,3 +271,54 @@ def test_a_database_of_the_previous_version(tmp_path):
     decisions.settle(conn, "t", "k", True)
     assert decisions.settled(conn, "t") == {"k"}
     conn.close()
+
+
+NEW_TAB = 'target="_blank" rel="noopener noreferrer"'
+
+
+@pytest.mark.parametrize("text, html", [
+    # A web link opens in a new tab.
+    ("[site](https://a.example/x)", f'<a href="https://a.example/x" {NEW_TAB}>site</a>'),
+    ("<HTTP://a.example>", f'<a href="HTTP://a.example" {NEW_TAB}>HTTP://a.example</a>'),
+    ('[*b*][r]\n\n[r]: https://a.example "T"',
+     f'<a href="https://a.example" title="T" {NEW_TAB}><em>b</em></a>'),
+    ("[me](mailto:me@example.com)", f'<a href="mailto:me@example.com" {NEW_TAB}>me</a>'),
+    # Any other one would leave the board: it is text, with where it points.
+    ("[the notes](docs/notes.md)", "the notes (docs/notes.md)"),
+    ("[`docs/a b.md`](<docs/a b.md>)", "<code>docs/a b.md</code>"),
+    ("[**up**](/api/state)", "<strong>up</strong> (/api/state)"),
+    ("[x](//a.example/<b>)", "x (//a.example/&lt;b&gt;)"),
+    ("[x](http:notes.md)", "x (http:notes.md)"),
+    ("[x](file:///etc/hosts) [y]()", "[x](file:///etc/hosts) y"),
+    # An image is a link, so nothing is loaded before it is opened.
+    ("![a *shot*](https://a.example/x.png)",
+     f'<a href="https://a.example/x.png" {NEW_TAB}>a shot</a>'),
+    ("![](https://a.example/x.png)",
+     f'<a href="https://a.example/x.png" {NEW_TAB}>https://a.example/x.png</a>'),
+    ("![shot](x.png)", "shot (x.png)"),
+    ("[![state](https://a.example/x.png)](https://b.example)",
+     f'<a href="https://b.example" {NEW_TAB}>state</a>'),
+    ("[![](https://a.example/x.png)](https://b.example)",
+     f'<a href="https://b.example" {NEW_TAB}>https://a.example/x.png</a>'),
+    ("[![shot](https://a.example/x.png)](x.md)",
+     f'<a href="https://a.example/x.png" {NEW_TAB}>shot</a> (x.md)'),
+    # One that is in the report itself loads nothing.
+    ("![dot](data:image/png;base64,AAAA)",
+     '<img src="data:image/png;base64,AAAA" alt="dot" />'),
+])
+def test_links_and_images_of_a_report(text, html):
+    assert decisions.render(text) == f"<p>{html}</p>\n"
+    report = decisions.split(f"{text}\n\n## Choices made\n\n{text}\n")
+    assert report.rest == report.choices == f"<p>{html}</p>\n"
+
+
+def test_the_page_gets_a_report_that_loads_nothing(client, plain_dir):  # noqa: F811
+    task = post(client, "/api/tasks", {"prompt": "p", "project_dir": str(plain_dir)}).json()
+    task = task.get("task", task)
+    folder = paths.task_dir(task["id"])
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "SUMMARY.md").write_text(
+        "[the notes](docs/notes.md) ![shot](https://a.example/x.png)\n", encoding="utf-8")
+    html = client.get(f"/api/tasks/{task['id']}").json()["summary_html"]
+    assert "the notes (docs/notes.md)" in html
+    assert "<img" not in html and f'<a href="https://a.example/x.png" {NEW_TAB}>' in html
