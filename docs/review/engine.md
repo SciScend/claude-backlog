@@ -764,16 +764,19 @@ def test_e12(monkeypatch):
 
 ## Findings: low
 
-### E30. A clock that was wrong once keeps tasks from asking for the usage
+### E30. A clock that was wrong once blocks the reading of the usage and the statistics
 
 - **Severity**: low. **Status**: confirmed.
-- **Where**: `nightshift/src/claude_nightshift/ledger.py:612` (`now - claimed_at < interval`).
+- **Where**: `nightshift/src/claude_nightshift/ledger.py:612` (`now - claimed_at < interval`);
+  `src/claude_backlog/stats.py:111` (`KeyError` for a day after today).
 - **How to see it**: a request is claimed while the clock is 3 days ahead; the clock is
   corrected. No run may ask the usage endpoint until those 3 days have passed (0 claims in
   the next 33 hours of the test). The figures of Claude's own stream still come in, so the
-  ceilings work with fewer readings.
-- **Suggested fix**: ignore times in the future, here and in `last["at"]`. Test: a claim in
-  the future does not count.
+  ceilings work with fewer readings. In the same way an attempt that ended "in the future"
+  makes the request for the statistics fail until that day has come.
+- **Suggested fix**: ignore times in the future, here and in `last["at"]`, and count such an
+  attempt for today. Test: a claim in the future does not count; statistics with an attempt
+  of the day after tomorrow.
 - **Size of the fix**: small.
 
 ### E31. A reading that is 6 points lower than the last one sets all task budgets to 0
@@ -915,8 +918,8 @@ Content-Security-Policy. No command goes through a shell; titles reach git only 
 message of a commit. NaN, negative and huge numbers are refused; a number as the title gives
 500 instead of 400. Tokens do not appear in the logs that were made; prompts do.
 
-**The tests.** Read the names of all tests and the bodies of those next to a finding. Then
-broke 18 guards one at a time in copies of the repository and ran the tests: E35 has those
+**The tests.** Read the names of all tests, but only a part of their bodies. Then broke 18
+guards one at a time in copies of the repository and ran the tests: E35 has those
 that nobody noticed. Timing: up to ten test runs side by side on 14 cores made no test
 fail that should pass, so the fixed waits (`sleep`, up to 1.2 seconds) in
 `test_side_by_side.py`, `test_windows.py` and `test_runner.py` have room.
@@ -927,4 +930,5 @@ real phone and Tailscale, macOS and Windows.
 **Result of the checks** at `99179d9`: `uv run pytest -q`: 1189 passed in 379 seconds, and
 again at the end, in ten parts side by side: 1189 passed, the longest in 60 seconds.
 `uv run ruff check src tests nightshift`: "All checks passed!". The 14 tests of this report
-pass, so the findings E1 to E12 are as described.
+pass, so E1 to E11 are as described; for E12 that shows only what the board makes of the
+answer.
