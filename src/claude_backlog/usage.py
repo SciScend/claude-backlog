@@ -208,7 +208,7 @@ class RunsCache:
 
     def get(self) -> dict:
         with self._lock:
-            if time.time() - self.read_at > self.max_age:
+            if not 0 <= time.time() - self.read_at <= self.max_age:
                 self.read_at = time.time()
                 value = self.reader()
                 if value != self.value:
@@ -233,7 +233,9 @@ class UsageCache:
     def get(self, force=False) -> dict:
         with self._lock:
             now = time.time()
-            if force or now - self.read_at > self.max_age or self._changed(now):
+            # A time still to come is from when the clock was wrong.
+            fresh = 0 <= now - self.read_at <= self.max_age
+            if force or not fresh or self._changed(now):
                 self._read()
             return {"usage": self.value, "error": self.error, "read_at": self.read_at}
 

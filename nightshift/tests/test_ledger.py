@@ -151,6 +151,26 @@ def test_without_a_reset_time_a_large_drop_is_a_new_week(before, after):
     assert a.week()["keys"]["a"]["spent"] == 0
 
 
+def test_times_noted_while_the_clock_was_wrong_do_not_count():
+    clock = Clock()
+    a, b = Ledger("a", clock=clock), Ledger("b", clock=clock)
+    clock.now += 3 * 86400
+    assert a.claim_request(120)
+    clock.now -= 3 * 86400
+    assert b.claim_request(120), "the claim is still to come"
+    assert not a.claim_request(120), "this one counts"
+
+    clock.now += 3 * 86400
+    a.observe(reading(40))
+    clock.now -= 3 * 86400 - 200
+    assert b.recent_reading(120) is None, "nobody knows how old it is"
+    # Claude's stream goes on, but the answer to a request is still to come.
+    a.observe(Usage(weekly_pct=41.0, weekly_resets=RESETS, source="stream"))
+    assert b.recent_reading(120).weekly_pct == 41
+    assert b.recent_reading(120).five_hour_pct is None
+    assert b.claim_request(120)
+
+
 def test_finished_runs_take_no_share_and_are_listed_as_finished():
     a, b = Ledger("a"), Ledger("b")
     a.start()

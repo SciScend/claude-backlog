@@ -6,6 +6,7 @@ import pytest
 
 from claude_backlog.usage import (
     PROTOCOL,
+    RunsCache,
     UsageCache,
     events_path,
     protocol_problem,
@@ -122,3 +123,15 @@ def test_the_usage_is_read_again_when_another_part_of_the_week_is_kept(monkeypat
     cache.get()
     cache.get()
     assert len(reads) == 2
+
+
+def test_figures_read_while_the_clock_was_wrong_are_read_again(monkeypatch):
+    usage, runs = UsageCache(), RunsCache(reader=lambda: reads.append("runs") or {})
+    reads = []
+    monkeypatch.setattr(usage, "_read", lambda: reads.append("usage"))
+    usage.read_at = runs.read_at = time.time() + 3 * 86400
+    usage.get()
+    runs.get()
+    assert reads == ["usage", "runs"]
+    runs.get()
+    assert reads == ["usage", "runs"], "and then as seldom as before"

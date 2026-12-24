@@ -380,17 +380,23 @@ def read_runs(path=None, agent=None) -> dict:
     return out
 
 
+def _within(then, now, seconds) -> bool:
+    """Was ``then`` less than ``seconds`` ago? A time that is still to come was
+    noted while the clock was wrong and says nothing."""
+    return then is not None and 0 <= now - then < seconds
+
+
 def reading_as_usage(last, now, max_age, with_window=False):
     """A ledger's last reading as a Usage, or None when it is older than
-    ``max_age`` seconds or about a week or window that is over.
+    ``max_age`` seconds, from a time that is still to come, or about a week or window that is over.
     ``with_window``: it must have a 5-hour figure as well."""
     from claude_nightshift.usage import Usage
 
-    if not last or now - last["at"] > max_age:
+    if not last or not 0 <= now - last["at"] <= max_age:
         return None
     five_at = last.get("five_hour_at")
     five = last.get("five_hour_pct")
-    if five is not None and now - five_at > max_age:
+    if five is not None and not 0 <= now - five_at <= max_age:
         five = None
     for resets in (last.get("weekly_resets"), five is not None
                    and last.get("five_hour_resets")):
@@ -608,10 +614,11 @@ class Ledger:
         def change(data, run):
             nonlocal claimed
             now = self.clock()
-            last = data.get("last")
-            if last and now - min(last["at"], last.get("asked_at", 0.0)) < interval:
+            last = data.get("last") or {}
+            if (_within(last.get("at"), now, interval)
+                    and _within(last.get("asked_at"), now, interval)):
                 return
-            if now - data.get("claimed_at", float("-inf")) < interval:
+            if _within(data.get("claimed_at"), now, interval):
                 return
             data["claimed_at"] = now
             claimed = True

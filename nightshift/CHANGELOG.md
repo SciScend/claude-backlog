@@ -11,6 +11,8 @@
   also when the computer slept meanwhile. Before, it got longer by the time it slept.
 - A weekly figure more than 5 points lower than the last one is no longer taken for a new
   week when both have the same reset time. It set what every task had spent to 0.
+- Times in the ledger that are still to come, from when the clock was wrong, no longer
+  count. Before, no run asked for the usage until they had passed.
 - An agent never works on without nightshift:
   - Output that is not UTF-8, or half an emoji in the agent's JSON, no longer ends
     the run. When reading the output fails all the same, the agent is ended too.
