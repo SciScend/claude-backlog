@@ -108,7 +108,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="stop the running tasks too (they go back to the queue)")
     p = sub.add_parser("pause", help="stop one running task now and put it on hold")
     p.add_argument("task_id")
-    p = sub.add_parser("resume", help="put a paused task back at the top of the queue "
+    p = sub.add_parser("resume", help="put a paused task back at the top of its priority "
                        "and start the queue if it is idle")
     p.add_argument("task_id")
 
@@ -316,7 +316,7 @@ def cmd_pause(args, conn) -> int:
 def cmd_resume(args, conn) -> int:
     result = _api("POST", f"/api/tasks/{args.task_id}/action", {"action": "resume"})
     print("Resumed: the queue started." if result.get("started")
-          else "Back at the top of the queue.")
+          else "Back at the top of its priority.")
     return 0
 
 

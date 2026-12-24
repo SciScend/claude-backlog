@@ -188,14 +188,14 @@
           </div>
           <p class="hint">An attempt of a task that did not finish (a limit, its windows or
             budget used up, paused or stopped) continues the Claude session the previous attempt
-            left, so the agents it started can be continued too. A task's "Start fresh" starts
+            left, so the agents it started can be continued too. A task's "Start fresh next time", under More, starts
             its next attempt in a new session; so does a change of its prompt. A task can
             override this in its own settings.</p>
         </fieldset>
         <fieldset class="card-box">
           <legend>When I am away</legend>
           <div class="fields">
-            <label>Start the queue when I am away
+            <label>Start when I am away
               <select name="away_enabled"><option value="">Default</option><option value="true">On</option>
                 <option value="false">Off</option></select></label>
             <label>Away means the screensaver has been on for, minutes <input name="away_minutes" type="number" min="1"></label>
@@ -222,8 +222,8 @@
                 <option value="auto">Decide itself</option>
                 <option value="ask">Stop and ask me</option></select></label>
           </div>
-          <p class="hint">For tasks that do not say it themselves. "Default" is what Claude
-            Code's own settings say. A task for "Either" moves to the
+          <p class="hint">For tasks that do not say it themselves. For Model and Effort, "Default" is
+            what the agent's own settings say. A task for "Either" moves to the
             other agent when its agent's week is used up. The model is only for the agent
             that has it; the other one starts with its own default.</p>
           <p class="hint">Decide itself: the task makes every choice alone and reports it. Stop and
@@ -343,7 +343,7 @@
         <label for="description">What should Claude do?</label>
         <textarea id="description" name="description" rows="7"
           placeholder="In your own words. For example: the import page is slow with big files; make it faster without changing the file format."></textarea>
-        <small class="hint">After Add, Claude writes the prompt from this in the background, usually in 10 to 20 seconds. You can read and change it on the card.</small>
+        <small class="hint">Claude writes the prompt from this in the background, usually in 10 to 20 seconds after you add the task. You can read and change it in the tab Prompt of the task.</small>
       </div>
       <div class="fields">
         <fieldset class="segmented">
@@ -392,7 +392,7 @@
           <label>Max 5-hour windows <input name="max_windows" type="number" min="1" placeholder="Default" title="How many 5-hour windows the task may use in all. If it is not finished after the last one, it goes to Needs attention and the next task starts."></label>
           <label>Continue the previous session
             <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is what Settings say"><option value="">Default</option>
-              <option value="yes">Yes</option><option value="no">No</option></select></label>
+              <option value="yes">On</option><option value="no">Off</option></select></label>
         </div>
       </details>
     </div>

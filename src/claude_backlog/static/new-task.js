@@ -175,7 +175,7 @@ async function openNewTask(status) {
   form.max_windows.placeholder = defaultLabel(s.max_windows);
   form.agent.options[0].textContent = defaultLabel(AGENT_NAMES[s.default_agent]);
   form.decision_mode.options[0].textContent = defaultLabel(DECISION_NAMES[s.decision_mode]);
-  form.resume_session.options[0].textContent = defaultLabel(s.resume_session ? "yes" : "no");
+  form.resume_session.options[0].textContent = defaultLabel(s.resume_session ? "on" : "off");
   updateSubmitLabel();
   $("#project-info").textContent = "";
   $("#base-branch-wrap").hidden = true;

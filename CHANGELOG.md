@@ -6,6 +6,10 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 
 ### The board
 
+- The words say what happens: Resume puts a task at the top of its priority, Top and
+  Run also give it High priority, "Start when I am away" has one name, a session is
+  continued On or Off in Settings and in a task alike, and dates are English whatever
+  the language of the browser.
 - A page in the browser with a menu and six views, in a dark and a light theme:
   **Board**, **List** (all tasks in a table, also the archived ones, with actions
   for several at once), **Inbox** (questions and failed tasks that wait

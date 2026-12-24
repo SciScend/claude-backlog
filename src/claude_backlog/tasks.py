@@ -472,7 +472,8 @@ def _update(conn, task, changes, project) -> None:
     the columns of a new project folder."""
     if task["status"] == "running" and set(changes) - RUNNING_EDITABLE:
         raise TaskError("the task is running; stop it before editing (only its "
-                        "weekly budget and 5-hour windows can change while it runs)")
+                        "weekly budget, 5-hour windows and 'Use what I leave unused' "
+                        "can change while it runs)")
     if task["status"] == "drafting" and {"title", "prompt"} & set(changes):
         raise TaskError("Claude is still writing the prompt; edit it once the draft "
                         "is done")

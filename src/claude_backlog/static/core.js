@@ -86,14 +86,14 @@ function left(seconds) {
 }
 
 function clockTime(ts, seconds = false) {
-  return new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", ...(seconds && { second: "2-digit" }), hourCycle: "h23" });
+  return new Date(ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...(seconds && { second: "2-digit" }), hourCycle: "h23" });
 }
 
 function when(ts) {
   if (!ts) return "";
   const d = new Date(ts * 1000);
   if (d.toDateString() === new Date().toDateString()) return clockTime(ts);
-  return `${d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })} ${clockTime(ts)}`;
+  return `${d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })} ${clockTime(ts)}`;
 }
 
 // Shorter, for a card and a table: the time today, else the day.
@@ -102,7 +102,7 @@ function whenShort(ts) {
   const d = new Date(ts * 1000);
   const now = new Date();
   if (d.toDateString() === now.toDateString()) return clockTime(ts);
-  return d.toLocaleDateString([], { day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() && { year: "numeric" }) });
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() && { year: "numeric" }) });
 }
 
 function nowSeconds() {

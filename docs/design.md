@@ -1152,8 +1152,8 @@ description: these come with the detail of a task (`GET /api/tasks/{id}`).
 **Several at once**: the box of a row, or the one in the head for all rows that
 the filters show (Shift selects a range). Then a bar offers Run, Queue, Hold,
 Priority, Archive and Delete, each with the number of selected tasks that it is
-for; what is for none of them is absent. Run puts them at the top of the queue
-in the order of the table and starts the queue. Delete asks first. When Archive
+for; what is for none of them is absent. Run puts them at the top of the queue,
+with High priority, in the order of the table and starts the queue. Delete asks first. When Archive
 or Delete would lose work in some of the worktrees (section 6, "After a task"),
 one question names it for all of them; without my OK those stay. When it did
 not work for some, the message says for which and why; those stay selected.
@@ -1266,7 +1266,7 @@ Older defaults among them cannot be told from chosen values, and stay.
   default on): an attempt of an unfinished task continues the Claude session the
   previous attempt left (section 6, "Continuing the session"). Off: every
   attempt starts a fresh session. A task can override it (its own "Continue the
-  previous session": Default, Yes or No).
+  previous session": Default, On or Off).
 - **When I am away**: start the queue, on/off (default on), after how many
   minutes of screensaver (default 15), what this computer reports; and, when I
   come back to a run that started by itself: stop it now (default) or let the
@@ -1295,7 +1295,7 @@ commands find it there (section 2, "One service for each data folder").
 ### Cmd/Ctrl+K and the keys
 
 Cmd/Ctrl+K opens a field over the page that finds actions and tasks as I type:
-New task; Run now, or Stop after this task; Start when away on or off; the first item
+New task; Run now, or Stop after this task; Start when I am away on or off; the first item
 of the Inbox; the theme; a project; the six views; and tasks by number, title,
 project or branch, archived ones too. The projects are above the views, which the
 menu already shows. The arrow keys choose, Enter does it.
@@ -2870,7 +2870,7 @@ claude-backlog list [-a] [-C DIR]    the queue in run order, plus running and at
 claude-backlog go [--until HH:MM]    same as Run now; ends with 1 when the queue does not run
 claude-backlog stop [--now]          stop after the running tasks, or now
 claude-backlog pause ID              stop one running task now and put it on hold
-claude-backlog resume ID             back to the top of the queue; starts the queue if idle
+claude-backlog resume ID             back to the top of its priority; starts the queue if idle
 claude-backlog export ID             write the task as a task file
 claude-backlog report                print the latest run report
 claude-backlog template              print the prompt template (the /backlog skill follows it)

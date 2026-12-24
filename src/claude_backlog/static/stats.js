@@ -129,7 +129,7 @@ function totalsHtml({ totals, before, days }) {
 }
 
 const FIVE_HOURS = 5 * 3600;
-const dateOf = (ts) => new Date(ts * 1000).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+const dateOf = (ts) => new Date(ts * 1000).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 
 // The week that goes on, in 5-hour windows: of the tasks and of everything else.
 function weekHtml(week, both) {
@@ -164,7 +164,7 @@ function scaleOf(most) {
 }
 
 const dayOf = (iso) => new Date(`${iso}T12:00:00`);
-const dayName = (iso, long) => dayOf(iso).toLocaleDateString([], { ...(long && { weekday: "short" }), day: "numeric", month: "short" });
+const dayName = (iso, long) => dayOf(iso).toLocaleDateString("en-GB", { ...(long && { weekday: "short" }), day: "numeric", month: "short" });
 
 // Columns with a scale. `columns`: {value, label, tip}, the value null when it is not
 // known, and with a `date` for a second line under the label. `line`: a limit {value, name}.

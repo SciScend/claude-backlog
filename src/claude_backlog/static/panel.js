@@ -878,7 +878,7 @@ function settingsFieldsHtml(t) {
     <div class="fields even">
       <label>Priority <select name="priority" ${off}>${opt("1", "High", t.priority)}${opt("2", "Normal", t.priority)}${opt("3", "Low", t.priority)}</select></label>
       <label class="two">Decisions <select name="decision_mode" ${off}>${opt("", `Default (${DECISION_NAMES[s.decision_mode]})`, t.decision_mode)}${Object.entries(DECISION_NAMES).map(([v, l]) => opt(v, l, t.decision_mode)).join("")}</select></label>
-      <label>Continue the previous session <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is what Settings say" ${off}>${opt("", `Default (${s.resume_session ? "yes" : "no"})`, t.resume_session)}${opt("1", "Yes", t.resume_session)}${opt("0", "No", t.resume_session)}</select></label>
+      <label>Continue the previous session <select name="resume_session" title="Whether a later attempt of the task continues the Claude session its previous attempt left (its agents too), or starts a new one; Default is what Settings say" ${off}>${opt("", `Default (${s.resume_session ? "on" : "off"})`, t.resume_session)}${opt("1", "On", t.resume_session)}${opt("0", "Off", t.resume_session)}</select></label>
     </div>
     <p class="hint">${DECISION_HINT}</p></fieldset>
     <fieldset class="edit-group" id="edit-limits"><legend>Limits</legend>

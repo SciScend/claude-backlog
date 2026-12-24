@@ -66,7 +66,7 @@ const MOST_MARKS = 3;
 // the mouse or the focus on the card.
 function movesOf(task) {
   if (task.status === "queued") {
-    return [{ move: "top", icon: "top", label: "Top", title: "To the top of the queue" }, { move: "up", icon: "up", label: "Up" },
+    return [{ move: "top", icon: "top", label: "Top", title: "To the top of the queue, with High priority" }, { move: "up", icon: "up", label: "Up" },
       { move: "down", icon: "down", label: "Down" }, { move: "hold", icon: "pause", label: "Hold", title: "Put on hold" }];
   }
   if (task.status === "hold" && task.draft_error) return [{ move: "redraft", icon: "retry", label: "Retry the draft" }, { move: "write", icon: "pencil", label: "Write it myself" }];
@@ -121,7 +121,7 @@ function cardHtml(task) {
   const foot = footText(task);
   const button = task.status === "running"
     ? `<button class="btn small icon-only" type="button" data-key="pause" data-move="pause" aria-label="Pause" title="Stop this task now and put it on hold; its branch keeps its progress. The other tasks go on."${live && live.pausing ? " disabled" : ""}>${icon("pause")}</button>`
-    : task.paused ? `<button class="btn small" type="button" data-key="resume" data-move="resume" title="Back to the top of the queue; starts the queue if it is not running">${icon("play")}Resume</button>` : "";
+    : task.paused ? `<button class="btn small" type="button" data-key="resume" data-move="resume" title="Back to the top of its priority in the queue; starts the queue if it is not running">${icon("play")}Resume</button>` : "";
   const figures = task.status === "running" || task.status === "done" || task.attempts
     ? `<span class="figures"><span title="Time worked, without the waits">${workedText(task)}</span>${costText(task)}</span>` : "";
   return `<article class="card ${projectClass(task.project_dir)} is-${task.status}${waiting ? " waiting" : ""}" data-id="${esc(task.id)}" draggable="${task.status !== "drafting"}" tabindex="0" aria-label="${esc(numbered(task.id, task.title))}">
@@ -331,9 +331,9 @@ async function resumeTask(id) {
   const result = await act(taskAction(id, { action: "resume" }));
   if (!result) return null;
   const busy = state.runner.state !== "idle" && !result.started;
-  toast(result.started ? "Resumed: the queue started with this task."
-    : busy ? "Back at the top of the queue: it starts when a running task makes room."
-      : "Back at the top of the queue.");
+  toast(result.started ? "Resumed: at the top of its priority; the queue started."
+    : busy ? "Back at the top of its priority: it starts when a running task makes room."
+      : "Back at the top of its priority.");
   return result;
 }
 
@@ -345,7 +345,7 @@ async function moveTask(id, how) {
   const task = taskById(id);
   if (!task) return null;
   if (["top", "resume", "queue", "retry", "redraft"].includes(how) && !(await mayStart([id]))) return null;
-  if (how === "top") return act(taskAction(id, { action: "run-next" }), "Moved to the top of the queue.");
+  if (how === "top") return act(taskAction(id, { action: "run-next" }), "Moved to the top of the queue, with High priority.");
   if (how === "pause") return pauseTask(id);
   if (how === "resume") return resumeTask(id);
   if (how === "hold") return act(taskAction(id, { action: "hold" }), "Put on hold.");

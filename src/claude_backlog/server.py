@@ -463,7 +463,8 @@ def power_warnings(away_minutes) -> list[str]:
                     f"On {source.upper()} power the computer suspends after "
                     f"{int(timeout) // 60} min without input, before the queue would "
                     f"start (about {delay // 60} min). Raise the suspend time or "
-                    f"lower 'start when away after'."
+                    f"lower 'Away means the screensaver has been on for, "
+                    f"minutes' in Settings."
                 )
         break
     return warnings

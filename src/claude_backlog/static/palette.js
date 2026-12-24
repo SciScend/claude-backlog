@@ -18,7 +18,7 @@ function paletteActions() {
     { icon: "plus", name: "New task", more: "N", words: "add create", go: () => openNewTask("queued") },
     ...run, ...stop,
     ...(waiting ? [{ icon: "inbox", name: "Open the first item of the Inbox", more: plural(waiting, "task"), words: "answer decide next", go: openFirstItem }] : []),
-    { icon: "clock", name: settings.away_enabled ? "Start when away: turn it off" : "Start when away: turn it on", words: "away screensaver automatic", go: toggleAway },
+    { icon: "clock", name: settings.away_enabled ? "Start when I am away: turn it off" : "Start when I am away: turn it on", words: "away screensaver automatic", go: toggleAway },
     { icon: themeNow() === "dark" ? "sun" : "moon", name: `Change to the ${themeNow() === "dark" ? "light" : "dark"} theme`, words: "theme colors", go: switchTheme },
     { icon: "keyboard", name: "Show the keys", more: "?", words: "keyboard shortcuts help", go: showKeys },
   ];

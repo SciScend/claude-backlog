@@ -859,7 +859,7 @@ running**: с него изпълнението става "твое" и веч�
 Settings (`resume_session`).
 
 Всяка задача може да има и собствен избор "Continue the previous session"
-(Default, Yes или No) - в формата за нова задача (под "5-hour windows
+(Default, On или Off) - в формата за нова задача (под "5-hour windows
 and session"), в таба Settings на панела, в task файл
 (`resume-session: no`) или с `add --resume-session no`. Default означава
 "както е в Settings". Кога има смисъл:
@@ -1339,7 +1339,7 @@ branch е независим и можеш да слееш или откажеш
 | `codex_reserve` (Codex: Week, keep for me) | 50 | Твоят дял от седмицата на Codex. Постоянен е и намалява с времето и с твоето ползване: `пазено = min(дял x оставащо време / 7 дни, дял - твоето ползване)` (виж "Задачи, които върши Codex" в раздел 6). |
 | `default_agent` (Agent) | `claude` | Кой върши задача, за която не е избран агент: `claude`, `codex` или `either`. |
 | `decision_mode` (Decisions) | `auto` | Кой решава в задача, за която не е избрано: `auto` (**Decide itself**) или `ask` (**Stop and ask me**). |
-| `away_enabled` (Start the queue when I am away) | включено | Дали опашката тръгва сама при отсъствие. |
+| `away_enabled` (Start when I am away) | включено | Дали опашката тръгва сама при отсъствие. |
 | `away_minutes` (Away means the screensaver has been on for) | 15 | Минути с включен screensaver, преди да се счита, че те няма. |
 | `on_return` (When I come back to a run that started by itself) | `stop` | `stop` - спира веднага; `finish` - довършва текущите задачи. |
 | `model` (Model) | празно | Модел за задачите, от списъка с модели; празно е каквото казват настройките на Claude Code (формата го показва, например "Default (opus)"). Важи само за агента, който има този модел. |

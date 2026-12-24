@@ -272,7 +272,7 @@ limit, it waits for the first one that may go on.
 To stop one task without stopping the queue, press **Pause** on its card:
 it goes On hold, marked "Paused by you", and the other tasks go on. Its
 branch keeps what it has done. **Resume** on the paused card puts it at the
-top of the queue and starts the queue if it is idle.
+top of its priority in the queue and starts the queue if it is idle.
 
 Leave the laptop lid open: closing it suspends the computer even while the
 queue runs. The board warns you when the computer would go to sleep before
@@ -384,8 +384,8 @@ task's panel, under More. A click on the attempt in the task's Usage tab shows
 which it was. Turn it
 off for all tasks with "Continue the previous session" in Settings
 (setting `resume_session`, on by default). A task can override it with its
-own "Continue the previous session" (Default, Yes or No) in the new task
-form or its panel: No suits a task made of small independent steps, where
+own "Continue the previous session" (Default, On or Off) in the new task
+form or its panel: Off suits a task made of small independent steps, where
 `STATE.md` holds all it needs.
 
 ### Tasks done by Codex
@@ -568,7 +568,7 @@ claude-backlog go [--until HH:MM]    start the queue now; exit code 1 and the re
                                      when it does not run
 claude-backlog stop [--now]          stop after the running tasks, or now
 claude-backlog pause ID              stop one running task now and put it on hold
-claude-backlog resume ID             back to the top of the queue; starts the queue if idle
+claude-backlog resume ID             back to the top of its priority; starts the queue if idle
 claude-backlog export ID             print a task as a task file
 claude-backlog report                print the latest run report
 claude-backlog template              print the prompt template

@@ -204,7 +204,7 @@ async function bulk(name) {
     await withEach([...tasks].reverse(), async (t) => {
       if (t.status === "hold") await action(t, { action: "queue" });
       await action(t, { action: "run-next" });
-    }, (n) => `${n} at the top of the queue.`);
+    }, (n) => `${n} at the top of the queue, with High priority.`);
     if (state.runner.state === "idle") await startQueue();
   }
   if (name === "queue") await withEach(tasks, (t) => action(t, { action: t.paused ? "resume" : "queue" }), (n) => `${n} added to the queue.`);
