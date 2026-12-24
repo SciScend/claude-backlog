@@ -247,12 +247,12 @@ def test_the_board_shows_who_a_task_waits_for(client, conn, repo):  # noqa: F811
 
 @pytest.fixture
 def git_calls(monkeypatch):
-    """The git commands that run, by their first word."""
+    """The git commands that run, by their first word after the options."""
     calls, start = [], subprocess.Popen.__init__
 
     def note(self, args, *more, **options):
         if isinstance(args, list) and args[0] == "git":
-            calls.append(args[1])
+            calls.append(args[3] if args[1] == "-c" else args[1])
         start(self, args, *more, **options)
 
     monkeypatch.setattr(subprocess.Popen, "__init__", note)
@@ -624,6 +624,45 @@ def test_running_tasks_overlap_by_the_files_named_and_changed(conn, files_repo):
     (worktree / "tmp" / "scratch.txt").write_text("not for the branch\n")
     fourth = tasks.create(conn, "README.md, new.txt and tmp/scratch.txt.", files_repo)
     assert shared_files([busy], fourth) == [(busy["id"], ["new.txt"])]
+
+
+@pytest.fixture
+def plain_git(monkeypatch):
+    """Git as it is without settings of the user."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+
+NOT_ASCII = "\u043f\u043b\u0430\u043d-caf\u00e9.txt"
+
+
+def test_running_tasks_overlap_in_a_file_whose_name_is_not_ascii(conn, repo, plain_git):
+    (repo / NOT_ASCII).write_text("old\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "files")
+    busy, worktree = running_task(conn, repo, "Make it better.")
+    (worktree / NOT_ASCII).write_text("new\n")
+    git(worktree, "commit", "-q", "-am", "work")
+    same = tasks.create(conn, f"Edit {NOT_ASCII}.", repo)
+    assert shared_files([busy], same) == [(busy["id"], [NOT_ASCII])]
+
+
+def test_a_name_that_is_not_ascii_is_shown_as_it_is(client, repo, plain_git):  # noqa: F811
+    conn = client.service.conn()
+    task, worktree = running_task(conn, repo, "Make it better.")
+    (worktree / NOT_ASCII).write_text("new\n")
+    git(worktree, "add", ".")
+    git(worktree, "commit", "-q", "-m", "work")
+    diff = client.get(f"/api/tasks/{task['id']}/diff").text
+    assert f"+++ b/{NOT_ASCII}\n" in diff
+    [file] = client.get(f"/api/tasks/{task['id']}").json()["files"]
+    assert file["file"] == NOT_ASCII
+
+
+def test_conflicts_in_a_file_whose_name_is_not_ascii(repo, plain_git):
+    branch_with(repo, "one", {NOT_ASCII: "one\n"})
+    branch_with(repo, "two", {NOT_ASCII: "two\n"})
+    assert gitops.merge_conflicts(str(repo), "one", "two") == [NOT_ASCII]
 
 
 def test_an_earlier_attempts_changes_count_for_the_new_task(conn, files_repo):

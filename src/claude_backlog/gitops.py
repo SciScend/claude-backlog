@@ -56,8 +56,10 @@ class GitError(RuntimeError):
 
 
 def git(*args, cwd=None, check=True) -> str:
+    # Without the option git writes a name that is not ASCII as octal codes.
     result = subprocess.run(
-        ["git", *args], cwd=cwd, capture_output=True, text=True, errors="replace"
+        ["git", "-c", "core.quotepath=false", *args], cwd=cwd, capture_output=True,
+        text=True, errors="replace"
     )
     if check and result.returncode != 0:
         raise GitError(f"git {' '.join(args)}: {result.stderr.strip() or result.stdout}")
@@ -233,10 +235,11 @@ def merge_conflicts(repo_root, ours, theirs) -> list[str] | None:
     so no file is touched. None when it cannot tell (an older git, a bad commit).
     """
     result = subprocess.run(
-        ["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", ours, theirs],
+        ["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours,
+         theirs],
         cwd=repo_root, capture_output=True, text=True, errors="replace",
     )
-    lines = result.stdout.splitlines()
+    lines = result.stdout.split("\0")
     if result.returncode == 0:
         return []
     if result.returncode == 1 and lines and len(lines[0]) >= 40 and all(
@@ -247,8 +250,9 @@ def merge_conflicts(repo_root, ours, theirs) -> list[str] | None:
 
 def changed_names(repo_root, base, tip) -> list[str]:
     """The files that differ between two commits."""
-    out = git("diff", "--name-only", "--no-renames", base, tip, cwd=repo_root, check=False)
-    return [line for line in out.splitlines() if line]
+    out = git("diff", "--name-only", "--no-renames", "-z", base, tip, cwd=repo_root,
+              check=False)
+    return [name for name in out.split("\0") if name]
 
 
 def tracked_files(repo_root, commit) -> list[str]:
