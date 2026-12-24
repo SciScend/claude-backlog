@@ -44,6 +44,8 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   does not touch a prompt, an answer, a note or a setting that is not saved. Leaving it
   or closing the page asks first, and nothing you start runs before you choose to save
   or discard the change.
+- The board stays quick with hundreds of finished tasks: git is asked about a branch
+  only when it moves, and the cards leave the long texts to the detail of a task.
 - Plain HTML, CSS and JavaScript without a build step, with one script for each view.
   Its two typefaces are part of the package; nothing is loaded from elsewhere. After
   an update the browser loads the new files by itself.
@@ -182,6 +184,10 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 - Archive, Delete and Delete the branch refuse a running task, and ask before they
   remove a worktree with work that no branch has, which they name. A merge that fails
   or takes longer than 10 minutes is undone, or the message says what is left.
+- Delete removes the task's folder too, with its prompt, notes, report and logs, and the
+  question before it says so. The branch stays.
+- An archived task still says that it was merged, and does not offer the merge command
+  again.
 - A report for each run (`claude-backlog report`) and a desktop notification when the
   queue stops.
 

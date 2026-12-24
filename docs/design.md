@@ -1102,6 +1102,9 @@ steps, priority and at last the button; a title takes two lines.
 Archived tasks are here too, under the filter Archived, with Run again and
 Delete. They are read when the filter is chosen, not with every refresh.
 
+The cards that the page gets, here and on the board, have no prompt and no
+description: these come with the detail of a task (`GET /api/tasks/{id}`).
+
 **Several at once**: the box of a row, or the one in the head for all rows that
 the filters show (Shift selects a range). Then a bar offers Run, Queue, Hold,
 Priority, Archive and Delete, each with the number of selected tasks that it is
@@ -2430,7 +2433,9 @@ branches can conflict when both are merged. Five rules handle that:
    its base branch, and with the branches of the other finished tasks of
    the same repository: `git merge-tree --write-tree` (git 2.38 or later)
    merges in memory and touches no files. Results are cached by the
-   commits involved, so they are only computed again when a branch moves.
+   commits involved, so they are only computed again when a branch moves;
+   so is the number of commits of each task. With hundreds of finished tasks
+   an update of the board then asks git once for each repository.
    The card warns ("Merge conflict with main", "Merge conflict with
    <task>") and the task's panel lists the files; it says plainly that the
    task itself finished, and only merging needs care. A branch that is
@@ -2523,6 +2528,11 @@ task the board offers:
   backlog/<id>`;
 - Archive, which removes the worktree (`git worktree remove`) but keeps
   the branch; Delete the branch deletes it too, after a confirmation.
+
+Delete removes the task from the database, its worktree and its folder
+`tasks/<id>/` with the prompt, notes, report and logs, and keeps the branch. The
+question before it says so. When the folder cannot be removed whole, the message
+names it, since nothing on the board leads to it any more.
 
 Archive, Delete the branch and Delete all remove the worktree. They refuse a
 task that runs or is just being started, and change nothing then. When the

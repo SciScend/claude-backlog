@@ -470,7 +470,8 @@ which of these is in the way. If the merge still fails (a hook says no),
 it is undone; should something be left in your checkout, the message names
 the files.
 
-Archiving a task removes its worktree and keeps the branch. When the
+Archiving a task removes its worktree and keeps the branch. Delete removes the
+task's folder too, with its prompt, notes, report and logs; the branch stays. When the
 worktree has work that is on no branch (files that are not committed, a merge
 that is not finished), Archive, Delete and Delete the branch name it and
 ask first. A task whose work could not be committed on its branch needs
