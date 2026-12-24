@@ -74,6 +74,9 @@ WEEK_LIMIT = 100.0
 # The points that must be free below where the tasks stop, in the week and in
 # the 5-hour window, for a session to start (design section 4).
 ROOM_TO_START = 2
+# The result of a task that could not start, because its thread could not open the
+# database. Nothing was tried or changed: the task is still in the queue.
+NOT_STARTED = "not-started"
 # Where nightshift writes the id of the task's last Claude session.
 SESSION_FILE = "session-id"
 
@@ -113,7 +116,8 @@ class Attempt:
     task_id: str
     title: str
     exit_code: int | None
-    # done, asked, deferred, attention, interrupted, limit, usage-unknown, budget
+    # done, asked, deferred, attention, interrupted, limit, usage-unknown, budget,
+    # not-started
     result: str
     status: str  # the task's status afterwards
     counted: bool  # whether it used up one of the task's attempts
@@ -759,11 +763,16 @@ class Runner:
         return None
 
     def _loop(self) -> None:
-        conn = db.connect(self.db_path)
         attempts = []
         halt = None  # why no new task starts any more
         started = time.time()
         trigger = self.trigger
+        try:
+            conn = db.connect(self.db_path)
+        except Exception as exc:
+            logger.exception("the runner could not open the database")
+            self._finish(None, attempts, started, db.why_not_open(exc), trigger)
+            return
         try:
             self.inhibitor.start("working through the claude-backlog queue")
             while True:
@@ -797,10 +806,11 @@ class Runner:
                     continue
                 if attempt is None:
                     continue  # Run now on a task woke the loop
-                attempts.append(attempt)
-                with self._lock:
-                    self.slots.pop(attempt.task_id, None)
-                    self._changed()
+                self._take_back(attempt, attempts)
+                if attempt.result == NOT_STARTED:
+                    # The next one could not start either.
+                    halt = halt or attempt.note
+                    continue
                 pool = self.pools.setdefault(attempt.agent, {
                     "blocked": None, "until": None, "retries": 0})
                 if attempt.result == "usage-unknown" and not halt:
@@ -853,9 +863,15 @@ class Runner:
                 attempt = self._finished.get(timeout=0.5)
                 if attempt is None:
                     continue
-                attempts.append(attempt)
-                with self._lock:
-                    self.slots.pop(attempt.task_id, None)
+                self._take_back(attempt, attempts)
+
+    def _take_back(self, attempt, attempts) -> None:
+        """A worker is done: its place is free, and what it did counts."""
+        if attempt.result != NOT_STARTED:
+            attempts.append(attempt)
+        with self._lock:
+            self.slots.pop(attempt.task_id, None)
+            self._changed()
 
     def _finish(self, conn, attempts, started, reason, trigger) -> None:
         self.inhibitor.stop()
@@ -870,7 +886,8 @@ class Runner:
                                                                            attempts))
         except Exception:
             logger.exception("could not write the report")
-        conn.close()
+        if conn:  # None: it could not be opened
+            conn.close()
         with self._lock:
             self.state = "idle"
             self.slots = {}
@@ -991,8 +1008,16 @@ class Runner:
                          name=f"backlog-{task['id']}", daemon=True).start()
 
     def _work(self, task, finished) -> None:
-        """One attempt, in a worker thread with its own database connection."""
-        conn = db.connect(self.db_path)
+        """One attempt, in a worker thread with its own database connection. The
+        loop always gets an Attempt back, or the task's place would stay taken."""
+        try:
+            conn = db.connect(self.db_path)
+        except Exception as exc:
+            logger.exception("%s could not start", task["id"])
+            finished.put(Attempt(task["id"], task["title"], None, NOT_STARTED, "queued",
+                                 False, True, db.why_not_open(exc), time.time(),
+                                 time.time()))
+            return
         try:
             attempt = self._run_task(conn, task)
         except Exception as exc:

@@ -1,10 +1,12 @@
 import json
+import sqlite3
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
-from claude_backlog import paths, report, runner, settings, tasks
+from claude_backlog import db, paths, report, runner, settings, tasks
 from claude_backlog.runner import Runner, map_exit
 from claude_backlog.usage import read_events, worked_seconds
 from conftest import git
@@ -679,6 +681,74 @@ def test_the_end_of_the_week_stops_the_queue(conn, tmp_path, task_plans, calls,
     assert (task["status"], task["attempts"]) == ("queued", 0)
     assert tasks.get(conn, made[1]["id"])["status"] == "queued"
     assert r.last_stop["reason"] == "the weekly limit reset, the new week is left alone"
+
+
+UPDATED = "claude-backlog was updated: restart the service"
+
+
+def update_the_program(conn):
+    """A command of a newer version migrated the database under the running service."""
+    conn.execute("UPDATE meta SET schema_version = schema_version + 1")
+
+
+def test_a_newer_database_ends_the_run_and_says_why(conn, plain_dir, calls, make_runner):
+    task = tasks.create(conn, "x", plain_dir)
+    update_the_program(conn)
+    r = make_runner()
+    run_queue(r)
+    assert r.last_stop["reason"] == UPDATED
+    assert r.notes == [f"Stopped: {UPDATED}."]
+    assert calls() == []
+    assert tasks.get(conn, task["id"])["status"] == "queued"
+    # Nor does it hang the next time, and it does not say it twice.
+    run_queue(r, trigger="away")
+    assert not r.stop(now=True)
+    assert len(r.notes) == 1
+
+
+def test_a_database_that_gets_newer_during_a_run_stops_the_queue(
+        conn, tmp_path, task_plans, calls, make_runner):
+    settings.update(conn, {"parallel": 2})
+    (tmp_path / "one").mkdir()
+    (tmp_path / "two").mkdir()
+    running = tasks.create(conn, "one", tmp_path / "one")
+    task_plans({running["id"]: [{"sleep": True, "sleep_seconds": 2, "exit": 0,
+                                 "summary": True}]})
+    r = make_runner()
+    assert r.start("run-now")
+    wait_for_proc(r, running["id"])
+    update_the_program(conn)
+    waiting = tasks.create(conn, "two", tmp_path / "two")
+    r.wait(20)
+    assert r.state == "idle" and r.slots == {}
+    # The task that ran finished; the other one was not touched.
+    assert tasks.get(conn, running["id"])["status"] == "done"
+    left = tasks.get(conn, waiting["id"])
+    assert (left["status"], left["attempts"], left["note"]) == ("queued", 0, None)
+    assert [task_of(call) for call in calls()] == [running["id"]]
+    assert r.last_stop["reason"] == UPDATED
+    assert r.last_stop["tasks"] == 1
+    text = report.latest().read_text()
+    assert f"Stopped: {UPDATED}." in text
+    assert f"- two (`{waiting['id']}`" in text
+
+
+def test_a_database_that_cannot_be_opened_stops_the_queue(conn, plain_dir, calls,
+                                                          make_runner, monkeypatch):
+    task = tasks.create(conn, "x", plain_dir)
+    real = db.connect
+
+    def connect(path=None):
+        if threading.current_thread().name.startswith("backlog-" + task["id"]):
+            raise sqlite3.OperationalError("disk I/O error")
+        return real(path)
+
+    monkeypatch.setattr(db, "connect", connect)
+    r = make_runner()
+    run_queue(r)
+    assert r.last_stop["reason"] == "the database could not be opened: disk I/O error"
+    assert calls() == []
+    assert tasks.get(conn, task["id"])["status"] == "queued"
 
 
 def test_what_an_attempt_spent_is_recorded(conn, tmp_path, plain_dir, calls,

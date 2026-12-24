@@ -774,6 +774,48 @@ def test_drafts_left_over_are_resumed(client, repo, fake_claude):
     assert drafted(client, task["id"])["status"] == "queued"
 
 
+UPDATED = "claude-backlog was updated: restart the service"
+
+
+def update_the_program(conn):
+    """A command of a newer version migrated the database under the running service."""
+    conn.execute("UPDATE meta SET schema_version = schema_version + 1")
+
+
+def test_a_draft_at_a_newer_database_fails_and_says_why(client, repo, fake_claude):
+    fake_claude()
+    conn = client.service.conn()
+    task = tasks.create(conn, "", repo, description="Make imports fast")
+    update_the_program(conn)
+    client.service.start_draft(task["id"])
+    client.service.wait_drafts()
+    task = tasks.get(conn, task["id"])
+    assert (task["status"], task["draft_error"]) == ("hold", UPDATED)
+    assert task["draft_retry_at"] is None
+
+
+def test_a_draft_that_waits_is_left_to_the_restarted_service(client, repo):
+    conn = client.service.conn()
+    task = tasks.create(conn, "", repo, description="Make imports fast")
+    tasks.fail_draft(conn, task["id"], "the usage limit", retry_at=time.time() - 1)
+    update_the_program(conn)
+    assert client.service.retry_drafts() == []
+    assert tasks.due_drafts(conn) == [task["id"]]
+
+
+@pytest.mark.parametrize("headers", [
+    {}, {"host": "pc.tail1.ts.net", "tailscale-user-login": "me@example.com"}])
+def test_the_board_says_that_the_database_is_newer(backlog_home, conn, headers):
+    settings.update(conn, {"tailscale_login": "me@example.com"})
+    update_the_program(conn)
+    service = Service(runner_=IdleRunner(), usage=NoUsage(), port=8765)
+    base_url = LOCAL if not headers else "http://127.0.0.1:8766"
+    with TestClient(create_app(service), base_url=base_url) as c:
+        r = c.get("/api/state", headers=headers)
+        assert (r.status_code, r.json()) == (503, {"error": UPDATED})
+    service.close()
+
+
 def test_a_task_needs_a_prompt_or_a_description(client, repo):
     r = post(client, "/api/tasks", {"description": " ", "project_dir": str(repo)})
     assert r.status_code == 400 and "prompt is empty" in r.json()["error"]

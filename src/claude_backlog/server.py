@@ -154,7 +154,14 @@ class Service:
 
     def start_draft(self, task_id) -> None:
         """Have Claude write the task's prompt in the background."""
-        thread = threading.Thread(target=self._draft, args=(task_id,),
+        try:
+            conn = db.connect(self.db_path)
+        except Exception as exc:
+            logger.exception("the draft of %s could not start", task_id)
+            # The connection of this thread is open already.
+            tasks.fail_draft(self.conn(), task_id, db.why_not_open(exc))
+            return
+        thread = threading.Thread(target=self._draft, args=(task_id, conn),
                                   name=f"draft-{task_id}", daemon=True)
         with self._conns_lock:
             self._drafts = [t for t in self._drafts if t.is_alive()] + [thread]
@@ -163,12 +170,16 @@ class Service:
     def resume_drafts(self) -> None:
         """Draft again the tasks left drafting when the service stopped."""
         conn = self.conn()
-        for row in conn.execute("SELECT id FROM tasks WHERE status = 'drafting'"):
+        for row in conn.execute("SELECT id FROM tasks WHERE status = 'drafting'"
+                                ).fetchall():
             self.start_draft(row["id"])
 
     def retry_drafts(self) -> list[str]:
-        """Draft again the tasks whose draft waited for a usage limit to reset."""
+        """Draft again the tasks whose draft waited for a usage limit to reset. With a
+        newer database they wait on, for the service that knows it."""
         conn = self.conn()
+        if db.is_newer(conn):
+            return []
         started = []
         for task_id in tasks.due_drafts(conn):
             try:
@@ -229,8 +240,7 @@ class Service:
         for thread in threads:
             thread.join(timeout)
 
-    def _draft(self, task_id) -> None:
-        conn = db.connect(self.db_path)
+    def _draft(self, task_id, conn) -> None:
         try:
             task = tasks.get(conn, task_id)
             conf = settings.get_all(conn)
@@ -665,6 +675,11 @@ def _detail(svc: Service, task_id) -> dict:
 # --- endpoints -----------------------------------------------------------------
 
 
+def _newer(exc: db.NewerDatabase) -> JSONResponse:
+    """The answer of a service that is older than its database."""
+    return JSONResponse({"error": db.why_not_open(exc)}, status_code=503)
+
+
 def _handler(fn):
     async def endpoint(request: Request):
         try:
@@ -679,6 +694,8 @@ def _handler(fn):
         except WouldLose as exc:
             return JSONResponse({"error": "The worktree has work that would be lost. "
                                           f"{exc}", "unsaved": str(exc)}, status_code=409)
+        except db.NewerDatabase as exc:
+            return _newer(exc)
         if isinstance(result, Response):
             return result
         return JSONResponse(result)
@@ -1258,7 +1275,10 @@ class AccessGuard:
         headers = {k.decode("latin-1").lower(): v.decode("latin-1")
                    for k, v in scope["headers"]}
         server_port = (scope.get("server") or (None, None))[1]
-        error = await asyncio.to_thread(self.check, scope, headers, server_port)
+        try:
+            error = await asyncio.to_thread(self.check, scope, headers, server_port)
+        except db.NewerDatabase as exc:  # the phone port reads a setting
+            return await _newer(exc)(scope, receive, send)
         if error:
             response = PlainTextResponse(error, status_code=403)
             return await response(scope, receive, send)
