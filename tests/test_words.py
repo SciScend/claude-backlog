@@ -9,7 +9,7 @@ import subprocess
 
 import pytest
 
-from claude_backlog import db, server, tasks
+from claude_backlog import server, tasks
 from claude_backlog.server import STATIC
 
 node = pytest.mark.skipif(not shutil.which("node"), reason="needs node")
@@ -121,9 +121,8 @@ def test_a_session_is_continued_on_or_off_everywhere():
     assert 's.resume_session ? "on" : "off"' in page("new-task.js")
 
 
-def test_the_refusal_of_an_edit_names_all_that_can_change(tmp_path):
-    conn = db.connect(tmp_path / "db.sqlite")
-    task = tasks.create(conn, title="t", prompt="p", project_dir=str(tmp_path))
+def test_the_refusal_of_an_edit_names_all_that_can_change(conn, plain_dir):
+    task = tasks.create(conn, "p", plain_dir)
     tasks.set_status(conn, task["id"], "running")
     with pytest.raises(tasks.TaskError, match="Use what I leave unused"):
         tasks.update(conn, task["id"], {"title": "other"})
