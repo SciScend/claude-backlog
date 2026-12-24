@@ -299,8 +299,9 @@ class UsageCache:
         # also says how the week is shared.
         self.extra_args = extra_args or (lambda: [])
         self.value = None
+        self.value_at = None  # when it was read: after an error the old one stays
         self.error = None
-        self.read_at = 0.0
+        self.read_at = 0.0  # when it was last tried
         self._lock = threading.Lock()
 
     def get(self) -> dict:
@@ -308,7 +309,8 @@ class UsageCache:
             now = time.time()
             if now - self.read_at > self.max_age or self._changed(now):
                 self._read()
-            return {"usage": self.value, "error": self.error, "read_at": self.read_at}
+            return {"usage": self.value, "error": self.error, "read_at": self.read_at,
+                    "value_at": self.value_at}
 
     def _changed(self, now) -> bool:
         """Does nightshift keep another part of the week now than when this was
@@ -334,6 +336,7 @@ class UsageCache:
             return
         if result.returncode == 0 and "weekly_pct" in data:
             self.value = data
+            self.value_at = self.read_at
             self.error = None
         else:
             fallback = f"claude-nightshift exit {result.returncode}"

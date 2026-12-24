@@ -651,6 +651,7 @@ dialog::backdrop { background: var(--backdrop); }
 }
 .usage-line > span { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; white-space: nowrap; }
 .usage-line strong { font-family: var(--mono); font-weight: 500; color: var(--text); }
+.usage-line .old { color: var(--amber); font-style: normal; }
 .usage-line .bar { height: 5px; }
 .usage-line .bar .stop { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text-2); }
 @media (max-width: 860px) { .usage-line { display: flex; } }

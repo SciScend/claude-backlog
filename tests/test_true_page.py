@@ -91,3 +91,32 @@ return [first, then, rows()];""")
     assert got[0] == [two]
     assert sorted(got[1]) == sorted([one, two])
     assert got[2] == [one]
+
+
+# --- the usage ------------------------------------------------------------------------
+
+OLD = """
+const now = board.state.now;
+const old = { usage: { five_hour_pct: 41, weekly_pct: 23, five_hour_resets: now - 60,
+  weekly_resets: now + 86400 }, error: "no answer", value_at: now - 7260 };
+"""
+
+
+def test_old_figures_of_the_usage_are_marked(board):  # noqa: F811
+    problem, reset, after = page(board, OLD + """
+board.state.usage = old; await update();
+const row = [text("#meter-problem"), text('[data-bar="window"] .meter-reset')];
+board.state.usage = { ...old, error: null, value_at: now }; await update();
+return [...row, text("#meter-problem")];""")
+    assert "no answer" in problem and "2h 01m" in problem
+    assert "resets in" not in reset
+    assert after == ""
+
+
+def test_old_figures_are_marked_on_the_phone_and_for_codex(board):  # noqa: F811
+    line, label, codex = page(board, OLD + """
+board.state.usage = board.state.codex_usage = old; await update();
+return [$("#usage-line").innerText ?? $("#usage-line").textContent,
+  $("#usage-line").getAttribute("aria-label"), text("#codex-line")];""")
+    assert "old" in line and "2h 01m" in label
+    assert "41%" in codex and "no answer" in codex and "2h 01m" in codex

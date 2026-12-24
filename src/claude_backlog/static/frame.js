@@ -155,8 +155,9 @@ function renderBar(name, pct, resets, limit) {
   fill.style.width = known ? `${Math.min(100, pct)}%` : "0";
   fill.className = `meter-fill ${fillClass(pct, limit)}`;
   const reset = $(".meter-reset", row);
-  reset.textContent = known && resets ? `resets in ${left(resets - nowSeconds())}` : "";
-  reset.title = known && resets ? `Resets ${when(resets)}` : "";
+  const over = resets <= nowSeconds(); // the percentage is from before it
+  reset.textContent = known && resets ? (over ? `reset was ${whenShort(resets)}` : `resets in ${left(resets - nowSeconds())}`) : "";
+  reset.title = known && resets && !over ? `Resets ${when(resets)}` : "";
 }
 
 // The handle of the common limit `key`, with its value while it is dragged.
@@ -213,6 +214,10 @@ function windowLimitText() {
     : `Never above ${pct1(s.window_limit)}: the tasks begin to stop at ${pct1(Math.max(0, s.window_limit - s.window_margin))}.`;
 }
 
+// Of which time figures are that cannot be read again now: "from 14:05, 2h 01m ago".
+const usageFrom = ({ value_at: at }) => (at ? `from ${when(at)}, ${roughly(nowSeconds() - at)} ago` : "old");
+const isOld = (usage) => Boolean(usage.usage && usage.error);
+
 function renderUsage() {
   const { usage, settings: s } = state;
   const u = usage.usage;
@@ -224,8 +229,9 @@ function renderUsage() {
   renderBar("week", u ? u.weekly_pct : null, u && u.weekly_resets, weekStop());
   renderKept();
   const problem = $("#meter-problem");
-  problem.hidden = Boolean(u);
-  problem.textContent = usage.error ? `Usage unknown: ${usage.error}` : "Reading usage...";
+  problem.hidden = Boolean(u) && !usage.error;
+  problem.textContent = isOld(usage) ? `These figures are ${usageFrom(usage)}. The usage cannot be read now: ${usage.error}`
+    : usage.error ? `Usage unknown: ${usage.error}` : "Reading usage...";
 
   renderMarksForm();
   renderLimitWarning();
@@ -239,7 +245,8 @@ function renderUsageLine(u) {
   const kept = keep ? `<span class="kept" style="clip-path:${keptCut(keep)}"></span>` : "";
   const part = (name, pct, limit, mark) => `<span>${name}<span class="bar"><span class="fill ${fillClass(pct, limit) || "ok"}" style="width:${Math.min(100, pct || 0)}%"></span>${mark}</span><strong>${pct == null ? "-" : pct0(pct)}</strong></span>`;
   setHtml($("#usage-line"), part("5 hours", u && u.five_hour_pct, state.settings.window_limit, line(state.settings.window_limit))
-    + part("Week", u && u.weekly_pct, weekStop(), kept));
+    + part("Week", u && u.weekly_pct, weekStop(), kept) + (isOld(state.usage) ? '<em class="old">old</em>' : ""));
+  $("#usage-line").setAttribute("aria-label", `Usage limits${isOld(state.usage) ? `, ${usageFrom(state.usage)}` : ""}: open the menu`);
 }
 
 // The warning shows only while "keep for me" is being changed.
@@ -444,9 +451,9 @@ function renderCodexUsage() {
   if (cu.usage) {
     const u = cu.usage;
     const part = (name, pct, resets) => (pct == null ? ""
-      : `<span${resets ? ` title="Resets in ${left(resets - nowSeconds())}, ${esc(when(resets))}"` : ""}>${name} <strong>${pct0(pct)}</strong></span>`);
+      : `<span${resets > nowSeconds() ? ` title="Resets in ${left(resets - nowSeconds())}, ${esc(when(resets))}"` : ""}>${name} <strong>${pct0(pct)}</strong></span>`);
     setHtml(line, `Codex: ${[part("5h", u.five_hour_pct, u.five_hour_resets),
-      part("week", u.weekly_pct, u.weekly_resets)].filter(Boolean).join(", ")}`);
+      part("week", u.weekly_pct, u.weekly_resets)].filter(Boolean).join(", ")}${isOld(cu) ? `, ${esc(usageFrom(cu))}. It cannot be read now: ${esc(cu.error)}` : ""}`);
   } else {
     setHtml(line, esc(cu.error ? `Codex usage unknown: ${cu.error}` : "Reading Codex usage..."));
   }

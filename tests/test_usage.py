@@ -162,3 +162,16 @@ def test_the_usage_is_read_again_when_another_part_of_the_week_is_kept(monkeypat
     cache.get()
     cache.get()
     assert len(reads) == 2
+
+
+def test_after_an_error_the_figures_say_when_they_were_read(tmp_path, monkeypatch):
+    command = fake_ns(tmp_path, json.dumps({"weekly_pct": 20.0}))
+    monkeypatch.setattr(usage, "nightshift_command", lambda: command)
+    cache = UsageCache()
+    good = cache.get()
+    assert good["value_at"] == good["read_at"] and good["error"] is None
+    fake_ns(tmp_path, json.dumps({"error": "no answer"}), code=1)
+    cache.expire()
+    bad = cache.get()
+    assert (bad["usage"], bad["error"]) == ({"weekly_pct": 20.0}, "no answer")
+    assert bad["value_at"] == good["read_at"] < bad["read_at"]
