@@ -63,21 +63,14 @@
         </div>
         <p class="meter-problem" id="meter-problem" hidden></p>
       </div>
-      <div class="limits-place">
-        <div class="limits">
-          <div class="keep-line">
-            <button class="keep-auto" id="keep-auto" type="button" title="Back to automatic" aria-label="Back to automatic" hidden><span data-icon="retry"></span></button>
-            <button class="limit-open" type="button" data-limit-open="keep"><i class="kept-sign" aria-hidden="true" hidden></i>Keep for me <strong></strong></button>
-          </div>
-          <form class="limit-form" data-limit="keep" novalidate hidden>
-            <label>Keep for me <input name="value" type="number" inputmode="decimal" min="0" max="100" step="any" required> %</label>
-            <button class="btn small primary" type="submit">Save</button>
-          </form>
+      <div class="limits">
+        <div class="keep-line">
+          <button class="keep-auto" id="keep-auto" type="button" title="Back to automatic" aria-label="Back to automatic" hidden><span data-icon="retry"></span></button>
+          <button class="limit-open" type="button" data-limit-open="keep"><i class="kept-sign" aria-hidden="true" hidden></i>Keep for me <strong></strong></button>
         </div>
-        <form class="limit-form" id="marks-form" aria-label="Change a limit" hidden>
-          <span></span>
+        <form class="limit-form" data-limit="keep" novalidate hidden>
+          <label>Keep for me <input name="value" type="number" inputmode="decimal" min="0" max="100" step="any" required> %</label>
           <button class="btn small primary" type="submit">Save</button>
-          <button class="btn small ghost" type="button">Cancel</button>
         </form>
       </div>
       <p class="limit-warning" id="limit-warning" role="status" hidden>Tasks get almost no room until the weekly reset.</p>

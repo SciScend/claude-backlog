@@ -330,8 +330,9 @@ minutes.
 
 The menu shows both windows, each with a handle. The one on "5 hours" is the
 ceiling, the one on "Week" is "Keep for me": drag it to the left to keep more.
-Drag a handle, or move it with the arrow keys; Save (Enter) confirms the new
-value, Cancel (Escape) puts it back. The stripes at the end of "Week" are what
+Drag a handle: the new value is saved when you release it. The arrow keys move it
+too, and save one second after the last key, or at once with Enter. Escape before
+that puts it back. The stripes at the end of "Week" are what
 is kept for you, from the handle to the end; the tasks may use everything before them.
 On automatic the handle moves by itself. When you have set the number, the handle is
 colored and a round arrow next to "Keep for me" goes back to automatic. Both settings

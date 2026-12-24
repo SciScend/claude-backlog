@@ -130,7 +130,7 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   kept until the reset, and one click goes back to automatic. Tasks that a limit stops go on later with the same session. Codex has a
   "keep for me" of its own, a permanent share that shrinks (default 50%).
 - Both have a handle on the bars in the menu: drag it, or move it with the arrow keys,
-  and confirm with Save. The stripes at the end of the "Week" bar are what is kept
+  and the new value is saved by itself; Escape before that puts it back. The stripes at the end of the "Week" bar are what is kept
   for you; the handle stands where they begin and the number under them is the same.
 - For one task: a weekly budget (default 25%), a safety net against one that goes round
   in circles, which it may exceed while the week has room for tasks ("Use what I leave unused", on
