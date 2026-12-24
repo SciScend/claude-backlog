@@ -57,3 +57,21 @@ def test_keep_running_is_there_when_it_can_do_it(board, trigger, stop_mode, show
 return [!$("#keep-running").hidden, !$("#run-split").hidden,
   paletteActions().some((a) => a.name.startsWith("Keep running"))];""")
     assert got == [shown] * 3
+
+
+@pytest.mark.parametrize("name, before, after, hint", [
+    ("window_limit", 80, 90, True), ("window_limit", 80, 70, False),
+    ("budget", 25, 30, True), ("budget", 25, 20, False),
+    ("max_windows", 6, 8, True), ("max_windows", 6, 4, False),
+    ("parallel", 1, 2, True), ("parallel", 2, 1, False),
+    ("keep", 40, 20, True), ("keep", 40, 60, False), ("keep", 40, None, False),
+    ("window_margin", 3, 1, True), ("window_margin", 3, 9, False),
+    ("week_margin", 1, 0, True), ("week_margin", 1, 5, False),
+    ("codex_reserve", 50, 20, True), ("codex_reserve", 50, 80, False),
+    ("default_agent", "claude", "codex", False), ("away_minutes", 15, 99, False),
+    ("model", "", "opus", False), ("port", 8765, 9000, False),
+])
+def test_the_hint_of_run_now_comes_only_with_more_room(board, name, before, after, hint):
+    board["state"]["settings"][name] = before
+    got = run_page(board, f"return runNowHint({json.dumps({name: after})});")
+    assert got == (" Press Run now to go on with the queue." if hint else "")

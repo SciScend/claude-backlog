@@ -273,10 +273,14 @@ function limitSaved(key, value) {
   return value >= 100 ? "The 5 hours have no ceiling." : `No task works with the 5 hours above ${pct1(value)}.`;
 }
 
+// The settings that give the tasks more room, by the direction in which they do.
+const ROOM_UP = ["window_limit", "budget", "max_windows", "parallel"];
+const ROOM_DOWN = ["keep", "window_margin", "week_margin", "codex_reserve"];
+
 // More room does not start a queue that has stopped.
 function runNowHint(changes) {
-  const room = Object.entries(changes).some(([key, value]) => (
-    key === "keep" ? value != null && value < limitNow(key) : value > state.settings[key]));
+  const room = Object.entries(changes).some(([key, value]) => value != null
+    && ((ROOM_UP.includes(key) && value > limitNow(key)) || (ROOM_DOWN.includes(key) && value < limitNow(key))));
   const waits = state.runner.state === "idle" && state.tasks.some((t) => t.status === "queued");
   return room && waits ? " Press Run now to go on with the queue." : "";
 }
