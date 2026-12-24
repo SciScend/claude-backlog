@@ -138,6 +138,13 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 - "Merge into <base branch>" merges a finished branch in the project folder, only when
   that is safe, and never pushes. "Update with Claude" and "Combine with Claude" queue
   a task that resolves a conflict on a branch of its own.
+- What a task leaves uncommitted is committed on its branch at the end of an attempt.
+  When that cannot be done (the commit fails, a merge is not finished, the task worked
+  beside its branch), its note says why, and a finished task needs attention instead.
+  Work on a detached HEAD is kept as the branch `backlog/<id>-detached`.
+- Archive, Delete and Delete the branch refuse a running task, and ask before they
+  remove a worktree with work that no branch has, which they name. A merge that fails
+  or takes longer than 10 minutes is undone, or the message says what is left.
 - A report for each run (`claude-backlog report`) and a desktop notification when the
   queue stops.
 

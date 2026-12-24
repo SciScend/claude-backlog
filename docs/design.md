@@ -1052,7 +1052,9 @@ Delete. They are read when the filter is chosen, not with every refresh.
 the filters show (Shift selects a range). Then a bar offers Run, Queue, Hold,
 Priority, Archive and Delete, each with the number of selected tasks that it is
 for; what is for none of them is absent. Run puts them at the top of the queue
-in the order of the table and starts the queue. Delete asks first. When it did
+in the order of the table and starts the queue. Delete asks first. When Archive
+or Delete would lose work in some of the worktrees (section 6, "After a task"),
+one question names it for all of them; without my OK those stay. When it did
 not work for some, the message says for which and why; those stay selected.
 
 ### Inbox
@@ -2170,6 +2172,26 @@ merge. The task's note says how many were left out and where. The prompt
 asks Claude (and the agents it starts) to keep such files in
 `{task-dir}/tmp` in the first place.
 
+This commit is not signed, also where `commit.gpgsign` is on: nobody is
+there to type the passphrase of the key.
+
+Work that is not on the task's branch at the end of an attempt is said in
+the task's note, and a task that would be done needs attention instead, so
+that no task which starts after it starts without that work. An unfinished
+one keeps its state, since its next attempt goes on in the same worktree:
+
+- **The commit failed** (a lock that a killed git left, a file that cannot
+  be read): the note has what git said. The files stay in the worktree.
+- **A merge, rebase, cherry-pick or revert is unfinished there**, or a file
+  has unresolved conflicts: nothing is committed, because the conflict
+  markers would become its result. The next attempt finds it as it was.
+- **HEAD is detached**: the commit is made there, and what no branch has is
+  kept as the branch `backlog/<id>-detached` (with a number when that name
+  has other work).
+- **Another branch is checked out**: it may be one of mine, so nothing is
+  committed on it. The note has its name, how many commits are only there and
+  how many files are not committed.
+
 ### Continuing the session
 
 Every attempt used to start a new Claude session. Sub-agents that the
@@ -2332,13 +2354,27 @@ task the board offers:
   command is still there. The merge itself is `git merge --no-ff` with
   the message "Merge backlog/<id>" and the task title, the repository's
   hooks and the user's own git identity (no fallback). If it fails for any
-  reason (a hook, a file git will not overwrite, a timeout), it is
-  aborted, so the checkout is as it was. Nothing is pushed, and the task
-  is not archived: the card then says "merged".
+  reason (a hook, a file git will not overwrite, 10 minutes are over), it
+  is undone. After 10 minutes git and what it started are ended; when the
+  merge was staged by then and nothing else was, it is taken out again. Then
+  the checkout is compared with what it was before, and the message says what
+  is true: nothing changed; or which files are not as before; or that the
+  branch is merged and only what runs after a merge did not end well. Nothing
+  is pushed, and the task is not archived: the card then says "merged".
 - the command to merge by hand, with a Copy button: `git -C <repo_root> merge
   backlog/<id>`;
 - Archive, which removes the worktree (`git worktree remove`) but keeps
   the branch; Delete the branch deletes it too, after a confirmation.
+
+Archive, Delete the branch and Delete all remove the worktree. They refuse a
+task that runs or is just being started, and change nothing then. When the
+worktree has work that no branch has, they ask first and name it: files that
+are not committed (also those that the note calls "still in the worktree"; what
+git ignores does not count), an unfinished merge or the like, and commits of a
+detached HEAD. They ask as well when git cannot tell. The API answers 409 with
+that text as `unsaved`, and does it only for a request that has the same text as
+`discard`: when something else is there by then, it asks again. The check is
+`gitops.unsaved`, the same as for the commit at the end of an attempt.
 
 ### Deciding or asking
 

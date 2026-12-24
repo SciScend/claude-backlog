@@ -449,9 +449,14 @@ merge is safe: the base branch is checked out in the project folder, no
 tracked file has uncommitted changes, no merge or rebase is unfinished
 there, and the merge check finds no conflict. Otherwise the panel says
 which of these is in the way. If the merge still fails (a hook says no),
-it is aborted and nothing changes.
+it is undone; should something be left in your checkout, the message names
+the files.
 
-Archiving a task removes its worktree and keeps the branch. Every run also
+Archiving a task removes its worktree and keeps the branch. When the
+worktree has work that is on no branch (files that are not committed, a merge
+that is not finished), Archive, Delete and Delete the branch name it and
+ask first. A task whose work could not be committed on its branch needs
+attention and says why. Every run also
 writes a report (`claude-backlog report`) and shows a desktop notification
 when the queue stops.
 
