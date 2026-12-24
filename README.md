@@ -423,7 +423,7 @@ have changed, with no model involved:
   files are known for one of them. Its card says for whom it waits, and the next
   task that fits starts instead.
 - Run now shows the files and lets you choose: **Start now**, **Start after it**
-  or Cancel.
+  or Cancel, which changes nothing: a task on hold stays on hold.
 
 So name the files in your prompts when you want tasks of one project to run
 side by side. Two tasks in the same folder outside git never run together.

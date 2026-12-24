@@ -66,6 +66,9 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   several paths only once.
 - When the project has uncommitted changes, the form offers "Commit now", the skill
   offers to commit them first, and `add` prints a note.
+- The form keeps the choice in "Start from" and names it under the folder. A prompt
+  that you did not edit follows a changed description; an edited one stays, with a
+  line that says so. A double click adds one task.
 
 ### Running
 
@@ -76,7 +79,9 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   `backlog/<id>`. claude-nightshift is in this repository (`nightshift/`) and is
   installed with the board.
 - **Run now** on one task starts it at once, next to the running ones, also when all
-  "Parallel tasks" places are taken: at most 2 above that setting.
+  "Parallel tasks" places are taken: at most 2 above that setting. A task on hold
+  goes to the queue only when it goes on: Cancel in the question about the same
+  files leaves it on hold.
 - **Pause** and **Resume** for one task, while the queue goes on.
 - Who decides in a task: **Decide itself** (the default) or **Stop and ask me**. A task
   that asks goes on hold with its questions, frees its place in the queue, and continues
@@ -89,7 +94,7 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
   "Continue the previous session", on by default, also for each task). "Start fresh
   next time" starts a new one once.
 - A note can be sent to a running task, which reads it when it finishes the step it is
-  at; a finished or failed one can run again with a note.
+  at (a double click sends it once); a finished or failed one can run again with a note.
 - A task can be done by Claude, by Codex, or by either, whichever has usage left
   (design section 15). The usage of Codex is read with cclimits.
 - A Claude session interrupted from outside does not count as a finished task: it is

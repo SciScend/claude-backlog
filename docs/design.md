@@ -650,7 +650,8 @@ tab that needs a fact of another one links to it.
     changes, only commands or only what failed.
   - **Full log**: nightshift's log as it is. An attempt from before the events
     were recorded has only this one.
-  - **Note to the task**, while it runs (section 6, "Notes to a running task").
+  - **Note to the task**, while it runs (section 6, "Notes to a running task");
+    Send does nothing while a note is on its way.
 - **Changes**: the number of lines added and removed, the changed files, and the
   diff of the chosen one with its line numbers.
 
@@ -863,7 +864,7 @@ what the task is, then the task's settings:
 |---|---|---|
 | Priority | Normal | High / Normal / Low |
 | Put in | Queue | Queue or On hold: where the task goes once its prompt is written |
-| Start from | the project's current branch | a branch (the task's branch starts from its latest commit), or "after" another task of the same repository (section 6, "Tasks on the same project") |
+| Start from | the project's current branch | a branch (the task's branch starts from its latest commit), or "after" another task of the same repository (section 6, "Tasks on the same project"). The choice stays when the form reads the project again; one that is gone by then is said, and the task is not added until I press again |
 | Agent | from Settings (Claude) | Claude, Codex or Either (section 15, "The task's agent"); first in its row, because it decides which models there are |
 | Model, effort | from Settings, else Claude Code's own | always in sight, after the agent; "Default" names its value; the model is chosen from the models of this computer ("Model and effort" above) |
 | Max 5-hour windows | from Settings (6) | folded away, under "5-hour windows and session"; how many 5-hour windows the task may use in all before it goes to Needs attention (section 4, "How long a task may work") |
@@ -876,6 +877,8 @@ Then either **Add to the queue** ("Put on hold" when that is chosen; "Add" below
 or **Write it myself**. Add creates the task at once,
 in the "drafting" state, and closes the form; Claude writes the prompt in
 the background (below). Write it myself goes to step 2.
+While an Add is under way its button is disabled, so a double click adds one
+task.
 
 The project folder is the board's own picker, not the browser's
 suggestion list (which cannot be styled and scrolls too fast). Typing
@@ -900,7 +903,7 @@ same real folder count as one.
 Arrow keys move, Enter picks, Esc closes. Under the field the form says
 whether the folder is a git repository (the task gets its own branch) or
 not (it then runs in the folder itself, without a branch, see section 6),
-and warns when the repository has uncommitted changes (they are not part
+names where the task starts from according to "Start from", and warns when the repository has uncommitted changes (they are not part
 of the task's starting point, and merging the task's branch later can
 conflict with them). It also lists the tasks of the same repository that
 are not merged yet, with their state ("2 tasks of this project are not
@@ -926,7 +929,9 @@ a task itself never commits my checkout.
 **2. Write the prompt** (only with Write it myself): the prompt and the
 title (by default the first line of the prompt; headings that come from
 the prompt template are skipped). "Back" returns to step 1 without losing
-anything. The buttons stay at the bottom of the form at all times; on the
+anything. A prompt that I did not edit is built again from a changed
+description; an edited one stays, and a line under it says that the
+description changed. The buttons stay at the bottom of the form at all times; on the
 phone the form fills the screen.
 
 With "Write it myself" the prompt field opens with the prompt template
