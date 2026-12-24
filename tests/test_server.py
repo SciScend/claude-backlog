@@ -717,6 +717,32 @@ def test_answers_go_into_the_prompt(client, repo, fake_claude):
     assert r.status_code == 400
 
 
+def test_saving_accepts_the_assumptions_left_as_they_are(client, repo, fake_claude):
+    fake_claude()
+    task_id = post(client, "/api/tasks", {"description": "Make imports fast",
+                                          "project_dir": str(repo)}).json()["task"]["id"]
+    before = drafted(client, task_id)
+    url = f"/api/tasks/{task_id}/answers"
+    task = post(client, url, {"answers": {}}).json()["task"]
+    assert all(q["accepted"] for q in task["questions"])
+    assert task["prompt"] == before["prompt"]
+    # It can still be answered, and then it is not the assumption that counts.
+    task = post(client, url, {"answers": {"0": "No"}}).json()["task"]
+    assert [q["accepted"] for q in task["questions"][:2]] == [False, True]
+    assert "Answer: No" in task["prompt"]
+
+
+def test_saving_does_not_accept_a_blocking_question(client, repo, fake_claude, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "blocking")
+    fake_claude()
+    task_id = post(client, "/api/tasks", {"description": "Make imports fast",
+                                          "project_dir": str(repo)}).json()["task"]["id"]
+    drafted(client, task_id)
+    task = post(client, f"/api/tasks/{task_id}/answers", {"answers": {}}).json()["task"]
+    assert len(tasks.open_blocking(task)) == 1
+    assert not any(q["accepted"] for q in task["questions"] if q["blocking"])
+
+
 def test_drafts_left_over_are_resumed(client, repo, fake_claude):
     conn = client.service.conn()
     task = tasks.create(conn, "", repo, description="Make imports fast")

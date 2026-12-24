@@ -160,7 +160,7 @@ it is done.
   description leaves something open, the prompt makes an assumption, and
   the card says "1 question from Claude". The task's panel shows the question
   with that assumption; answering is optional and adds your answer to the
-  prompt. Only when a question blocks the task (for example goals that
+  prompt, and Save answers with an empty field accepts the assumption. Only when a question blocks the task (for example goals that
   contradict each other) does it wait on hold for your answer. You can read
   and change the prompt in the panel, tab Prompt; the task's model, effort,
   limits and other settings are in the tab Settings. "Default" there names the

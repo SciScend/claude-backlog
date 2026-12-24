@@ -43,7 +43,7 @@ function marksOf(task) {
   else if (task.paused) add("", "pause", "Paused by you");
   else if (task.note && ["queued", "hold"].includes(task.status)) add("", "note", capital(task.note));
   if (!task.blocking && ["queued", "hold"].includes(task.status)) {
-    const open = (task.questions || []).filter((q) => !q.answer).length;
+    const open = openQuestions(task).length;
     if (open) add("plum", "question", `${plural(open, "question")} from Claude`, { tab: "overview" });
   }
   for (const c of task.conflicts || []) add("amber", "merge", `Merge conflict with ${after(c)}`, { title: c.files.join("\n") });

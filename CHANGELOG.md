@@ -55,7 +55,8 @@ First version: a backlog board for Claude Code (and Codex) on Linux with systemd
 - From a short description: the task is on the board at once while Claude writes the
   prompt in the background, in one call without tools, from an outline of the project
   that is gathered without a model. Claude's questions come with the assumption that
-  the prompt makes; only a blocking question holds the task. A failed draft can be
+  the prompt makes; only a blocking question holds the task. Save answers accepts the
+  assumption of a question left empty, so the card no longer counts it. A failed draft can be
   tried again or written by hand, and one that a usage limit stopped is tried again
   by itself.
 - By hand from a prompt template, which can be changed in Settings; with

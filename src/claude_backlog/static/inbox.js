@@ -20,8 +20,6 @@ function inboxOrder() {
     .sort((a, b) => NEED_ORDER.indexOf(a.needs) - NEED_ORDER.indexOf(b.needs) || a.priority - b.priority || b.updated_at - a.updated_at);
 }
 
-const openQuestions = (t) => (t.questions || []).filter((q) => !q.answer);
-
 // All items: {key, id, group, tone, kind, title, text}. The group is a part of the
 // key: a task that no longer waits is another item, so the next one gets chosen.
 function inboxItems() {

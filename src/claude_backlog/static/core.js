@@ -342,6 +342,9 @@ function askedNow(task) {
   return open ? asked.filter(([q]) => q.asked === open[0].asked) : [];
 }
 
+// The questions that still wait for me: neither answered nor accepted with their assumption.
+const openQuestions = (task) => (task.questions || []).filter((q) => !q.answer && !q.accepted);
+
 const liveOf = (id) => ((state && state.runner.tasks) || []).find((r) => r.task_id === id);
 const isActive = (t) => ["queued", "running", "hold", "drafting"].includes(t.status);
 const agentOf = (t) => t.agent || state.settings.default_agent || "claude";

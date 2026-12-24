@@ -1015,7 +1015,10 @@ answered questions are added to the end of the prompt in a short
 "## Answers from the user" section (each question with its answer), which
 says that these answers replace what the prompt assumed; answering again
 rewrites that section. Unanswered questions keep the assumption written
-in the prompt. A task held for blocking questions cannot be queued until
+in the prompt. Saving accepts the assumption of every question left empty
+(`accepted` in the question), also when all are empty: the card and the Inbox
+no longer count it, and it can still be answered in the panel. A blocking
+question is never accepted this way. A task held for blocking questions cannot be queued until
 every blocking question is answered. The prompt stays editable in the
 panel, like any task's.
 
@@ -1063,7 +1066,7 @@ actions at the right. In this order:
 
 These are counted in the menu and the header. Below them, without a count, are
 "Can also be answered": the drafts whose questions have an assumption that is
-good enough; and "Recently settled": the decisions settled in the last 14 days,
+good enough, until I answer or accept them; and "Recently settled": the decisions settled in the last 14 days,
 with "Open again".
 
 After an action the next item is chosen. The arrow keys go through the list. A

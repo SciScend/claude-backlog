@@ -617,10 +617,10 @@ function questionsHtml(task) {
   return `<div class="questions" data-questions="${esc(task.id)}"><h3>Claude's questions</h3>
     <p class="hint">${held
     ? "The task waits on hold until the questions marked as blocking are answered."
-    : "The prompt already assumes an answer. Answer the ones you care about; the answers are added to the prompt."}</p>
+    : "The prompt already assumes an answer. Answer the ones you care about and save: the answers are added to the prompt, and an empty field accepts the assumption."}</p>
     ${drafted.map(([q, i]) => `<label class="question${q.blocking ? " question-blocking" : ""}">
       <span>${esc(q.question)}${q.blocking ? ' <span class="tag tone-amber">blocking</span>' : ""}</span>
-      ${q.assumption ? `<small class="hint">Assumed: ${esc(q.assumption)}</small>` : ""}
+      ${q.assumption ? `<small class="hint">${q.accepted ? "Accepted" : "Assumed"}: ${esc(q.assumption)}</small>` : ""}
       <input data-q="${i}" data-key="q-${i}" value="${esc(q.answer || "")}" placeholder="Your answer${q.blocking ? "" : " (optional)"}" autocomplete="off"></label>`).join("")}
     <div class="actions start">${held ? '<button type="button" class="btn primary" data-key="answers-queue" data-answers="queue">Save answers and queue it</button>' : ""}
       <button type="button" class="btn" data-key="answers-save" data-answers="save">Save answers</button></div>
@@ -645,9 +645,11 @@ async function saveAnswers(task, root, queue) {
   }
   const some = Object.keys(answers).length;
   const asked = askedNow(task).length;
+  // Saving also accepts the assumptions of the questions of the draft left empty.
+  const accepts = !asked && openQuestions(task).some((q) => !q.blocking);
   let now = null;
   try {
-    if (some) {
+    if (some || accepts) {
       now = (await api("POST", taskPath(task.id, "/answers"), { answers })).task;
       for (const el of $$("[data-q]", root)) el.defaultValue = el.value; // it is saved now
       // The questions go from above what is in sight.
@@ -656,7 +658,7 @@ async function saveAnswers(task, root, queue) {
     if (queue) await taskAction(task.id, { action: "queue" });
     if (asked && some) toast(now.status !== "queued" ? "Saved. The task goes on when every question is answered."
       : `The task is back in the queue, at the top of its priority.${state.runner.state === "idle" ? " Press Run now to start it." : ""}`);
-    else toast(queue ? "Saved and added to the queue." : some ? "The answers are in the prompt." : "Nothing changed.");
+    else toast(queue ? "Saved and added to the queue." : some ? "The answers are in the prompt." : accepts ? "Saved. The prompt keeps its assumptions." : "Nothing changed.");
   } catch (err) {
     toast(err.message, { error: true });
   }

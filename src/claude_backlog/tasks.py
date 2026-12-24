@@ -624,7 +624,8 @@ def with_answers(prompt: str, questions: list[dict]) -> str:
 
 def answer(conn, task_id, answers: dict) -> dict:
     """Record answers to the task's questions (by number; empty clears one). Those to
-    the questions of the draft go into the prompt, without a new call to Claude. With
+    the questions of the draft go into the prompt, without a new call to Claude; one of
+    them left without an answer is accepted with its assumption, unless it blocks. With
     the last answer to what the task itself stopped to ask, it goes back to the queue,
     to the top of its priority group (design section 6, "Deciding or asking")."""
     task = get(conn, task_id)
@@ -644,6 +645,9 @@ def answer(conn, task_id, answers: dict) -> dict:
             raise TaskError("this question is answered already")
         questions[index]["answer"] = str(value or "").strip()
     drafted = [q for q in questions if not q.get("asked")]
+    if not now_open:  # else the questions of the draft were not in the form
+        for q in drafted:
+            q["accepted"] = not q.get("answer") and not q.get("blocking")
     fields = {"questions": json.dumps(questions)}
     if drafted:
         fields["prompt"] = with_answers(task["prompt"], drafted)
