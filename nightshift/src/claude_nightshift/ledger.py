@@ -69,8 +69,9 @@ LEDGER_PATH_ENV = "NIGHTSHIFT_LEDGER_PATH"
 # what they spent.
 KEEP_FINISHED_SECONDS = 7 * 24 * 3600
 
-# A weekly figure lower than the last one by more than this means the weekly
-# window has reset; a smaller drop is two sources disagreeing and is ignored.
+# When a reset time is not known: a weekly figure lower than the last one by
+# more than this means the weekly window has reset. A smaller drop, and any drop
+# with the same reset time, is two sources disagreeing and is ignored.
 RESET_DROP = 5.0
 
 # Reset times of one window differ by seconds between sources; the resets of
@@ -268,9 +269,10 @@ def _attribute(data, pct, resets, now, five=None, five_resets=None, run_id=None,
                asked=False) -> None:
     """Split the rise in usage since the last reading between the runs."""
     last = data.get("last")
-    both = last and resets and last.get("weekly_resets")
-    new_week = not last or last["weekly_pct"] - pct > RESET_DROP or bool(
-        both and abs(resets - last["weekly_resets"]) > SAME_WEEK_SECONDS)
+    if last and resets and last.get("weekly_resets"):
+        new_week = abs(resets - last["weekly_resets"]) > SAME_WEEK_SECONDS
+    else:
+        new_week = not last or last["weekly_pct"] - pct > RESET_DROP
     delta = 0.0 if new_week else pct - last["weekly_pct"]
     reading = dict(last or {})  # keeps the 5-hour figure
     # Within one week a lower figure is two sources disagreeing by a point:

@@ -128,6 +128,29 @@ def test_a_small_drop_is_ignored_and_a_weekly_reset_is_not_charged():
     assert a.spent == pytest.approx(2)
 
 
+def test_a_lower_reading_of_the_same_week_does_not_give_the_budget_back():
+    a = Ledger("a")
+    a.start()
+    a.session(True)
+    spent = []
+    for pct in (40, 60, 54, 60):
+        a.observe(reading(pct))
+        spent.append(a.week()["keys"]["a"]["spent"])
+    assert spent == [0, 20, 20, 20]
+    assert a.last_reading()["weekly_pct"] == 60
+
+
+@pytest.mark.parametrize("before, after", [(None, RESETS), (RESETS, None), (None, None)])
+def test_without_a_reset_time_a_large_drop_is_a_new_week(before, after):
+    a = Ledger("a")
+    a.start()
+    a.session(True)
+    a.observe(reading(40, before))
+    a.observe(reading(60, before))
+    a.observe(reading(54, after))
+    assert a.week()["keys"]["a"]["spent"] == 0
+
+
 def test_finished_runs_take_no_share_and_are_listed_as_finished():
     a, b = Ledger("a"), Ledger("b")
     a.start()

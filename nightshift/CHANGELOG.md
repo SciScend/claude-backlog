@@ -9,6 +9,8 @@
   5-hour reset that was refused at once.
 - With `--limits-file`, a wait for the 5-hour ceiling or the weekly line ends at its time
   also when the computer slept meanwhile. Before, it got longer by the time it slept.
+- A weekly figure more than 5 points lower than the last one is no longer taken for a new
+  week when both have the same reset time. It set what every task had spent to 0.
 - An agent never works on without nightshift:
   - Output that is not UTF-8, or half an emoji in the agent's JSON, no longer ends
     the run. When reading the output fails all the same, the agent is ended too.
