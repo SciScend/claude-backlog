@@ -1,6 +1,7 @@
 """Tasks on the same project: "start after" and the merge check."""
 
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -547,3 +548,77 @@ def test_no_known_files_is_unknown(conn, files_repo, plain_dir, tmp_path):
     elsewhere = tmp_path / "elsewhere"
     git(tmp_path, "clone", "-q", str(files_repo), str(elsewhere))
     assert shared_files([busy], tasks.create(conn, "Edit b.txt.", elsewhere)) == []
+
+
+def slow_hook(repo, name, script=""):
+    """A hook that runs for a minute; its process id is in the file that is returned."""
+    pid = repo.parent / "hook.pid"
+    hook = repo / ".git" / "hooks" / name
+    hook.write_text(f"#!/bin/sh\necho $$ > {pid}\n{script}\nsleep 60\n")
+    hook.chmod(0o755)
+    return pid
+
+
+def is_alive(pid_file):
+    pid = pid_file.read_text().strip()
+    try:
+        stat = Path("/proc", pid, "stat").read_text()
+    except OSError:
+        return False
+    return stat.rsplit(")", 1)[1].split()[0] != "Z"
+
+
+@pytest.fixture
+def quick(monkeypatch):
+    monkeypatch.setattr(gitops, "MERGE_TIMEOUT", 1)
+    monkeypatch.setattr(gitops, "MERGE_GRACE", 1)
+
+
+@pytest.mark.parametrize("script", ["", "trap '' TERM"], ids=["ends", "goes-on"])
+def test_a_merge_that_runs_out_of_time_is_undone(client, conn, repo, quick,  # noqa: F811
+                                                 script):
+    one = finished(conn, repo, "one", {"one.txt": "1\n", "README.md": "one\n"})
+    (repo / "mine.txt").write_text("mine\n")
+    head = git(repo, "rev-parse", "HEAD")
+    pid = slow_hook(repo, "pre-merge-commit", script)
+    r = merge_action(client, one["id"])
+    assert r.status_code == 409
+    assert "undone; nothing changed" in r.json()["error"]
+    assert "did not finish in 1 seconds" in r.json()["error"]
+    assert git(repo, "rev-parse", "HEAD") == head
+    assert git(repo, "status", "--porcelain") == "?? mine.txt"
+    assert (repo / "README.md").read_text() == "hello\n"
+    assert not (repo / "one.txt").exists()
+    assert not is_alive(pid), "the hook would work on in my checkout"
+
+
+def test_a_merge_that_cannot_be_undone_says_what_is_left(client, conn, repo,  # noqa: F811
+                                                         quick):
+    # Edited while the merge ran: the file of the merge must not go over it.
+    one = finished(conn, repo, "one", {"one.txt": "1\n", "README.md": "one\n"})
+    slow_hook(repo, "pre-merge-commit", "echo edited > README.md")
+    r = merge_action(client, one["id"])
+    assert r.status_code == 409
+    assert "nothing changed" not in r.json()["error"]
+    assert "README.md" in r.json()["error"] and "one.txt" in r.json()["error"]
+    assert (repo / "README.md").read_text() == "edited\n"
+
+
+def test_a_merge_whose_last_hook_is_slow_is_a_merge(client, conn, repo,  # noqa: F811
+                                                    quick):
+    one = finished(conn, repo, "one", {"one.txt": "1\n"})
+    slow_hook(repo, "post-merge")
+    r = merge_action(client, one["id"])
+    assert r.status_code == 409 and "is merged" in r.json()["error"]
+    assert git(repo, "rev-parse", "HEAD^2") == git(repo, "rev-parse", one["branch"])
+    assert git(repo, "status", "--porcelain") == ""
+    assert cards_by_title(client)["one"]["merged"] is True
+
+
+def test_what_a_hook_leaves_running_does_not_hold_the_merge(client, conn, repo,  # noqa: F811
+                                                            quick):
+    one = finished(conn, repo, "one", {"one.txt": "1\n"})
+    hook = repo / ".git" / "hooks" / "post-merge"
+    hook.write_text("#!/bin/sh\nsleep 3 &\n")
+    hook.chmod(0o755)
+    assert merge_action(client, one["id"]).status_code == 200

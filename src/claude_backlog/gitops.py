@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
+import os
+import signal
 import subprocess
+import tempfile
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -480,6 +485,7 @@ OPERATIONS = {
 }
 
 MERGE_TIMEOUT = 600  # seconds, for the repository's hooks
+MERGE_GRACE = 10  # seconds that git and a hook get to end after that
 
 
 def operation_in_progress(repo_root) -> str | None:
@@ -506,28 +512,79 @@ def merge_into_head(repo_root, branch, message) -> str:
     """Merge ``branch`` into the branch checked out in the user's own checkout.
 
     Always with a merge commit (``--no-ff``), with the repository's hooks and
-    the user's git identity, never a fallback one. When the merge fails for
-    any reason it is aborted, so the checkout is left as it was. Returns the
-    short hash of the merge commit.
+    the user's git identity, never a fallback one. The checkout must have no
+    tracked changes. When the merge fails for any reason it is undone, and the
+    error says so only when the checkout is as it was. Returns the short hash of
+    the merge commit.
     """
     if not _has_user_identity(repo_root):
         raise GitError(IDENTITY_HELP)
-    try:
-        result = subprocess.run(
-            ["git", "-c", "user.useConfigOnly=true", "merge", "--no-ff", "--no-edit",
-             "-m", message, branch],
-            cwd=repo_root, capture_output=True, text=True, errors="replace",
-            stdin=subprocess.DEVNULL, timeout=MERGE_TIMEOUT,
-        )
-        failed = result.returncode != 0
-        output = "\n".join(s for s in (result.stdout.strip(), result.stderr.strip()) if s)
-    except subprocess.TimeoutExpired:
-        failed, output = True, f"git merge did not finish in {MERGE_TIMEOUT} seconds."
-    if failed:
-        if operation_in_progress(repo_root) == "a merge":
-            git("merge", "--abort", cwd=repo_root, check=False)
-        if "auto-detection is disabled" in output:
-            raise GitError(IDENTITY_HELP)
-        raise GitError("The merge failed and was undone; nothing changed."
-                       + (f" Git said:\n{output}" if output else ""))
-    return git("rev-parse", "--short", "HEAD", cwd=repo_root)
+    head, tip = resolve_commit(repo_root, "HEAD"), resolve_commit(repo_root, branch)
+    before = changed_files(repo_root, "--untracked-files=all")
+    done, output = _run_in_time(
+        ["git", "-c", "user.useConfigOnly=true", "merge", "--no-ff", "--no-edit",
+         "-m", message, branch], repo_root)
+    if done:
+        return git("rev-parse", "--short", "HEAD", cwd=repo_root)
+    said = f" Git said:\n{output}" if output else ""
+    if operation_in_progress(repo_root) == "a merge":
+        git("merge", "--abort", cwd=repo_root, check=False)
+    if (resolve_commit(repo_root, "HEAD") != head
+            and git("rev-parse", "HEAD^1", "HEAD^2", cwd=repo_root,
+                    check=False).split() == [head, tip]):
+        short = git("rev-parse", "--short", "HEAD", cwd=repo_root)
+        raise GitError(f"{branch} is merged ({short}), but what runs after a merge did "
+                       f"not end well.{said}")
+    _unstage_merge(repo_root, head, tip)
+    changed = [f["path"] for f in changed_files(repo_root, "--untracked-files=all")
+               if f not in before]
+    if changed or resolve_commit(repo_root, "HEAD") != head:
+        names = ", ".join(changed[:SHOWN_FILES]) + (" ..." if len(changed) > SHOWN_FILES
+                                                    else "")
+        raise GitError(f"The merge failed, and {repo_root} is not as it was before. Look "
+                       "at git status there" + (f"; changed: {names}" if names else "")
+                       + f".{said}")
+    if "auto-detection is disabled" in output:
+        raise GitError(IDENTITY_HELP)
+    raise GitError(f"The merge failed and was undone; nothing changed.{said}")
+
+
+def _unstage_merge(repo_root, head, tip) -> None:
+    """Take the merge of ``tip`` out of the index and the files again, when git was
+    stopped after it staged the merge and before it noted that one is under way. Only
+    when just the merge is staged; git refuses it for a file that was edited since."""
+    merged = git("merge-tree", "--write-tree", head, tip, cwd=repo_root,
+                 check=False).split("\n")[0]
+    if merged and git("write-tree", cwd=repo_root, check=False) == merged:
+        git("reset", "-q", "--merge", head, cwd=repo_root, check=False)
+
+
+def _run_in_time(command, cwd) -> tuple[bool, str]:
+    """Run ``command`` for up to MERGE_TIMEOUT seconds, then end it and all that it
+    started. Returns whether it succeeded, and what it said."""
+    # A file and not a pipe: what a hook leaves running would keep a pipe open.
+    with tempfile.TemporaryFile() as out:
+        proc = subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL, stdout=out,
+                                stderr=subprocess.STDOUT, start_new_session=True)
+        late = ""
+        try:
+            proc.wait(MERGE_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            late = f"git merge did not finish in {MERGE_TIMEOUT} seconds."
+            _end_group(proc)
+        out.seek(0)
+        said = out.read().decode(errors="replace").strip()
+    return proc.returncode == 0 and not late, "\n".join(filter(None, [late, said]))
+
+
+def _end_group(proc) -> None:
+    """End a process and its group: first by asking, so that git removes its locks."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGTERM)
+        end = time.monotonic() + MERGE_GRACE
+        while time.monotonic() < end:
+            proc.poll()
+            os.killpg(proc.pid, 0)  # is anyone left?
+            time.sleep(0.05)
+        os.killpg(proc.pid, signal.SIGKILL)
+    proc.wait()
