@@ -460,7 +460,7 @@ Which cards belong together must be visible at a look, across the columns.
     itself one second after the last click, so several clicks are one save; until
     then the number is in the brand color, and Escape puts the saved one back.
   - A higher number lets a running queue start the next task at once; an idle queue
-    stays idle, and the message says to press Run now. A lower one stops no task.
+    stays idle, and the balloon says to press Run now. A lower one stops no task.
 - **Two usage bars**, "5 hours" and "Week": the used percentage right after the
   name, above the filled part ("Week 41%"), when the window resets at the right,
   and the bar with a handle for its common limit. Hovering "Week 41%" says "Used
@@ -489,7 +489,7 @@ Which cards belong together must be visible at a look, across the columns.
   Enter or when the handle loses the focus. Escape during a drag, or before the
   keys are saved, puts it back to the saved value and saves nothing. A handle
   left at the old value saves nothing either. When saving fails, the handle goes
-  back and the board shows the error. A drawing of the board after a server event
+  back and the balloon over it says why. A drawing of the board after a server event
   does not move a handle that is dragged, or whose value is not saved yet. At 100
   (no ceiling) it stays visible at the end of the bar, so it can be dragged back.
   On the phone the rows are higher, so a finger can take it.
@@ -506,15 +506,14 @@ Which cards belong together must be visible at a look, across the columns.
   them can be seen, and have two colours, one of which stands out from the empty
   track and from every colour of the filled part.
 - **Keep for me 43%**, one number, at the right under the stripes, with a small
-  striped square before it as their legend. A click opens an input in place (Enter
-  saves, Esc leaves it); saving sets the value by hand. Hovering it (or the
-  handle) says "Automatic, goes down about 14% a day" or "Set by you until the
+  striped square before it as their legend. It is only a text: the handle or
+  Settings changes the value. Hovering it (or the handle) says "Automatic, goes down about 14% a day" or "Set by you until the
   weekly reset". While it is set by hand, a small button with only an icon (a
   round arrow, "Back to automatic") stands left of the square; the text does not
   move when it appears. With 0% kept there are no stripes and no square, and the
   handle is at the right end. Without a reading of the usage an automatic value is
-  not known: "-", and no handle. While the value is changed, here or in Settings,
-  a warning appears under the field when it leaves the tasks under 10 points of the
+  not known: "-", and no handle. While the value is changed, with the handle or in
+  Settings, a warning appears under it when it leaves the tasks under 10 points of the
   week: "Tasks get almost no room until the weekly reset." It does not block
   saving. After a move of the handle, which saves at once, it stays for as long as
   that value holds.
@@ -523,6 +522,36 @@ Which cards belong together must be visible at a look, across the columns.
 - **Cost of the tasks**, under the limits and quieter: today and in the last 7
   days. It is no limit; a click opens Statistics, which says what it is.
 - The theme, and the button for Cmd/Ctrl+K.
+
+**What a change in the menu says** is in a balloon next to the control, not in a
+message at the bottom right, which is at the other end of the screen. It looks like
+the value over a handle, moves nothing, and lets clicks through. It is over the
+control, or under it where there is no room, and never outside the menu or the
+window; a long text goes on to the next line.
+
+| Control | Saved, with the icon of a tick | For |
+|---|---|---|
+| The handle on "5 hours" | "Never above 80%" | 1 s |
+| The handle on "Week", "Back to automatic" | "Keep for me 30%" and under it "Set by you until the weekly reset" or "Automatic, goes down about 14% a day" | 3 s |
+| Parallel tasks | "Up to 3 at once" or "One at a time" | 1 s |
+| Start when away, also in the header | "On" or "Off" | 1 s |
+
+- When the change gives the tasks more room, the queue is idle and tasks wait in it,
+  the second line is "Press Run now to go on with the queue", and it stays for 4 s.
+- When saving fails, the balloon is red, says "Not saved" and the reason, and stays
+  for 6 s. The control shows the saved value again.
+- When the control cannot be seen (the menu on the phone was closed, or a dialog is
+  open), an error is a message at the bottom right, with the name of the control; a
+  success says nothing. The same goes for a balloon whose control disappears.
+- The next change of the same control takes the old balloon away at once. When a save
+  ends while its control is being changed again, its balloon waits: a new save makes
+  it out of date, and it is shown when the change is taken back.
+- "Back to automatic" waits for the new automatic value. When that is not known, there
+  is no handle and the balloon is at "Keep for me -".
+- A drawing of the board neither hides a balloon nor shows it again; it only keeps it
+  at its control. Screen readers are told what it says (`aria-live`).
+- Messages at the bottom right stay for everything else: the board, the List, a task,
+  Settings, Run now and Stop, and "Start when I am away" from Cmd/Ctrl+K.
 
 A percentage that comes from splitting the usage between me and the tasks is an
 estimate and has a tilde directly before it, here and everywhere else ("~4% of
@@ -537,7 +566,8 @@ and have none.
   List, the Inbox and Live runs. "/" goes to it, Escape empties it.
 - **Start when away**, on or off with one click: start the queue when I am away. Its
   tooltip says after how many minutes, or that this desktop does not tell when I
-  am away. Off is for days when I want to keep the week for myself.
+  am away. Off is for days when I want to keep the week for myself. A balloon at the
+  button confirms it (see "The menu").
 - **Run now**, with a small menu: until the queue is empty or a limit is reached
   (default), or "until HH:MM" (no new task starts after that time). This is the
   "I am leaving" button.
@@ -3351,6 +3381,12 @@ Decided in review (2026-10-18):
     the number could be changed only in Settings. A row of buttons 1, 2, 3, 4 would need
     one click for every change, but it has a fixed top and looks like the segments. The
     save waits for a second, because a higher number starts a task at once.
+38. **A change in the menu is confirmed next to its control** (2026-12-26), in a
+    balloon, for successes and errors. The messages at the bottom right are at the
+    other end of the screen from the menu, so I had to look away from what I had just
+    changed. A permanent line for it would crowd the menu. The field that "Keep for me"
+    opened is gone: the handle and Settings change the same value, and a third way
+    needed a Save button that nothing else in the menu has (item 35).
 
 ## 15. Other agents (Codex)
 
