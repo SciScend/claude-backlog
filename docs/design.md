@@ -281,7 +281,8 @@ Changes backlog needed from nightshift so far, all made in nightshift:
    `five_hour_at` and `weekly_at` (when each figure was read) and
    `requested` (whether this call asked for the usage) in `--usage-json`;
    and `--usage-request`, which says whether `--usage-json` may ask:
-   `always` as before, `never` (only the ledger's last reading), or
+   `always` as before (its answer goes into the ledger too), `never` (only
+   the ledger's last reading), or
    `shared`, which follows the rule of the runs: a recent reading of a run
    will do, only one process asks per interval, and the answer goes into
    the ledger for the runs.
@@ -1645,11 +1646,31 @@ stopped new sessions at about 82% with the weekly ceiling of 90% of then.
   like for an unreadable weekly figure (exit `5` after an hour);
 - above the ceiling nothing starts, however many waits there were and
   also when the reset time is not known (it looks again in 10 minutes);
-- during a session, when the last reading is within 10 points of a
-  ceiling (or of the weekly line) and older than 10 minutes, the session
-  stops until there is a figure again;
+- during a session, when the last reading is older than 10 minutes, the
+  session stops until there is a figure again, however far the ceilings
+  were then: nobody knows what it spends meanwhile;
 - readings come from Claude's own stream and from Anthropic, and one can
   lag the other, so within one window the highest one counts.
+
+**A reset before its time.** I can reset my usage early. The percentages then
+fall, but the reset times stay, so a lower figure in the same week or window is
+either such a reset or a wrong figure. The two errors do not weigh the same: a task
+that waits for nothing I can see and start again, a week spent while I sleep is gone.
+So:
+
+- a higher figure counts at once, from any source;
+- one that is lower by more than 5 points counts only when the usage endpoint
+  gives it twice in a row, at least 5 minutes apart; the higher of the two counts.
+  Claude's stream neither begins nor confirms this. A figure near the old one in
+  between starts it over. A smaller drop is ignored;
+- until then the old figure holds everywhere, on the board too. A start that it
+  refuses waits for the second answer (`usage-endpoint`) instead of ending the run;
+- then what the tasks spent of the week (or window) counts from 0, and a task that
+  waits at the weekly line or the 5-hour ceiling goes on: during such a wait
+  nightshift asks for the usage every 5 minutes, but never refreshes an expired
+  token for it;
+- "keep for me" does not change: what the plan keeps depends on the day alone, and
+  a value set by hand holds until the weekly reset time.
 
 A pool without a 5-hour window (some Codex plans) has no 5-hour rules.
 
@@ -3303,6 +3324,13 @@ Decided in review (2026-10-18):
     task goes on later with the same session, and Escape during the drag takes the move
     back. A handle left where it was saves nothing, because a save of "keep for me"
     would turn its automatic value into one set by hand.
+36. **A reset before its time is believed the second time** (2026-12-26). After I reset
+    my usage early, the board showed 89% instead of 17% for most of a day and the tasks
+    waited, because a lower figure with the same reset time was taken for a wrong one.
+    Taking every lower figure would have been simpler, but one wrong figure could then
+    let the tasks spend my week while I sleep, which is worse than a wait. For the same
+    reason a session no longer goes on without a fresh figure when the last one was far
+    from the ceilings (section 4, "When there is no figure").
 
 ## 15. Other agents (Codex)
 

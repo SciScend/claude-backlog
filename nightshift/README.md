@@ -151,8 +151,15 @@ run:
 `five_hour_at`) and whether this call asked for it (`requested`).
 `--usage-request` says whether it may: `never` prints the last reading in the
 ledger, `shared` asks like a run does, at most once per `--spend-interval` for
-all of them, and leaves the answer in the ledger. The default is `always`,
-unless a run read the usage within `--usage-max-age`.
+all of them. The default is `always`, unless a run read the usage within
+`--usage-max-age`. Every answer goes into the ledger for the runs.
+
+**A reset before its time.** Claude lets you reset your usage early; the reset time
+stays the same. A higher figure counts at once, but one that is more than 5 points
+lower only when the usage endpoint gives it twice in a row, at least 5 minutes apart:
+a single wrong figure must not let a run spend your week. Then what the runs spent
+counts from 0 again, and a run that waits for the weekly line or the window limit goes
+on (it asks every 5 minutes). What `--keep` keeps for you holds after such a reset too.
 
 `extra_task` in `--usage-json` is for a script that wants to start one more run
 near the end of a 5-hour window, so that the usage left at the reset is not
@@ -247,8 +254,8 @@ the rest of it is left for you. At the limit it waits for the window's
 reset, also stopping a running session (checked every `--spend-interval`
 seconds) and resuming it after the reset. `--window-margin PCT` stops it that
 many points early. Without a 5-hour figure no session starts, and when the last
-one is within 10 points of a ceiling and older than 10 minutes, a running
-session stops until there is a newer one. This is not an exit, and such a
+one is older than 10 minutes, a running session stops until there is a newer
+one; with `--hard-stop` the same goes for the weekly figure. This is not an exit, and such a
 window counts towards `-w`. With 50, a window costs about half of the week
 that a full one does.
 

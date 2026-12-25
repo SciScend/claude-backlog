@@ -308,13 +308,19 @@ claude-nightshift -t 95 --reserve 50 --run-id api-1 --task-key api \
 `five_hour_at`) and whether this call asked for the usage (`requested`, also in
 the answer of a failed call). `--usage-request` says whether it may ask:
 
-- `always` (default): yes, unless a run read it within `--usage-max-age`.
+- `always` (default): yes, unless a run read it within `--usage-max-age`. The
+  answer goes into the ledger for the runs.
 - `shared`: like a run. A reading younger than `--usage-max-age` will do;
   otherwise it asks only when nobody has within `--spend-interval`, and the
   answer goes into the ledger for the runs. Exit `5` when it may not ask yet.
 - `never`: prints the last reading in the ledger, however old, as long as its
   window and week are open (a figure whose window is over is `null`). Exit `5`
   when there is none.
+
+When you reset your usage before its time, the reset time stays the same. A figure
+that is more than 5 points lower in the same week or window counts only when the
+endpoint gives it twice in a row, at least 5 minutes apart; until then the higher
+one is printed and holds for the runs.
 
 `extra_task` in `--usage-json` says whether the figures allow one more task near
 the end of the 5-hour window, whose usage would otherwise be lost at the reset.

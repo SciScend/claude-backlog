@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- A usage reset before its time (Claude lets you reset it; the reset time stays) is
+  noticed: a figure more than 5 points lower counts when the usage endpoint gives it
+  twice in a row, at least 5 minutes apart. Before, the old figure held until the reset
+  time, runs waited for nothing, and what they spent after the reset was not counted. A
+  run that waits for the weekly line or the window limit asks for the usage every 5
+  minutes and goes on after such a reset.
+- Without a reset time a much lower figure needs the same confirmation. Before, one was
+  enough to set what every task had spent to 0.
+- A running session stops when the last usage figure is older than 10 minutes, however
+  far it was from a ceiling, also after the reset time. Before, it went on unless the
+  figure was within 10 points of one.
+- `--usage-json` leaves its answer in the ledger by default too, and prints the figure
+  that holds for the runs.
+
 ## 1.1.0 - 2026-12-24
 
 - `-w` no longer turns on `--no-overshoot`: it refused a start within 8 points of the

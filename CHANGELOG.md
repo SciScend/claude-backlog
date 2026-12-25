@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- After an early reset of the usage the board shows the new figure and the tasks go on,
+  once Anthropic has given it twice, at least 5 minutes apart. Before, both kept the old
+  figure until the weekly reset.
+- A running task stops when the usage could not be read for 10 minutes, also when the
+  last figure was far from the limits.
+
 ## 0.1.0 - 2026-12-24
 
 First version: a backlog board for Claude Code (and Codex) on Linux with systemd.

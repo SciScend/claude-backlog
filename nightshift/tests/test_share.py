@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from claude_nightshift import control, runner, share
+from claude_nightshift import runner, share
 from claude_nightshift.budget import Budget
 from claude_nightshift.ledger import Ledger, read_runs
 from claude_nightshift.runner import Outcome, run
@@ -199,8 +199,8 @@ class Gate:
     def __init__(self, monkeypatch, readings):
         self.readings = iter(readings)
         self.sleeps = []
-        monkeypatch.setattr(control, "interruptible_sleep",
-                            lambda secs: self.sleeps.append(secs) or False)
+        monkeypatch.setattr(runner, "_window_limit_wait",
+                            lambda budget, secs: self.sleeps.append(secs))
         monkeypatch.setattr(runner, "fetch_usage", lambda *a, **k: next(self.readings))
         monkeypatch.setattr(runner, "run_session",
                             lambda cmd, structured=True, ledger=None: done())

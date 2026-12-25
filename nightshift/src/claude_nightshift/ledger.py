@@ -69,10 +69,15 @@ LEDGER_PATH_ENV = "NIGHTSHIFT_LEDGER_PATH"
 # what they spent.
 KEEP_FINISHED_SECONDS = 7 * 24 * 3600
 
-# When a reset time is not known: a weekly figure lower than the last one by
-# more than this means the weekly window has reset. A smaller drop, and any drop
-# with the same reset time, is two sources disagreeing and is ignored.
+# A figure that is lower than the last one, in a week or window that is still open,
+# by at most this is two sources disagreeing and is ignored. A larger drop is a reset
+# before its time (Claude lets a user reset the usage; the reset time stays), or a
+# wrong figure.
 RESET_DROP = 5.0
+# So a larger drop counts only when the usage endpoint says it twice in a row, at
+# least this many seconds apart. Until then the higher figure holds: a task that
+# waits a little longer does less harm than one that spends the user's week.
+CONFIRM_SECONDS = 300
 
 # Reset times of one window differ by seconds between sources; the resets of
 # two windows are hours apart.
@@ -228,12 +233,37 @@ def _session_ends(data, run_id, now) -> None:
         data["idle_since"] = now
 
 
-def _attribute_window(data, five, resets, now) -> None:
+def _drop_confirmed(data, name, pct, last_pct, now, source) -> float | None:
+    """``pct`` of the open window ``name`` came after ``last_pct``. The figure
+    that holds from now on when it is a reset before its time, else None: see
+    ``CONFIRM_SECONDS``. Claude's own stream can lag, so it neither begins nor
+    confirms a drop."""
+    drops = data.setdefault("drops", {})
+    if last_pct - pct <= RESET_DROP:
+        drops.pop(name, None)  # the higher figure is still said: no reset
+        return None
+    if source == "stream":
+        return None
+    seen = drops.get(name)
+    if not seen or seen["at"] > now:
+        drops[name] = {"at": now, "pct": pct}
+        return None
+    seen["pct"] = max(seen["pct"], pct)
+    if now - seen["at"] < CONFIRM_SECONDS:
+        return None
+    del drops[name]
+    data["last"]["early_reset_at"] = now
+    logger.info(f"[ledger] the {name} usage fell from {last_pct:.0f}% to "
+                f"{seen['pct']:.0f}% before its reset time: counting from there")
+    return seen["pct"]
+
+
+def _attribute_window(data, five, resets, now, source=None) -> None:
     """Take a 5-hour figure into account: keep it with the last reading and
     split its rise between the runs (``--window-budget``).
 
-    Within one window the highest reading counts: usage only rises, and
-    Claude's stream can lag the usage endpoint. A reading of a window that is
+    Within one window the highest reading counts, as Claude's stream can lag
+    the usage endpoint, until a reset before its time is confirmed. A reading of a window that is
     already over says nothing about the current one and is left out.
     """
     last = data.get("last")
@@ -244,10 +274,14 @@ def _attribute_window(data, five, resets, now) -> None:
         new_window = True
     elif old_resets and resets:
         new_window = abs(resets - old_resets) > SAME_WINDOW_SECONDS
-    elif old_resets:
-        new_window = False  # the old window is still open
     else:
-        new_window = old - five > RESET_DROP
+        new_window = False  # as far as is known the old window is still open
+    if not new_window:
+        lower = _drop_confirmed(data, "5-hour", five, old, now, source)
+        if lower is not None:
+            new_window, five, resets = True, lower, resets or old_resets
+    else:
+        data.get("drops", {}).pop("5-hour", None)
     last["five_hour_at"] = now
     _keep_reading(data, five if new_window else max(old, five), now, new_window)
     if new_window:
@@ -266,24 +300,31 @@ def _attribute_window(data, five, resets, now) -> None:
 
 
 def _attribute(data, pct, resets, now, five=None, five_resets=None, run_id=None,
-               asked=False) -> None:
+               source=None) -> None:
     """Split the rise in usage since the last reading between the runs."""
     last = data.get("last")
-    if last and resets and last.get("weekly_resets"):
-        new_week = abs(resets - last["weekly_resets"]) > SAME_WEEK_SECONDS
+    old_resets = (last or {}).get("weekly_resets")
+    if not last or (not resets and old_resets and old_resets <= now):
+        new_week = True
     else:
-        new_week = not last or last["weekly_pct"] - pct > RESET_DROP
+        new_week = bool(resets and old_resets
+                        and abs(resets - old_resets) > SAME_WEEK_SECONDS)
+    if new_week:
+        data.get("drops", {}).pop("weekly", None)
+    else:
+        lower = _drop_confirmed(data, "weekly", pct, last["weekly_pct"], now, source)
+        if lower is not None:
+            new_week, pct, resets = True, lower, resets or old_resets
     delta = 0.0 if new_week else pct - last["weekly_pct"]
     reading = dict(last or {})  # keeps the 5-hour figure
-    # Within one week a lower figure is two sources disagreeing by a point:
-    # the higher one counts.
+    # Within one week the higher figure counts.
     reading.update(at=now, run=run_id, weekly_pct=pct if new_week or delta > 0
                    else last["weekly_pct"],
                    weekly_resets=resets or (None if new_week else last["weekly_resets"]))
-    if asked:
+    if source != "stream":  # Claude's own stream comes for free
         reading["asked_at"] = now
     data["last"] = reading
-    _attribute_window(data, five, five_resets, now)
+    _attribute_window(data, five, five_resets, now, source)
     if new_week:
         _start_over(data, "week_spent", "attributed_weight")
         return
@@ -571,18 +612,19 @@ class Ledger:
         """Take a usage reading into account. Returns this run's spend so far."""
         if usage is None:
             return self.spent
+        source = getattr(usage, "source", None)
+        if source == "ledger":  # it is in there, and no newer for being read again
+            return self.refresh()
         five = getattr(usage, "five_hour_pct", None)
         five_resets = getattr(usage, "five_hour_resets", None)
         if usage.weekly_pct is None:
             if five is not None:
                 self._safe_update(lambda data, run: _attribute_window(
-                    data, five, five_resets, self.clock()))
+                    data, five, five_resets, self.clock(), source))
             return self.spent
-        # Claude's own stream comes for free; anything else was asked for.
-        asked = getattr(usage, "source", None) != "stream"
         self._safe_update(lambda data, run: _attribute(
             data, usage.weekly_pct, usage.weekly_resets, self.clock(),
-            five, five_resets, self.run_id, asked))
+            five, five_resets, self.run_id, source))
         return self.spent
 
     def refresh(self) -> float:
@@ -596,6 +638,14 @@ class Ledger:
         weekly_resets, at}`` and, when it had one, ``five_hour_pct,
         five_hour_resets, five_hour_at``; or None."""
         return _load(self.path).get("last")
+
+    def drop_wait(self) -> float | None:
+        """The seconds until a much lower weekly figure, which the usage endpoint
+        gave once, can be confirmed (``CONFIRM_SECONDS``); None without one."""
+        seen = (_load(self.path).get("drops") or {}).get("weekly")
+        if not seen:
+            return None
+        return min(CONFIRM_SECONDS, max(0.0, seen["at"] + CONFIRM_SECONDS - self.clock()))
 
     def window_readings(self) -> tuple:
         """The 5-hour readings of the last 20 minutes in the current window,

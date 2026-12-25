@@ -118,6 +118,7 @@ def world(tmp_path, monkeypatch):
             self.account.week = week
             other.observe(self.account())
             other.finish()
+            time.sleep(0.06)  # older than usage_max_age: the run asks itself
 
         def run(self, **options):
             ledger = Ledger("t-1", key="t", clock=self.clock)
@@ -141,13 +142,14 @@ def world(tmp_path, monkeypatch):
     w = World()
     w.account = Account()
     w.waits = []
+    w.wait_seconds = 0.3
     real_wait = runner._wait
 
     def wait(reason, seconds, message, sleep=None):
         w.waits.append((reason, seconds))
         w.on_wait(len(w.waits))
         # The sleep itself is cut short, but still notices changed limits.
-        return real_wait(reason, 0.3, message, sleep)
+        return real_wait(reason, w.wait_seconds, message, sleep)
 
     monkeypatch.setattr(runner, "_wait", wait)
     monkeypatch.setattr(runner, "WATCH_SECONDS", 0.02)
@@ -503,13 +505,13 @@ def test_a_codex_pool_without_a_5_hour_window_still_runs(monkeypatch):
 
 
 @pytest.mark.parametrize("week, five, minutes, stopped", [
-    (50.0, 70.0, 11, True),  # within 10 of the 5-hour ceiling, too old
+    (50.0, 70.0, 11, True),
     (50.0, 70.0, 9, False),
-    (50.0, 69.0, 11, False),
-    (80.0, 20.0, 11, True),  # the same for the week
-    (79.0, 20.0, 11, False),
+    (80.0, 20.0, 11, True),
+    (80.0, 20.0, 9, False),
+    (1.0, 1.0, 11, True),  # also far from the ceilings
 ])
-def test_an_old_reading_near_a_ceiling_stops_the_session(week, five, minutes, stopped):
+def test_an_old_reading_stops_the_session(week, five, minutes, stopped):
     now = [NOW]
     ledger = Ledger("t-1", key="t", clock=lambda: now[0])
     ledger.start()
@@ -523,9 +525,36 @@ def test_an_old_reading_near_a_ceiling_stops_the_session(week, five, minutes, st
         assert stop[0] == "usage_stale"
 
 
-def test_a_refusing_endpoint_near_the_ceiling_stops_the_task_until_it_answers(
-        world, monkeypatch):
-    world.account.five = 72.0
+@pytest.mark.parametrize("options", [{}, {"window_threshold": 80}])
+def test_without_an_answer_after_the_reset_the_session_stops(options):
+    """The old figure says nothing about the new week, but nor does anything else."""
+    now = [NOW]
+    ledger = Ledger("t-1", key="t", clock=lambda: now[0])
+    ledger.start()
+    budget = Budget(90, ledger=ledger, week_margin=1, hard_stop=True,
+                    clock=lambda: now[0], **options)
+    ledger.observe(reading(week=50.0, five=20.0, week_left=60, five_left=60))
+    now[0] += 9 * 60
+    assert budget.session_stop() is None
+    now[0] += 2 * 60
+    assert budget.session_stop()[0] == "usage_stale"
+
+
+def test_a_run_that_may_go_without_figures_is_not_stopped_for_an_old_one():
+    now = [NOW]
+    ledger = Ledger("t-1", key="t", clock=lambda: now[0])
+    ledger.start()
+    budget = Budget(90, ledger=ledger, hard_stop=True, clock=lambda: now[0])
+    ledger.observe(reading())
+    now[0] += 3600
+    runner.weekly_gate(budget, reading(), 1e12, True)
+    now[0] += 3600
+    assert budget.session_stop() is None
+
+
+@pytest.mark.parametrize("five", [20.0, 72.0])  # far from the ceiling and near it
+def test_a_refusing_endpoint_stops_the_task_until_it_answers(world, monkeypatch, five):
+    world.account.five = five
     monkeypatch.setattr("claude_nightshift.budget.STALE_SECONDS", 0.2)
     world.when_running(1, lambda: setattr(world.account, "week", None))
 
@@ -538,6 +567,71 @@ def test_a_refusing_endpoint_near_the_ceiling_stops_the_task_until_it_answers(
     assert [reason for reason, _ in world.waits] == ["usage-endpoint"]
     assert resumed(world.calls()[1])
     assert STALE_SECONDS == 600
+
+
+# The usage is reset before its time
+
+
+@pytest.fixture
+def quick_confirm(monkeypatch):
+    monkeypatch.setattr("claude_nightshift.ledger.CONFIRM_SECONDS", 0.2)
+    monkeypatch.setattr(runner, "WAIT_USAGE_SECONDS", 0.05)
+
+
+def test_a_reset_ends_the_wait_for_the_weekly_line(world, quick_confirm):
+    world.tasks_spent(88.0, 3 * DAY)
+
+    def reset(number):
+        world.account.week = 1.0
+        world.finish()
+
+    world.on_wait = reset
+    world.wait_seconds = 5
+    began = time.time()
+    assert world.run(threshold=100, keep="auto") == Outcome.COMPLETED
+    assert time.time() - began < 4, "it did not wait for the plan"
+    assert world.waits[0][0] == "reserve"
+    assert len(world.calls()) == 1
+
+
+def test_one_wrong_low_figure_does_not_start_a_task(world, quick_confirm):
+    world.tasks_spent(88.0, 3 * DAY)
+    world.account.week = 1.0  # what the first request of the gate gets
+
+    def right_again(number):
+        world.account.week = 88.0
+        if number == 3:
+            control.set_stop("seen enough", kind="interrupted")
+
+    world.on_wait = right_again
+    assert world.run(threshold=100, keep="auto") == Outcome.INTERRUPTED
+    assert world.calls() == []
+    assert [reason for reason, _ in world.waits][:2] == ["usage-endpoint", "reserve"]
+
+
+def test_a_start_right_after_a_reset_waits_for_the_second_answer(world, quick_confirm):
+    """The week was used up: without the wait the run would end with exit 3."""
+    world.tasks_spent(99.0, 3 * DAY)
+    world.account.week = 1.0
+    world.on_wait = lambda number: world.finish()
+    assert world.run(threshold=100, keep="auto") == Outcome.COMPLETED
+    assert {reason for reason, _ in world.waits} == {"usage-endpoint"}
+
+
+def test_after_a_reset_what_is_kept_still_stops_the_task(world, quick_confirm):
+    world.tasks_spent(88.0, 3 * DAY)
+    world.account.week = 1.0
+    world.when_running(1, lambda: setattr(world.account, "week", 75.0))
+
+    def stop_at_the_line(number):
+        if world.calls():
+            control.set_stop("seen enough", kind="interrupted")
+
+    world.on_wait = stop_at_the_line
+    # The plan keeps 28.6% now: the line is at 71.4%.
+    assert world.run(threshold=100, keep="auto") == Outcome.INTERRUPTED
+    assert len(world.calls()) == 1
+    assert world.waits[-1][0] == "reserve"
 
 
 # 7. Readings

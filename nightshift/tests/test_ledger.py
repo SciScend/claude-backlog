@@ -10,6 +10,7 @@ from claude_nightshift import cli, control, runner
 from claude_nightshift import ledger as ledger_module
 from claude_nightshift.budget import Budget, spend_arg
 from claude_nightshift.ledger import (
+    CONFIRM_SECONDS,
     Ledger,
     ledger_path,
     message_cost,
@@ -141,14 +142,120 @@ def test_a_lower_reading_of_the_same_week_does_not_give_the_budget_back():
 
 
 @pytest.mark.parametrize("before, after", [(None, RESETS), (RESETS, None), (None, None)])
-def test_without_a_reset_time_a_large_drop_is_a_new_week(before, after):
-    a = Ledger("a")
+def test_without_a_reset_time_a_large_drop_is_a_new_week_once_confirmed(before, after):
+    clock = Clock()
+    a = Ledger("a", clock=clock)
     a.start()
     a.session(True)
     a.observe(reading(40, before))
     a.observe(reading(60, before))
     a.observe(reading(54, after))
+    assert a.week()["keys"]["a"]["spent"] == 20
+    clock.now += CONFIRM_SECONDS
+    a.observe(reading(54, after))
     assert a.week()["keys"]["a"]["spent"] == 0
+
+
+def test_a_figure_without_a_reset_time_after_the_reset_is_a_new_week():
+    clock = Clock()
+    a = Ledger("a", clock=clock)
+    a.start()
+    a.observe(reading(60, clock.now + 100))
+    clock.now += 101
+    a.observe(reading(1, None))
+    assert a.last_reading()["weekly_pct"] == 1
+
+
+# --- a reset before its time (the user can reset the usage; the reset time stays) ---
+
+
+def both(pct, source="oauth/usage"):
+    return Usage(weekly_pct=pct, weekly_resets=RESETS, five_hour_pct=pct,
+                 five_hour_resets=RESETS, source=source)
+
+
+@pytest.fixture
+def worked():
+    """A task that brought the week and the window from 40% to 88%, and its clock."""
+    clock = Clock()
+    a = Ledger("a", clock=clock)
+    a.start()
+    a.session(True)
+    a.observe(both(40))
+    a.observe(both(88))
+    return a, clock
+
+
+def figures(ledger):
+    last, spent = ledger.last_reading(), ledger.week()["keys"]["a"]
+    return (last["weekly_pct"], last["five_hour_pct"], spent["spent"],
+            spent["window_spent"])
+
+
+def test_an_early_reset_counts_once_the_endpoint_said_it_twice(worked):
+    a, clock = worked
+    a.observe(both(1))
+    assert figures(a) == (88, 88, 48, 48), "one low figure may be wrong"
+    assert a.drop_wait() == CONFIRM_SECONDS
+    clock.now += CONFIRM_SECONDS - 1
+    a.observe(both(1))
+    assert figures(a) == (88, 88, 48, 48), "too soon after the first"
+    clock.now += 1
+    a.observe(both(3))
+    assert figures(a) == (3, 3, 0, 0)
+    assert a.drop_wait() is None
+    assert a.last_reading()["weekly_resets"] == RESETS
+    a.observe(both(7))
+    assert figures(a) == (7, 7, 4, 4), "it counts on from there"
+
+
+def test_a_wrong_low_figure_is_forgotten_when_the_high_one_is_said_again(worked):
+    a, clock = worked
+    for pct in (1, 88, 1, 87, 1):
+        a.observe(both(pct))
+        clock.now += CONFIRM_SECONDS
+        assert figures(a) == (88, 88, 48, 48)
+
+
+def test_the_stream_neither_begins_nor_confirms_a_drop(worked):
+    a, clock = worked
+    for _ in range(3):
+        a.observe(both(1, "stream"))
+        clock.now += CONFIRM_SECONDS
+    assert figures(a) == (88, 88, 48, 48) and a.drop_wait() is None
+    a.observe(both(1))
+    clock.now += CONFIRM_SECONDS
+    a.observe(both(1, "stream"))
+    assert figures(a) == (88, 88, 48, 48)
+
+
+def test_the_highest_of_the_low_figures_counts(worked):
+    a, clock = worked
+    a.observe(both(6))
+    clock.now += CONFIRM_SECONDS
+    a.observe(both(2))
+    assert figures(a)[:2] == (6, 6)
+
+
+def test_a_higher_figure_counts_at_once_also_after_a_low_one(worked):
+    a, clock = worked
+    a.observe(both(1))
+    a.observe(both(93, "stream"))
+    assert figures(a) == (93, 93, 53, 53)
+    clock.now += CONFIRM_SECONDS
+    a.observe(both(1))
+    assert figures(a)[:2] == (93, 93), "it counts from the first one again"
+
+
+def test_the_ledgers_own_reading_is_no_new_one(worked):
+    a, clock = worked
+    a.observe(both(1))
+    clock.now += CONFIRM_SECONDS
+    seen = a.last_reading()
+    a.observe(both(88, "ledger"))
+    assert a.last_reading() == seen, "it did not get younger"
+    a.observe(both(1))
+    assert figures(a)[:2] == (1, 1), "nor did it speak against the reset"
 
 
 def test_times_noted_while_the_clock_was_wrong_do_not_count():
@@ -478,6 +585,18 @@ def test_shared_asks_once_and_leaves_the_answer_for_the_runs(monkeypatch, capsys
     assert read_runs() == {}, "it is no run"
     assert Ledger("b").recent_reading(120).five_hour_pct == 30
     assert not Ledger("b").claim_request(120)
+
+
+def test_the_default_leaves_its_answer_for_the_runs_and_prints_what_holds(
+        monkeypatch, capsys):
+    answers = iter([88, 1])
+    monkeypatch.setattr(cli, "fetch_usage", lambda attempts=3: window(
+        30, time.time() + 600, weekly=next(answers)))
+    assert ask(capsys, "--usage-max-age", "0")[1]["weekly_pct"] == 88
+    code, data = ask(capsys, "--usage-max-age", "0")
+    assert code == 0 and data["requested"] is True
+    assert data["weekly_pct"] == 88, "a much lower figure waits to be confirmed"
+    assert load()["drops"]["weekly"]["pct"] == 1
 
 
 def test_shared_does_not_ask_right_after_somebody_else(monkeypatch, capsys):

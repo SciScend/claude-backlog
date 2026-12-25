@@ -17,7 +17,12 @@ from claude_nightshift.status import (
     status_instruction,
 )
 from claude_nightshift.timeutil import fmt_epoch
-from claude_nightshift.usage import fetch_usage, rate_limited_retry_after, usage_unreachable
+from claude_nightshift.usage import (
+    fetch_usage,
+    rate_limited_retry_after,
+    token_expired,
+    usage_unreachable,
+)
 
 __all__ = [
     "Outcome",
@@ -49,6 +54,9 @@ WHOLE_WEEK = "seven_day"
 # While it waits for the 5-hour ceiling or the weekly line: how often the limits
 # file is read again, so that a new limit takes effect at once.
 LIMITS_CHECK_SECONDS = 30
+# During such a wait: how often the usage is asked for, as the user can reset it
+# before its time.
+WAIT_USAGE_SECONDS = 300
 # While a session runs: how often the limits file and the ledger are looked at.
 # The usage endpoint is asked far less often (--spend-interval).
 WATCH_SECONDS = 15
@@ -60,6 +68,8 @@ MAX_WINDOW_DEFERRALS = 3
 # the gate again, waits there as long as needed and goes on with the same
 # session.
 PAUSE_KINDS = ("window_limit", "week_line", "usage_stale")
+# The refusals of the gate that come from what is spent of the week.
+WEEK_KINDS = ("weekly_limit", "wait_reserve", "wait_week", "task_budget")
 # How many times in a row a session that was interrupted from outside is
 # continued before the run fails.
 MAX_INTERRUPTIONS = 2
@@ -149,23 +159,48 @@ def _wait(reason, seconds, message, sleep=None):
 
 def _window_limit_wait(budget, seconds):
     """Sleep out a wait that one of the limits set. ``"stop"`` if a stop was
-    requested, ``"limits"`` if ``--limits-file`` changed a limit meanwhile
-    (the caller looks again at once), None when the time is up: by the clock,
-    which also goes on while the computer sleeps."""
+    requested, ``"limits"`` if ``--limits-file`` changed a limit meanwhile,
+    ``"reset"`` if the usage was reset before its time (the caller looks again
+    at once), None when the time is up: by the clock, which also goes on while
+    the computer sleeps."""
     end = time.time() + seconds
     limits = budget.limits()
+    ledger = budget.ledger
+    known_reset = _early_reset(ledger)
     while seconds > 0:
-        part = min(seconds, LIMITS_CHECK_SECONDS) if budget.limits_file else seconds
+        part = (min(seconds, LIMITS_CHECK_SECONDS) if budget.limits_file or ledger
+                else seconds)
         if control.interruptible_sleep(part):
             return "stop"
         budget.reload_limits()
         if budget.limits() != limits:
             logger.info("The limits changed; looking again instead of waiting on")
             return "limits"
-        if not budget.limits_file:
+        if ledger:
+            # An expired token is left alone: refreshing it is a claude call,
+            # and a user who resets the usage has a session that refreshes it.
+            if (not (agents.current_name() == "claude" and token_expired())
+                    and ledger.claim_request(WAIT_USAGE_SECONDS)):
+                ledger.observe(fetch_usage(attempts=1))
+            if _early_reset(ledger) != known_reset:
+                logger.info("The usage was reset; looking again instead of waiting on")
+                return "reset"
+        elif not budget.limits_file:
             break  # that one sleep was all of it
         seconds = end - time.time()
     return None
+
+
+def _early_reset(ledger):
+    """When the ledger last took in a reset before its time, or None."""
+    return ((ledger.last_reading() if ledger else None) or {}).get("early_reset_at")
+
+
+def _known_usage(budget, max_age):
+    """The ledger's last reading as a Usage, when it is recent enough."""
+    ledger = budget.ledger
+    return reading_as_usage(ledger.last_reading(), ledger.clock(), max_age,
+                            budget.needs_window_figure)
 
 
 def watchdog_thread(threshold, interval) -> None:
@@ -345,6 +380,7 @@ def weekly_gate(budget, cached, max_age, allow_unknown):
     Returns ``(allowed, reason, usage_or_None)``.
     """
     budget.reload_limits()
+    budget.allow_unknown = allow_unknown
     is_claude = agents.current_name() == "claude"
     with_window = budget.needs_window_figure and is_claude
 
@@ -586,6 +622,20 @@ def run(
                     f"The usage endpoint stayed unavailable for "
                     f"{RATE_LIMIT_PATIENCE / 60:.0f} minutes"
                 )
+        drop_wait = (budget.ledger.drop_wait() if budget.ledger and usage
+                     and not allowed and budget.stop_kind in WEEK_KINDS else None)
+        if drop_wait is not None:
+            # The endpoint has just said much less than what refuses the start: a
+            # reset before its time, or a wrong figure. Its next answer tells.
+            wait_seconds = drop_wait + RESET_GRACE_SECONDS
+            if _wait("usage-endpoint", wait_seconds,
+                     f"Not starting another session yet: {reason}. But the usage "
+                     f"endpoint now gives a much lower figure. Asking again in "
+                     f"~{wait_seconds / 60:.0f} minutes to be sure.") and _stop_requested():
+                logger.info(f"Stopped during wait: {control.stop_reason()}")
+                return _stopped_outcome()
+            cached_usage = None
+            continue
         if not allowed and budget.stop_kind == "wait_reserve":
             # The part of the week kept for the user shrinks as time goes by.
             wait_seconds = budget.wait_seconds or FALLBACK_WAIT_SECONDS
@@ -596,7 +646,9 @@ def run(
             if woke == "stop" and _stop_requested():
                 logger.info(f"Stopped during wait: {control.stop_reason()}")
                 return _stopped_outcome()
-            if woke != "limits":  # a fresh reading; usage did not change by the limits
+            if woke == "reset":
+                cached_usage = _known_usage(budget, usage_max_age)
+            elif woke != "limits":  # a fresh reading; the limits do not change usage
                 cached_usage = None
             continue
         if not allowed and budget.stop_kind == "wait_week":
@@ -659,6 +711,9 @@ def run(
                 return _stopped_outcome()
             if woke == "limits":
                 deferrals -= 1  # not waited out: does not count
+            elif woke == "reset":
+                deferrals -= 1
+                cached_usage = _known_usage(budget, usage_max_age)
             else:
                 cached_usage = None  # stale after the wait; force a fresh reading
             continue
@@ -748,8 +803,7 @@ def run(
                 first_run = True  # stopped before it began
             cached_usage = session.usage
             if ledger:
-                cached_usage = reading_as_usage(ledger.last_reading(), ledger.clock(),
-                                                usage_max_age, budget.needs_window_figure)
+                cached_usage = _known_usage(budget, usage_max_age)
             continue
 
         if control.should_stop():

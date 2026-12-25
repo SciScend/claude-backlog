@@ -436,13 +436,14 @@ def print_usage_json(args) -> int:
         if usage is None and ledger.claim_request(args.spend_interval):
             requested = True
             usage = fetch_usage(attempts=1)
-            ledger.observe(usage)
     else:
         # Runs that are going have just asked: no second request.
         usage = ledger.recent_reading(args.usage_max_age, with_window=True)
         if usage is None:
             requested = True
             usage = fetch_usage(attempts=1)
+    if requested:
+        ledger.observe(usage)
     # The last reading may be of the 5-hour window alone.
     if usage is None or (usage.weekly_pct is None and args.usage_request != "never"):
         error = "usage could not be read"
@@ -460,6 +461,8 @@ def print_usage_json(args) -> int:
                     keep=args.keep, keep_since=args.keep_since,
                     window_threshold=args.window_threshold,
                     window_margin=args.window_margin, week_margin=args.week_margin)
+    if requested:  # what the runs go by
+        usage = budget.highest(usage)
     shares = (None if usage.weekly_pct is None else
               budget.compute_shares(usage.weekly_pct, usage.weekly_resets))
     five_hour_at = read_at[1] if read_at else usage.observed_at

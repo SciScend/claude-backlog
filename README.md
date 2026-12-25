@@ -327,9 +327,13 @@ starts at 40% stops at 65%, and one that starts at 70% stops near 80%.
   does not stop a task that goes round in circles; its number of 5-hour windows
   does.
 
-If the usage cannot be read, nothing starts, and a running task stops when
-the last figure is within 10 points of where the tasks stop and older than 10
-minutes.
+If the usage cannot be read, nothing starts, and a running task stops when the
+last figure is older than 10 minutes. It goes on when there is a figure again; after
+an hour without one the queue stops.
+
+When you reset your usage early, the board and the tasks take over the lower figure
+after Anthropic has given it twice, at least 5 minutes apart, so one wrong figure
+cannot let the tasks spend your week. What is kept for you stays kept.
 
 The menu shows both windows. The color of a bar is its used percentage: green at 0%,
 amber at 50%, red at 100% of the limit, wherever the handle stands.

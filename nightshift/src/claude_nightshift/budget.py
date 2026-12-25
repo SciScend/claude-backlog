@@ -23,7 +23,6 @@ __all__ = [
     "MAX_COST_SAMPLES",
     "MAX_START_UTIL_FOR_SAMPLE",
     "MIN_WINDOW_SECONDS",
-    "NEAR_CEILING",
     "STALE_SECONDS",
     "WEEK",
     "Budget",
@@ -58,10 +57,8 @@ MAX_START_UTIL_FOR_SAMPLE = 25.0
 # How much of the 5-hour window must be left for a session to be worth starting.
 DEFAULT_MIN_WINDOW_LEFT = 5.0
 
-# During a session: a last reading this close to a ceiling (in points) that is
-# older than this is not enough to go on; the session stops until there is a
-# newer one.
-NEAR_CEILING = 10.0
+# During a session: when the last reading is older than this, nobody knows what the
+# session spends, so it stops until there is a newer one.
 STALE_SECONDS = 600
 
 # A task whose 5-hour budget is spent tries again this long after the reset.
@@ -342,6 +339,7 @@ class Budget:
         # Plans without a 5-hour window (some Codex plans): windows are then
         # counted as 5-hour blocks of session time (design section 15).
         self.no_short_window = False
+        self.allow_unknown = False  # may a session run without a usage figure?
         self.session_seconds = 0.0  # session time of the ended sessions
         self.session_started_at = None  # when the running session started
 
@@ -801,7 +799,8 @@ class Budget:
 
     def highest(self, usage):
         """``usage`` with the ledger's figures where those are higher for the
-        same week and window: usage only rises, and one source can lag."""
+        same week and window: one source can lag, and a reset before its time
+        counts only once the ledger has it confirmed."""
         last = (self.ledger.last_reading() if self.ledger else None) or {}
         now = self.clock()
         out = copy.copy(usage)
@@ -955,21 +954,21 @@ class Budget:
             reason = self.window_refusal(five, five_resets)
             if reason:
                 return "window_limit", reason
-            if self.window_limited and five is not None and not (
-                    five_resets and five_resets <= now):
-                reason = self._stale("5-hour", five, self.window_threshold,
+            if self.window_limited and five is not None and not self.no_short_window:
+                reason = self._stale("5-hour", five,
                                      now - last.get("five_hour_at", last["at"]))
                 if reason:
                     return "usage_stale", reason
             resets = last.get("weekly_resets")
-            if self.hard_stop and not (resets and resets <= now):
+            if self.hard_stop:
                 pct = last["weekly_pct"]
-                line = self.compute_shares(pct, resets).ceiling
-                reason = self.week_refusal(pct, line)
-                if reason:
-                    return "week_line", (f"{reason} {line:.1f}%, where tasks stop now "
-                                         f"(never above {self.threshold:g}%)")
-                reason = self._stale("7-day", pct, line, now - last["at"])
+                if not (resets and resets <= now):
+                    line = self.compute_shares(pct, resets).ceiling
+                    reason = self.week_refusal(pct, line)
+                    if reason:
+                        return "week_line", (f"{reason} {line:.1f}%, where tasks stop "
+                                             f"now (never above {self.threshold:g}%)")
+                reason = self._stale("7-day", pct, now - last["at"])
                 if reason:
                     return "usage_stale", reason
         if self.ledger and self.spend_cap is not None and self.ledger.spent >= self.spend_cap:
@@ -983,14 +982,12 @@ class Budget:
             return "window_budget", reason
         return None
 
-    @staticmethod
-    def _stale(name, pct, ceiling, age):
-        """Why a reading of ``age`` seconds is too old this near a ceiling, or
-        None."""
-        if age <= STALE_SECONDS or pct < ceiling - NEAR_CEILING:
+    def _stale(self, name, pct, age):
+        """Why a reading of ``age`` seconds is too old to go on, or None."""
+        if self.allow_unknown or age <= STALE_SECONDS:
             return None
-        return (f"the last {name} usage, {pct:.0f}%, is {age / 60:.0f} minutes old and "
-                f"within {NEAR_CEILING:g} points of {ceiling:.0f}%")
+        return (f"the last {name} usage, {pct:.0f}%, is {age / 60:.0f} minutes old, "
+                f"and what is spent since is not known")
 
     def session_refusal(self):
         """In a session: the reason to stop it because the task's weekly
