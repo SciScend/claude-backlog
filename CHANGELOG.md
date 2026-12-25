@@ -10,6 +10,12 @@
 - "Parallel tasks" in the menu is a number that you change there with - and +, with a
   line under it that says what runs and what waits for a limit. Before, it was a row of
   segments that looked like one more usage bar.
+- A change in the menu ("5 hours", "Keep for me", "Parallel tasks", "Start when away") is
+  confirmed in a balloon next to the control, and an error is told there too, with its
+  reason. Before, both were messages at the other end of the screen. When you give the
+  tasks more room while the queue is stopped, the balloon says to press Run now.
+- "Keep for me" under the bars is a text now. The field that it opened is gone: use the
+  handle on "Week" or Settings.
 
 ## 0.1.0 - 2026-12-24
 

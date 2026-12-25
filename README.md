@@ -345,7 +345,9 @@ that puts it back. The stripes at the end of "Week" are what
 is kept for you, from the handle to the end; the tasks may use everything before them.
 On automatic the handle moves by itself. When you have set the number, the handle is
 colored and a round arrow next to "Keep for me" goes back to automatic. Both settings
-are in Settings too, and a click on "Keep for me" under the bars opens a field for it.
+are in Settings too, where you can type a number. A change in the menu is confirmed for a
+moment in a balloon next to what you changed. If it could not be saved, the balloon is
+red and says why, and the old value comes back.
 A task's own **Usage** tab shows what it used against its weekly budget ("This
 week ~4% of 25%") and how many 5-hour windows it has used up. They are set in its tab
 **Settings**. All of these can be changed while a task runs, without a restart. The tab

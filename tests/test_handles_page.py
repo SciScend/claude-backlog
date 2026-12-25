@@ -112,8 +112,8 @@ def test_a_failed_save_puts_the_handle_back(board):
     got = page(board, """
 fails = true;
 week.down(); week.move(-10); week.up(); await settle();
-return [saves(), week.at(), said, $("#keep-auto").hidden];""")
-    assert got == [[{"keep": 53}], "56.8%", ["HTTP 500"], True]
+return [saves(), week.at(), balloonsNow(), said, $("#keep-auto").hidden];""")
+    assert got == [[{"keep": 53}], "56.8%", [["Not saved", "HTTP 500"]], [], True]
 
 
 def test_an_update_leaves_the_handle_during_the_drag_and_the_save(board):
