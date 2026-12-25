@@ -70,15 +70,30 @@ function chooseProject(dir) {
   narrowed();
 }
 
-// The places for parallel tasks: one that works, one that waits for a limit, free ones.
-function renderSlots() {
+// What runs now, in words: next to how many tasks may run at once (`most`).
+function parallelLine(most) {
   const running = state.runner.tasks || [];
-  const places = Math.max(state.settings.parallel, running.length);
   const waiting = running.filter((r) => r.waiting).length;
-  const text = `${plural(running.length, "task")} running${waiting ? `, ${waiting} of them waiting for a limit` : ""}; ${state.settings.parallel} may run at once.`;
-  const segments = Array.from({ length: places }, (_, i) => `<i${i < running.length - waiting ? ' class="on"' : i < running.length ? ' class="wait"' : ""}></i>`);
-  setHtml($("#slots"), `<div class="slots-head" title="${esc(text)}"><span>Parallel tasks</span><strong>${running.length} / ${state.settings.parallel}</strong></div>
-    <div class="slots" role="img" aria-label="${esc(text)}">${segments.join("")}</div>`);
+  const working = running.length - waiting;
+  const parts = [working || !waiting ? `${working || "None"} running` : "", waiting ? `${waiting} waiting for a limit` : ""];
+  // The number was lowered, or Run now on a task added to it.
+  if (running.length > most) parts.push(most === 1 ? "no new one until they end" : `no new one until fewer than ${most} run`);
+  return parts.filter(Boolean).join(", ");
+}
+
+// "Parallel tasks": the number with its two buttons, and what runs now under it.
+function renderParallel() {
+  const most = limitShown("parallel");
+  const unsaved = "parallel" in proposed || "parallel" in saving;
+  const number = $("#parallel-now");
+  if (number.textContent !== String(most)) number.textContent = most; // it is read out when it changes
+  number.classList.toggle("unsaved", unsaved);
+  number.title = unsaved ? "Not saved yet" : "How many tasks the queue runs at once";
+  for (const button of $$("[data-parallel-step]")) {
+    // Not `disabled`: the button that has the focus would lose it.
+    button.setAttribute("aria-disabled", parallelAfter(Number(button.dataset.parallelStep)) === most);
+  }
+  $("#parallel-line").textContent = parallelLine(most);
 }
 
 function renderMenu() {
@@ -95,7 +110,7 @@ function renderMenu() {
   $("#live-dot").title = `${plural(working, "task")} running`;
   steadyPulses($("#nav"));
   $("#menu-status").innerHTML = statusLine();
-  renderSlots();
+  renderParallel();
   renderUsage();
   renderCodexUsage();
   setHtml($("#spend"), `<span>Cost today <strong>${money(state.spend.today)}</strong></span><span>7 days <strong>${money(state.spend.week)}</strong></span>`);
@@ -278,6 +293,7 @@ function editLimit(key, open, focus = true) {
 // What the board says after a limit is saved. Call it before saving: it
 // compares the new value with the old one.
 function limitSaved(key, value) {
+  if (key === "parallel") return value === 1 ? "One task runs at a time." : `Up to ${value} tasks run at once.`;
   if (key === "keep") return value == null ? "Keep for me is automatic again." : `${pct1(value)} of the week is kept for you until the weekly reset.`;
   return value >= 100 ? "The 5 hours have no ceiling." : `No task works with the 5 hours above ${pct1(value)}.`;
 }
@@ -339,32 +355,43 @@ function setupLimits() {
 
 // --- the handles on the bars: a move saves by itself ---
 
-// How long after the last arrow key its value is saved, in milliseconds.
-const KEYS_REST = 1000;
-let keysTimer = null; // the arrow keys move one handle at a time: leaving it saves
+// How long after the last arrow key, or click on a button of "Parallel tasks", the value
+// is saved, in milliseconds.
+const SAVE_REST = 1000;
+const restTimers = {}; // by the name of the setting
+
+function renderProposed() {
+  renderParallel();
+  renderUsage();
+}
 
 function propose(key, value) {
   proposed[key] = value;
-  renderUsage();
+  renderProposed();
+}
+
+function saveAfterRest(key) {
+  clearTimeout(restTimers[key]);
+  restTimers[key] = setTimeout(() => saveMark(key), SAVE_REST);
 }
 
 // Back to the last value that was saved, or is being saved.
 function cancelMark(key) {
-  clearTimeout(keysTimer);
+  clearTimeout(restTimers[key]);
   if (drag && drag.key === key) drag = null;
   delete proposed[key];
-  renderUsage();
+  renderProposed();
 }
 
-// Saves where the handle was left. The same place is no change: saving the automatic
+// Saves where the handle, or the number of parallel tasks, was left. The same place is no change: saving the automatic
 // value would set it by hand.
 async function saveMark(key) {
   if (!(key in proposed) || (drag && drag.key === key)) return;
-  clearTimeout(keysTimer);
+  clearTimeout(restTimers[key]);
   const value = proposed[key];
   delete proposed[key];
   if (value === limitSet(key)) {
-    renderUsage();
+    renderProposed();
     return;
   }
   const changes = { [key]: value };
@@ -373,7 +400,7 @@ async function saveMark(key) {
   saving[key] = mine;
   const form = $(`form[data-limit="${key}"]`);
   if (form && !form.hidden) editLimit(key, false, false); // it has the old value
-  renderUsage();
+  renderProposed();
   const saved = putLimits(changes).then((result) => {
     // Before the board is read again: the handle must not go back until then.
     state.settings[key] = value;
@@ -381,7 +408,7 @@ async function saveMark(key) {
     return result;
   }).finally(() => {
     if (saving[key] === mine) delete saving[key];
-    renderUsage();
+    renderProposed();
   });
   await act(saved, done);
 }
@@ -399,7 +426,7 @@ function setupMark(mark, key) {
   mark.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || drag || !state) return;
     mark.setPointerCapture(e.pointerId);
-    clearTimeout(keysTimer); // the release saves
+    clearTimeout(restTimers[key]); // the release saves
     drag = {
       key, x: e.clientX, width: mark.parentElement.getBoundingClientRect().width,
       from: limitShown(key), before: proposed[key],
@@ -446,8 +473,35 @@ function setupMark(mark, key) {
     const from = limitShown(key) === old ? number : proposed[key];
     const value = inRange(key, step > 0 ? Math.floor(from) + 1 : Math.ceil(from) - 1);
     propose(key, value === number ? old : value);
-    clearTimeout(keysTimer);
-    keysTimer = setTimeout(() => saveMark(key), KEYS_REST);
+    saveAfterRest(key);
+  });
+}
+
+// --- the buttons of "Parallel tasks": they save like the arrow keys on a handle ---
+
+// The most that [+] gives, as the slider in Settings: its field takes more.
+const MOST_PARALLEL = 8;
+
+// The number after one more step. One above the most, from Settings, can only go down.
+function parallelAfter(step) {
+  const now = limitShown("parallel");
+  return Math.min(Math.max(now, MOST_PARALLEL), Math.max(1, now + step));
+}
+
+function setupParallel() {
+  for (const button of $$("[data-parallel-step]")) {
+    button.addEventListener("click", () => {
+      if (!state) return;
+      const value = parallelAfter(Number(button.dataset.parallelStep));
+      if (value === limitShown("parallel")) return;
+      propose("parallel", value);
+      saveAfterRest("parallel");
+    });
+  }
+  $("#parallel-step").addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !("parallel" in proposed)) return;
+    e.stopPropagation(); // the task's panel stays open
+    cancelMark("parallel");
   });
 }
 
@@ -765,6 +819,7 @@ function openSide(open) {
 function setupFrame() {
   setupTheme();
   setupLimits();
+  setupParallel();
   for (const mark of $$("[data-mark]")) setupMark(mark, mark.dataset.mark);
   setupHeader();
   setupMenu($("#project-button"), $("#project-menu"), () => setHtml($("#project-menu"), projectMenuHtml()));

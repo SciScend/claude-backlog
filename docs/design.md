@@ -339,7 +339,7 @@ Changes backlog needed from nightshift so far, all made in nightshift:
 |   Statistics     | |Title   | | |Title     |  | |Title    | | |Title        |   | |Title ||
 |   Settings       | |        | | |          |  | |> Edit x | | |! Failed     |   | |done  ||
 |                  | |opus    | | |2 after 53|  | |### 3of6 | | |             |   | |$1.20 ||
-| Parallel   2 / 3 | '--------' | '----------'  | |12m $0.48| | '-------------'   | '------'|
+| Parallel   - 3 + | '--------' | '----------'  | |12m $0.48| | '-------------'   | '------'|
 | 5 hours 62%      |            |  Normal       | '---------' |                   |         |
 | Week 38%         |            |  ...          |             |                   |         |
 |  // Keep for me 43%|            |               |             |                   |         |
@@ -442,10 +442,25 @@ Which cards belong together must be visible at a look, across the columns.
   the header and the menu keep counting all projects.
 - The views. The Inbox has the number of things that wait for me; Live runs a
   dot while a task works.
-- **Parallel tasks**: "2 / 3", one segment for each task that may run at once (the
-  setting "Parallel tasks"); a filled one works, a dashed one waits for a limit.
-  Tasks started by hand above that number have a segment too. The segments are grey
-  and thinner than the usage bars: the look goes to the limits first.
+- **Parallel tasks**, above the box with the limits: how many tasks may run at once
+  (the setting "Parallel tasks") between two buttons that change it, and under it
+  what runs now, in words. There is no bar: a bar here is always a usage limit.
+
+  ```
+  Parallel tasks          [-] 3 [+]
+  1 running, 1 waiting for a limit
+  ```
+
+  - The line is "None running", "2 running", "1 running, 1 waiting for a limit" or
+    "2 waiting for a limit". When more tasks run than the number (it was lowered, or
+    Run now on a task added some), it goes on with ", no new one until fewer than 2
+    run", or ", no new one until they end" when the number is 1.
+  - A click changes the number by 1, from 1 to 8 as the slider in Settings. A higher
+    number set there is shown, and here it can only go down. The change saves by
+    itself one second after the last click, so several clicks are one save; until
+    then the number is in the brand color, and Escape puts the saved one back.
+  - A higher number lets a running queue start the next task at once; an idle queue
+    stays idle, and the message says to press Run now. A lower one stops no task.
 - **Two usage bars**, "5 hours" and "Week": the used percentage right after the
   name, above the filled part ("Week 41%"), when the window resets at the right,
   and the bar with a handle for its common limit. Hovering "Week 41%" says "Used
@@ -3331,6 +3346,11 @@ Decided in review (2026-10-18):
     let the tasks spend my week while I sleep, which is worse than a wait. For the same
     reason a session no longer goes on without a fresh figure when the last one was far
     from the ceilings (section 4, "When there is no figure").
+37. **"Parallel tasks" in the menu is a number with two buttons** (2026-12-26), not
+    segments. The segments looked like one more usage bar, also in grey (item 34), and
+    the number could be changed only in Settings. A row of buttons 1, 2, 3, 4 would need
+    one click for every change, but it has a fixed top and looks like the segments. The
+    save waits for a second, because a higher number starts a task at once.
 
 ## 15. Other agents (Codex)
 

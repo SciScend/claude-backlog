@@ -48,8 +48,18 @@
     <p class="menu-status" id="menu-status"></p>
   </div>
   <div class="side-foot">
+    <div class="parallel">
+      <div class="parallel-head">
+        <span id="parallel-name">Parallel tasks</span>
+        <span class="stepper" id="parallel-step" role="group" aria-labelledby="parallel-name">
+          <button type="button" data-parallel-step="-1" aria-label="One less at once" data-icon="minus"></button>
+          <output id="parallel-now"></output>
+          <button type="button" data-parallel-step="1" aria-label="One more at once" data-icon="plus"></button>
+        </span>
+      </div>
+      <p class="parallel-line" id="parallel-line"></p>
+    </div>
     <div class="limits-box">
-      <div id="slots"></div>
       <div class="meter" id="meter">
         <div class="meter-row" data-bar="window">
           <div class="meter-head"><span class="meter-used">5 hours <strong class="meter-pct">-</strong></span><span class="meter-reset"></span></div>

@@ -71,8 +71,6 @@
   --fill-over: #e39190;
   /* the used part of a limit at 0, 50 and 100%: limitColor in frame.js mixes them */
   --limit-low: #5cc489; --limit-mid: #e9b949; --limit-full: #f0625b;
-  /* the used places of "Parallel tasks" */
-  --slot: #82818a;
   --backdrop: rgba(8, 8, 10, 0.6);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-high: 0 10px 36px rgba(0, 0, 0, 0.45);
@@ -113,7 +111,6 @@
   --fill-high: #dcae49;
   --fill-over: #d97f7f;
   --limit-low: #2c9159; --limit-mid: #a97700; --limit-full: #cf3a36;
-  --slot: #7f7f89;
   --backdrop: rgba(40, 40, 46, 0.35);
   --shadow: 0 1px 2px rgba(40, 40, 46, 0.07);
   --shadow-high: 0 12px 40px rgba(40, 40, 46, 0.2);
@@ -385,16 +382,23 @@ kbd {
 .nav .dot { margin-left: auto; margin-right: 6px; color: var(--fill); }
 
 .side-foot { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-top: 1px solid var(--line); }
+/* Words and a number, no bar: the bars under it are for the limits only. */
+.parallel { padding: 0 11px; font-size: var(--t1); }
+.parallel-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--text); }
+.stepper { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
+.stepper button { display: grid; place-items: center; width: 26px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--text-2); }
+.stepper button:hover { background: var(--hover); color: var(--text); }
+.stepper button[aria-disabled="true"] { background: none; color: var(--muted); opacity: 0.45; cursor: default; }
+.stepper .icon { width: 12px; height: 12px; }
+.stepper output { min-width: 22px; text-align: center; font-family: var(--mono); font-size: var(--t2); font-weight: 600; }
+.stepper .unsaved { color: var(--brand); }
+.parallel-line { margin-top: 4px; color: var(--text-2); line-height: 1.4; }
+
 .limits-box { display: flex; flex-direction: column; gap: 9px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r2); background: var(--card); }
 
-.slots-head, .meter-head { display: flex; align-items: baseline; gap: 6px; font-size: var(--t1); color: var(--text-2); }
-.slots-head strong, .meter-reset { margin-left: auto; }
-.slots-head strong, .meter-pct { font-family: var(--mono); font-size: var(--t1); font-weight: 500; }
-.meter-pct { color: var(--text); }
-.slots { display: flex; gap: 4px; margin-top: 6px; }
-.slots i { flex: 1; height: 4px; border-radius: 999px; background: var(--track); }
-.slots i.on { background: var(--slot); }
-.slots i.wait { background: repeating-linear-gradient(90deg, var(--slot) 0 4px, transparent 4px 7px); }
+.meter-head { display: flex; align-items: baseline; gap: 6px; font-size: var(--t1); color: var(--text-2); }
+.meter-reset { margin-left: auto; }
+.meter-pct { font-family: var(--mono); font-size: var(--t1); font-weight: 500; color: var(--text); }
 
 .meter { display: flex; flex-direction: column; gap: 9px; }
 .meter-track { position: relative; height: 6px; margin-top: 6px; border-radius: 999px; background: var(--track); }
@@ -612,7 +616,8 @@ dialog::backdrop { background: var(--backdrop); }
   .meter-track { height: 10px; }
   .meter-mark { width: 10px; height: 24px; margin-left: -5px; }
   .meter-mark::before { inset: -10px -14px; }
-  .slots i { height: 5px; }
+  .stepper button { width: 42px; height: 38px; }
+  .stepper output { min-width: 30px; }
 
   .head { gap: 6px; padding: 0 10px; padding-top: env(safe-area-inset-top); height: calc(52px + env(safe-area-inset-top)); }
   .menu-open, .app:not(.no-search) .search-open { display: inline-flex; }

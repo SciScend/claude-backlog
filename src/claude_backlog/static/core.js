@@ -142,6 +142,7 @@ const ICONS = {
   close: "M4 4l8 8M12 4l-8 8",
   search: "M11.2 7.1a4.1 4.1 0 1 1-8.2 0 4.1 4.1 0 0 1 8.2 0zM10.1 10.1l3.4 3.4",
   plus: "M8 3v10M3 8h10",
+  minus: "M3 8h10",
   play: "M5 3.4 12 8l-7 4.6z",
   stop: "M4 4h8v8H4z",
   pause: "M5.8 3.5v9M10.2 3.5v9",

@@ -429,9 +429,10 @@ installed.
 
 ### Several tasks at once
 
-"Parallel tasks" in Settings (default 1) says how many tasks run at the same
-time. They share the same 5-hour window and weekly pool, so they do not get
-more usage between them, but a long task no longer holds up the short ones.
+"Parallel tasks" (default 1) says how many tasks run at the same time. Change it
+with - and + in the menu, or in Settings; a lower number stops no task. They
+share the same 5-hour window and weekly pool, so they do not get more usage
+between them, but a long task no longer holds up the short ones.
 
 **Run now** on a queued task starts it at once, also when all these places are
 taken: at most 2 tasks above the setting. It then runs like every other task,

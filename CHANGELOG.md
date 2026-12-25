@@ -7,6 +7,9 @@
   figure until the weekly reset.
 - A running task stops when the usage could not be read for 10 minutes, also when the
   last figure was far from the limits.
+- "Parallel tasks" in the menu is a number that you change there with - and +, with a
+  line under it that says what runs and what waits for a limit. Before, it was a row of
+  segments that looked like one more usage bar.
 
 ## 0.1.0 - 2026-12-24
 

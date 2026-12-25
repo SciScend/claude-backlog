@@ -153,20 +153,6 @@ def test_the_limits_can_be_seen(theme):
             assert contrast(color, colors[name]) >= 3, (color, name)
 
 
-@pytest.mark.parametrize("theme", ["dark", "light"])
-def test_parallel_tasks_are_grey(theme):
-    """The segments have no color of the limits or the brand, and a used one can still
-    be told from a free one."""
-    css = (STATIC / "style.css").read_text(encoding="utf-8")
-    rules = "".join(re.findall(r"^\.slots i.*?}", css, re.M))
-    assert set(re.findall(r"var\(--([\w-]+)\)", rules)) == {"track", "slot"}
-    colors = variables(theme)
-    for name in ("track", "slot"):
-        assert max(channels(colors[name])) - min(channels(colors[name])) <= 12, name
-    assert contrast(colors["slot"], colors["track"]) >= 3
-    assert contrast(colors["slot"], colors["card"]) >= 3
-
-
 def test_both_themes_have_the_same_colors():
     dark, light = variables("dark"), variables("light")
     assert dark.keys() == light.keys()
