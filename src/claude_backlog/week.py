@@ -111,6 +111,10 @@ def summary(conn, now=None) -> list[dict]:
         this = _week(rows, now)
         cost = next((r["window_cost"] for r in reversed(rows) if r["window_cost"]), None)
         average, used = this["average"], this["weekly_pct"]
+        # The page draws the last 7 days, and all of this week.
+        drawn = conn.execute("SELECT * FROM used_windows WHERE agent = ? AND "
+                             "resets_at > ? ORDER BY resets_at",
+                             (agent, min(now - WEEK, rows[0]["resets_at"] - 1)))
         found.append({
             **this, "agent": agent, "window_cost": cost,
             "full": used / cost if cost and used is not None else None,
@@ -118,7 +122,7 @@ def summary(conn, now=None) -> list[dict]:
             "fit_average": 100 / (cost * average / 100) if cost and average else None,
             "windows": [{"resets_at": r["resets_at"], "five_hour_pct": r["five_hour_pct"],
                          "weekly_pct": r["weekly_pct"], "open": r["resets_at"] > now}
-                        for r in rows],
+                        for r in drawn],
             "earlier": [_week(w, now) for w in weeks[-EARLIER_WEEKS:]][::-1],
         })
     return found

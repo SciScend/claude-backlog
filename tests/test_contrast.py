@@ -28,6 +28,7 @@ PAIRS = [
       for surface in ("canvas", "surface", "card", "raised")),
     ("text", "amber-soft"), ("on-action", "action"), ("on-action", "action-hover"),
     ("canvas", "text"),  # the value over the handle of a limit
+    *((f"on-full-{n}", f"full-{n}") for n in range(4)),  # the windows in Statistics
     *((f"p{n}-ink", f"p{n}-{part}") for n in range(HUES) for part in ("bg", "stripe")),
 ]
 

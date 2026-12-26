@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Statistics shows the 5-hour windows of the last 7 days on a clock, a row for each day in
+  your local time: when each one was open, how much of it was used, and for how long none
+  was open. Before, they were bars next to each other, without the hours between them.
 - Claude's usage is read by Claude Code itself (`claude -p "/usage"`). The board and
   nightshift no longer use your login for it, and cclimits is needed only for Codex.
   It is read every 90 seconds instead of every 2 minutes while tasks run. When it cannot

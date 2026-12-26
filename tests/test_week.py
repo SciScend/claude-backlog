@@ -50,6 +50,16 @@ def test_a_window_stays_in_the_week_it_began_in(conn):
     assert [(w["count"], w["weekly_pct"]) for w in this["earlier"]] == [(1, 90)]
 
 
+def test_the_page_gets_the_windows_of_7_days_also_in_a_new_week(conn):
+    for ago in (200, 100, 2):
+        ends = NOW - ago * HOUR
+        week_ends = NOW + 160 * HOUR if ago == 2 else NOW - 8 * HOUR
+        week.note(conn, "claude", reading(ends - HOUR, ends, ago / 4, 5, week_ends))
+    [this] = week.summary(conn, NOW)
+    assert (this["count"], this["average"]) == (1, 0.5), "the figures are of this week"
+    assert [w["five_hour_pct"] for w in this["windows"]] == [25, 0.5]
+
+
 @pytest.mark.parametrize("data", [None, {}, reading(NOW, NOW + HOUR, 0, 5),
                                   reading(NOW, None, 5, 5), reading(NOW, NOW - 1, 5, 5),
                                   reading(NOW, NOW + HOUR, None, 5)])

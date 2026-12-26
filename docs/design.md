@@ -1278,8 +1278,18 @@ or 90 days or all of it, and for all projects or the chosen one.
   (the median), each with the figure of the same time before, when there is one.
 - **5-hour windows this week**, of everything I use and not only of the tasks:
   how many so far and how full, how many full ones that is, how many fit in a
-  week, a bar for each with its hours and the day it began on, and the weeks
-  before (section 5, "The windows of the week"). It is the same for every period and project.
+  week, when each one was open, and the weeks before (section 5, "The windows of
+  the week"). It is the same for every period and project. The windows stand on a
+  clock from 00:00 to 24:00, in the time zone of the browser like every time on
+  the page, with a row for each of the last 7 days (and all of this week, which can
+  touch 8), today last. So it shows what bars in a row did not: at which hours the
+  windows begin, and when none was open. The percent is written in each and is also
+  the depth of the one color of the charts, in four steps: under 50%, under 75%,
+  under 100%, and 100%, where I had to wait. It is not the green to red of
+  the limits, because a full window is not a fault. A window over midnight goes on in
+  the next row; an early reset ends one where the next begins; lines mark now
+  and the start of the week, and stripes the time before the record. Under it, how
+  long no window was open.
 - **By day** (by week above 90 days): a bar for each, of the cost, the time or
   the finished tasks. The value is in the tooltip and in a table that can be
   opened.
@@ -2195,7 +2205,8 @@ For the week that goes on (`GET /api/stats`, `weeks`): the number of windows; th
 average of those that ended; the percent of the week divided by `window_cost`, as
 full windows; and how many fit in a week, `100 / window_cost`, for full windows
 and for windows as full as the average. When the record begins in the middle of a
-week it says so, and the number is "at least".
+week it says so, and the number is "at least". Its `windows`, which the page
+draws, go back 7 days also when the week is younger; the figures are of this week only.
 
 **What Statistics shows** is worked out from these two tables when it is asked
 for, and stored nowhere (`stats.py`, `GET /api/stats?days=30&project=...`). The

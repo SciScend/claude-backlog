@@ -70,6 +70,9 @@
   --fill-high: #dfb767;
   --fill-over: #e39190;
   /* the used part of a limit at 0, 50 and 100%: limitColor in frame.js mixes them */
+  /* How full a window was: under 50%, under 75%, under 100%, used up. */
+  --full-0: #7f5243; --full-1: #b9755d; --full-2: #e0987d; --full-3: #f8d3c4;
+  --on-full-0: #eae9e7; --on-full-1: #1f1f23; --on-full-2: #1f1f23; --on-full-3: #1f1f23;
   --limit-low: #5cc489; --limit-mid: #e9b949; --limit-full: #f0625b;
   --backdrop: rgba(8, 8, 10, 0.6);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
@@ -110,6 +113,8 @@
   --fill-ok: #7cbd98;
   --fill-high: #dcae49;
   --fill-over: #d97f7f;
+  --full-0: #e4a78f; --full-1: #cf7a5a; --full-2: #b0563a; --full-3: #87391f;
+  --on-full-0: #242428; --on-full-1: #242428; --on-full-2: #ffffff; --on-full-3: #ffffff;
   --limit-low: #2c9159; --limit-mid: #a97700; --limit-full: #cf3a36;
   --backdrop: rgba(40, 40, 46, 0.35);
   --shadow: 0 1px 2px rgba(40, 40, 46, 0.07);

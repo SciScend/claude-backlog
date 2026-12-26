@@ -62,6 +62,36 @@ return text(".stats");""")
     assert "$30.00" in failed and "HTTP 500" in failed
 
 
+def test_the_windows_stand_on_the_local_clock(board):  # noqa: F811
+    """In the zone of the browser: one over midnight is in two rows, with one percent; one
+    that an early reset ended stops where the next begins."""
+    rows, tips, foot = page(board, """
+process.env.TZ = "Asia/Tokyo";
+const at = (day, hour) => new Date(2026, 2, day, hour).getTime() / 1000;
+const open = (day, hour, pct) => ({ resets_at: at(day, hour) + 18000, five_hour_pct: pct,
+  weekly_pct: 20, open: false });
+state = { ...state, now: at(12, 12), receivedAt: Date.now() };
+const week = { agent: "claude", resets_at: at(17, 0), since: null,
+  windows: [open(10, 6, 30), open(10, 21, 101), open(11, 6, 60), open(11, 9, 80)] };
+const box = element(`<div>${timelineHtml(week)}</div>`);
+const rows = $$(".day-row", box).map((row) => [$(".day-name", row).textContent,
+  $$(".window", row).map((w) => [w.getAttribute("style"), w.textContent,
+    w.getAttribute("class").match(/full-./)[0]])]);
+return [rows, $$(".window.main", box).map((w) => w.dataset.tip),
+  $(".timeline-foot .hint", box).textContent];""")
+    assert [name for name, _ in rows] == ["Tue 10", "Wed 11", "Thu 12"]
+    assert rows[0][1] == [["left:25%;width:20.83%", "30%", "full-0"],
+                          ["left:87.5%;width:12.50%", "100%", "full-3"]]
+    assert rows[1][1] == [["left:0%;width:8.33%", "", "full-3"],
+                          ["left:25%;width:12.50%", "60%", "full-1"],
+                          ["left:37.5%;width:20.83%", "80%", "full-2"]]
+    assert rows[2][1] == []
+    assert "Tue 10 Mar 21:00 to Wed 11 Mar 02:00" in tips[1]
+    assert "06:00 to 09:00" in tips[2] and "early reset" in tips[2]
+    assert "early reset" not in tips[3]
+    assert "42h of the 60h" in foot
+
+
 # --- the archived tasks in List -------------------------------------------------------
 
 
