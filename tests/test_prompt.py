@@ -85,6 +85,18 @@ def test_every_task_keeps_a_list_of_its_steps():
         assert "Mark everything done" not in text
 
 
+def test_every_task_records_its_progress_before_it_can_be_stopped():
+    for t in (task(), task(worktree="/w/x", branch="backlog/x-1", base_branch="main")):
+        text = build_prompt(t, "/data/tasks/x-1")
+        start = text.index("- Keep /data/tasks/x-1/STATE.md current")
+        rule = " ".join(text[start:text.index("\n- ", start)].split())
+        assert "can be stopped at any time without warning" in rule
+        assert "After each step and before every long operation" in rule
+        assert "what is done, what is half done, and the next step" in rule
+        assert "do not use a turn only for it" in rule
+        assert "or are about to" not in text
+
+
 def test_the_example_in_the_rule_is_read_as_a_list():
     from textwrap import dedent
 

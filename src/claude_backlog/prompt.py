@@ -61,9 +61,13 @@ INTRO = """\
 - The work may take several sessions: your context is compacted when it
   fills up, and the task is resumed after usage limits. Do not stop early
   or cut corners to finish within one session.
-- Keep {task_dir}/STATE.md current as you work. If you hit a session or
-  usage limit, or are about to, first record the exact progress there: what
-  is done, what is half done, and the next step, so the work can be resumed.
+- Keep {task_dir}/STATE.md current: this session can be stopped at any time
+  without warning, and the next one may know only what is written there.
+  After each step and before every long operation (a build, a long test run,
+  agents), record the exact progress: what is done, what is half done, and
+  the next step. Chain this to a command of the step, such as its check or
+  commit, or write it together with the start of the long operation; do not
+  use a turn only for it.
 - Near the top of {task_dir}/STATE.md keep the list of your steps; the board
   shows it to the user. Write it before you change anything else:
 

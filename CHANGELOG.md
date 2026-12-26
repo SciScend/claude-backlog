@@ -16,6 +16,12 @@
   tasks more room while the queue is stopped, the balloon says to press Run now.
 - "Keep for me" under the bars is a text now. The field that it opened is gone: use the
   handle on "Week" or Settings.
+- Every task is told to record its progress in `STATE.md` after each step and before every
+  long operation, because it can be stopped at any time without warning. So Pause, Stop now
+  or a limit loses little, also when the next attempt starts a new session. Before, the rule
+  asked for it when a limit was near, which Claude cannot see.
+- That rule is in the prompt of every task, so an unfinished task that was started with the
+  old text goes on with a new session once.
 
 ## 0.1.0 - 2026-12-24
 
