@@ -166,8 +166,9 @@ claude-backlog.
 
 ## What only claude-backlog has
 
-I did not find these elsewhere. That is not proof: I went through the READMEs of about 60 projects, some only in part, and
-the further documents of some of them, not their code, and new ones appear every week.
+I did not find these elsewhere. That is not proof: I went through the READMEs of about 60
+projects, some only in part, and the further documents of some of them. I did not read their
+code, and new ones appear every week.
 
 - **The whole combination**: a board for several projects, a branch for each task, a merge on
   the board, waiting for the 5-hour limit, a part of the week kept, and a start when the user
