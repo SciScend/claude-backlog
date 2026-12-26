@@ -143,6 +143,16 @@ class Service:
             return None
         return self.codex_usage.get()
 
+    def look_at_usage(self) -> None:
+        """Take over what the runs that go on have read of the usage. An open page
+        calls it all the time; the caches look only now and then."""
+        agents = {slot.get("agent") or "claude"
+                  for slot in list(self.runner.slots.values())}
+        if "claude" in agents:
+            self.usage.look()
+        if "codex" in agents:
+            self.codex_usage.look()
+
     def conn(self):
         """A connection for the calling thread (API calls run in a thread pool)."""
         conn = getattr(self._local, "conn", None)
@@ -1260,9 +1270,10 @@ async def events(request: Request):
         away = presence.get("away_seconds")
         if svc.runner.slots:
             svc.runs.get()  # what the running tasks spent, refreshed now and then
+            svc.look_at_usage()
         lists = json.dumps(svc.running_steps())
-        return (db.revision(conn), lists, svc.runner.version, svc.usage.read_at,
-                svc.codex_usage.read_at, svc.runs.version, presence.get("detector"),
+        return (db.revision(conn), lists, svc.runner.version, svc.usage.version,
+                svc.codex_usage.version, svc.runs.version, presence.get("detector"),
                 bool(away), json.dumps(svc.models.get()))
 
     async def stream():
