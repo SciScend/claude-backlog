@@ -164,6 +164,8 @@ details[open] > summary { margin-bottom: 10px; }
 .edit-group { display: flex; flex-direction: column; gap: 14px; }
 .edit-group + .edit-group { margin-top: 6px; padding-top: 18px; border-top: 1px solid var(--line); }
 .edit-group > legend { float: left; width: 100%; font-size: var(--t3); font-weight: 600; }
+/* Who wrote the prompt: next to the field above it. */
+.edit .written { margin-top: -8px; overflow-wrap: anywhere; }
 .edit textarea { min-height: 260px; font-family: var(--mono); font-size: var(--t1); line-height: 1.6; }
 .fields > .two { grid-column: span 2; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; align-items: end; }

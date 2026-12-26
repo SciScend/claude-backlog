@@ -787,7 +787,12 @@ tab that needs a fact of another one links to it.
     shows the same text as the card and a link **Usage**, which opens that tab.
     When its own limits stopped it, the link is to **Settings**, where they can be
     raised.
-- **Prompt**: the title and the prompt, editable while the task is not running.
+- **Prompt**: the title and the prompt, editable while the task is not running. Right
+  under the prompt one line says who wrote it: "Written by Opus 5.6, medium effort",
+  the same with ", edited by you" once I changed its text, or "Written by you"
+  (section 5, "Who wrote the prompt"). It is there in every state, but not while Claude
+  writes the prompt or while there is none after a failed draft. The cards, List and
+  Overview do not show it.
 - **Settings**: everything else that can be set for the task, in two groups:
   - **Task**: folder, "start after"; agent, model and effort on one line; priority,
     decisions ("Decide itself" or "Stop and ask me") and "Continue the previous
@@ -1170,6 +1175,13 @@ and its reset time, come from nightshift's limit helpers
 (`claude_nightshift.limits`), so backlog keeps no limit wording of its
 own. A task left drafting when the service stopped is drafted again when
 it starts.
+
+The draft also records its author (section 5, "Who wrote the prompt"). The setting may
+be only an alias or empty, so the model comes from `modelUsage` in Claude's JSON answer,
+whose keys are full names. If it has several, it is the one of the family that was asked
+for, else the one with the most `outputTokens`; if it is missing or not as expected, the
+setting, and with an empty setting only "Claude". That never fails a draft. The effort is
+the setting `draft_effort`; an empty one is left out.
 
 The card says how many questions there are; the panel's Overview and the Inbox
 list them, each with its assumption and an answer field. Answering is optional and needs no new call to Claude: the
@@ -1943,6 +1955,8 @@ tasks began.
 | `rest_until` | when a task whose weekly budget is spent, or whose model is at its weekly limit, may try again, or empty |
 | `paused` | 1 when I paused the task (section 4, "Pausing one task"). The runner sets it, and a move to the queue clears it |
 | `attempts` | attempts counted in this round (section 6, "A new round"); not a limit |
+| `written_by`, `written_effort` | the model that wrote the prompt and its effort ("Who wrote the prompt", below); without a model I wrote it |
+| `prompt_edited` | 1 when I changed the prompt after `written_by` wrote it |
 | `created_at`, `updated_at`, `finished_at`, `seen_at` | `seen_at` drives the "new" mark |
 
 Schema 27 (2026-12-24) dropped the columns that nothing used any more: `spend`,
@@ -1955,6 +1969,11 @@ Schema 28 (2026-12-24) added `archived_from`; for a task archived before that, i
 `done` when its last attempt was. It also fills `paused` once more from the notes,
 since nothing kept that column up to date in schema 27, and begins a new round for the
 tasks on hold or in the queue that still had the round of a finished one.
+
+Schema 29 (2026-12-26) added `written_by`, `written_effort` and `prompt_edited`. An older
+prompt that a draft wrote (the task has a `description`, a prompt and `questions`, which a
+finished draft always sets) is by `claude`, a task with `merge_ref` by `claude-backlog`,
+and the others by me. Whether they were edited is not known.
 
 **runs**: one row per attempt; a task has at most one that is open (without
 `ended_at`), which a unique index ensures: `task_id`, `started_at`, `ended_at`,
@@ -2000,6 +2019,29 @@ unfinished task keeps its place, so a high-priority one is picked up again
 first, in the same run too (when its rest is over, for example). There are
 no turns: a task works until it is done or its windows are used up (section
 4, "How long a task may work").
+
+### Who wrote the prompt
+
+A weak result can come from a prompt that a weak model wrote, or one at a low effort. So a
+task keeps the author of its prompt, which has nothing to do with the model and effort that
+do the task:
+
+- a draft records its own (section 3, "New task form"), and is not edited;
+- `claude-backlog add` records what `--written-by` and `--written-effort` say. Without
+  `--written-by` the prompt is mine: the command does not guess from its environment. An
+  effort without a model is not kept;
+- a task of "Update with Claude" or "Combine with Claude" has a ready prompt, by
+  `claude-backlog`;
+- everything else, also the prompt I write after a failed draft, is mine.
+
+`prompt_edited` is set when I save a prompt that differs from the one before in more than
+the ends of the lines and the space around the text, if the prompt has another author.
+A new title or setting does not count, nor do the answers to the questions of the draft,
+which the board adds to the prompt.
+
+The service puts the line of the panel together: "claude-opus-5-6" is "Opus 5.6",
+"claude-sonnet-5" "Sonnet 5" and "sonnet" "Sonnet", without "[1m]" and a date at the end.
+A name it does not know is shown as it is.
 
 ### The list of steps
 
@@ -2327,6 +2369,10 @@ Migrate every call in src/api/ from the v1 client to the v2 client. ...
 ```
 
 `decisions` is `auto` or `ask`; without it the setting holds.
+
+`written-by`, `written-effort` and `prompt-edited: yes` say who wrote the prompt ("Who
+wrote the prompt", above), so that it is still known after an export and an import. A file
+without them has a prompt of mine.
 
 Fields of older task files (`window-budget`, `window-limit`, `spend`,
 `threshold`, `next-threshold`) are read and ignored. In a file with
@@ -2947,7 +2993,10 @@ three ways, from most to least help:
    repository has uncommitted changes, the proposal says so and offers to
    commit them first, with the list of files and a proposed message. It
    commits only after my OK, and never as part of the task's prompt. The
-   skill ships with the tool and is installed by `claude-backlog install`.
+   skill ships with the tool and is installed by `claude-backlog install`. It names
+   the author of the prompt: `--written-by` with the exact model ID of the agent, or
+   "claude" or "codex" when the agent does not know it, and `--written-effort` with
+   `$CLAUDE_EFFORT`, which Claude Code sets.
 2. **The board's form** (section 3): a description in my own words, and
    Claude writes the prompt in the background.
 3. **CLI**: `claude-backlog add -C ~/projects/acme-app -p high "prompt"`,
@@ -2978,7 +3027,7 @@ claude-backlog open                  open the board in the browser
 claude-backlog add [-C DIR] [-p high|normal|low] [-t TITLE] [--hold] [--after ID]
                    [-m MODEL] [-e EFFORT] [-w N] [-b PCT] [--agent claude|codex|either]
                    [--use-leftover | --no-use-leftover] [--resume-session yes|no]
-                   [--decisions auto|ask]
+                   [--decisions auto|ask] [--written-by MODEL] [--written-effort LEVEL]
                    PROMPT | FILE | -
 claude-backlog list [-a] [-C DIR]    the queue in run order, plus running and attention;
                                      -a adds done and archived; -C DIR shows the tasks of
@@ -2991,6 +3040,9 @@ claude-backlog export ID             write the task as a task file
 claude-backlog report                print the latest run report
 claude-backlog template              print the prompt template (the /backlog skill follows it)
 ```
+
+`--written-by` and `--written-effort` say which model wrote the prompt (section 5, "Who
+wrote the prompt"). Both are optional, and an empty value is like none.
 
 `pause`, `resume` and `export` take the task's id or only its number, which is unique
 over all projects (`claude-backlog pause 141`). The command line looks up the id in the

@@ -97,6 +97,11 @@ def build_parser() -> argparse.ArgumentParser:
                    help="auto: the task decides everything itself and reports it; ask: "
                         "it stops and asks you when a decision is important (default: "
                         "the setting, auto)")
+    p.add_argument("--written-by", default=None, metavar="MODEL",
+                   help="the model that wrote the prompt, for example claude-opus-5-6; "
+                        "the board shows it with the prompt (default: you wrote it)")
+    p.add_argument("--written-effort", default=None, metavar="LEVEL",
+                   help="the effort at which that model wrote it")
 
     p = sub.add_parser("list", help="show the queue and what needs attention")
     p.add_argument("-a", "--all", action="store_true", help="include done and archived")
@@ -192,8 +197,12 @@ def cmd_add(args, conn) -> int:
             kwargs["project_dir"] = args.project
     else:
         kwargs = {"prompt": source, "project_dir": default_project or str(Path.cwd())}
+    if (args.written_by or "").strip():  # not the author that the file names
+        for key in ("written_effort", "prompt_edited"):
+            kwargs.pop(key, None)
     for key in ("title", "priority", "model", "effort", "max_windows", "budget",
-                "use_leftover", "resume_session", "agent", "decision_mode"):
+                "use_leftover", "resume_session", "agent", "decision_mode",
+                "written_by", "written_effort"):
         value = getattr(args, key)
         if value not in (None, ""):
             kwargs[key] = value

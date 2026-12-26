@@ -1,4 +1,5 @@
 import io
+from pathlib import Path
 
 import pytest
 
@@ -266,3 +267,39 @@ def test_add_says_when_git_cannot_tell_about_changes(conn, repo, capsys):
     (repo / ".git" / "index").write_bytes(b"broken")
     assert cli.main(["add", "-C", str(repo), "A task"]) == 0
     assert "cannot tell whether" in capsys.readouterr().err
+
+
+def test_add_with_the_author_of_the_prompt(conn, plain_dir, tmp_path, capsys):
+    def added(*options, source="Do it"):
+        assert cli.main(["add", "-C", str(plain_dir), *options, source]) == 0
+        task_id = capsys.readouterr().out.split()[1].rstrip(":")
+        return tasks.written_line(tasks.get(conn, task_id))
+
+    opus = ("--written-by", "claude-opus-5-6")
+    assert added(*opus, "--written-effort", "medium") == \
+        "Written by Opus 5.6, medium effort"
+    assert added(*opus, "--written-effort", "") == "Written by Opus 5.6"
+    assert added() == "Written by you"
+    assert added("--written-by", "", "--written-effort", "high") == "Written by you"
+    # A task file names its author; the options name another one.
+    path = tmp_path / "task.md"
+    path.write_text("---\nwritten-by: sonnet\nwritten-effort: low\nprompt-edited: yes\n"
+                    "---\nDo it\n")
+    assert added(source=str(path)) == "Written by Sonnet, low effort, edited by you"
+    assert added(*opus, source=str(path)) == "Written by Opus 5.6"
+
+
+def test_add_does_not_guess_the_author(conn, plain_dir, monkeypatch):
+    monkeypatch.setenv("CLAUDE_EFFORT", "high")
+    assert cli.main(["add", "-C", str(plain_dir), "Do it"]) == 0
+    assert tasks.written_line(tasks.list_tasks(conn)[0]) == "Written by you"
+
+
+def test_the_skill_names_the_author_with_options_that_add_has(capsys):
+    skill = Path(tasks.__file__).with_name("skill").joinpath("SKILL.md").read_text()
+    assert '--written-effort "$CLAUDE_EFFORT"' in skill
+    with pytest.raises(SystemExit):
+        cli.main(["add", "--help"])
+    shown = capsys.readouterr().out
+    for option in ("--written-by", "--written-effort"):
+        assert option in shown and option in skill

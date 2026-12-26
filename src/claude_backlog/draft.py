@@ -16,7 +16,7 @@ from pathlib import Path
 
 from claude_nightshift.limits import looks_like_limit, parse_renewal_time
 
-from claude_backlog import pack
+from claude_backlog import models, pack
 
 __all__ = ["CLAUDE_ENV", "DraftError", "build_request", "command", "draft"]
 
@@ -175,11 +175,27 @@ def _question(item) -> dict | None:
             "blocking": item.get("blocking") is True}
 
 
+def _writer(usage, asked: str) -> str:
+    """The model that wrote the answer, from its ``modelUsage`` ({name: figures}):
+    of several the one of the family that was ``asked`` for, else the one that wrote
+    most. ``asked`` itself when the answer does not say, "claude" when that is empty."""
+    def rank(name):
+        figures = usage[name] if isinstance(usage[name], dict) else {}
+        written = figures.get("outputTokens")
+        return (bool(asked) and models.family(name) == models.family(asked),
+                written if isinstance(written, (int, float)) else 0)
+
+    names = [name for name in usage if name.strip()] if isinstance(usage, dict) else []
+    return max(names, key=rank) if names else asked or "claude"
+
+
 def draft(description: str, project_dir: str, template: str, model: str = "",
           effort: str = "") -> dict:
-    """Returns {"prompt", "title", "questions"}; raises DraftError.
+    """Returns {"prompt", "title", "questions", "written_by", "written_effort"};
+    raises DraftError.
 
-    Each question is {"question", "assumption", "blocking"}.
+    Each question is {"question", "assumption", "blocking"}. The last two are the
+    model that wrote the prompt and the effort it was asked for.
     """
     if not description.strip():
         raise DraftError("Describe the task first.")
@@ -210,4 +226,6 @@ def draft(description: str, project_dir: str, template: str, model: str = "",
     questions = [q for q in map(_question, out.get("questions") or []) if q]
     return {"prompt": out["prompt"].strip() + "\n",
             "title": (out.get("title") or "").strip(),
-            "questions": questions[:MAX_QUESTIONS]}
+            "questions": questions[:MAX_QUESTIONS],
+            "written_by": _writer(data.get("modelUsage"), model),
+            "written_effort": effort}

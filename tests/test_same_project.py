@@ -397,6 +397,8 @@ def test_update_with_claude_merges_the_base_branch_in_a_branch_of_its_own(
     up = r.json()["task"]
     assert up["title"] == 'Update "a" with main'
     assert up["after_task"] == a["id"] and up["merge_ref"] == "main"
+    assert client.get(f"/api/tasks/{up['id']}").json()["written"] == \
+        "Written by claude-backlog"
     assert up["status"] == "queued"
     assert "Merging them conflicts in: README.md." in up["prompt"]
     assert "git merge main" in up["prompt"]

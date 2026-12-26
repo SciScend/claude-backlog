@@ -665,6 +665,9 @@ def test_a_task_is_drafted_in_the_background(client, repo, fake_claude):
                                     "answer": ""}
     assert task["draft_error"] is None
     assert tasks.next_queued(conn)["id"] == task["id"]
+    # The model is that of the answer, not the alias of the setting.
+    detail = client.get(f"/api/tasks/{task['id']}").json()
+    assert detail["written"] == "Written by Sonnet 5.6, low effort"
 
 
 def test_a_draft_goes_where_the_form_said(client, repo, fake_claude):

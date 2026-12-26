@@ -852,7 +852,8 @@ function promptFieldsHtml(t) {
   return `${locked ? `<p class="line">${icon("lock")}<span>The task is running; pause it to change this. Its limits can change at any time, in ${limitsLink("the tab Settings")}. To tell it something now, use the note in the tab Log.</span></p>` : ""}
     ${drafting ? draftingLine("Claude is writing the prompt. It can be changed once the draft is done.") : ""}
     <label>Title <input name="title" value="${esc(t.title)}" ${off}></label>
-    <label class="grow">Prompt <textarea name="prompt" rows="18" ${off}>${esc(prompt)}</textarea></label>`;
+    <label class="grow">Prompt <textarea name="prompt" rows="18" ${off}>${esc(prompt)}</textarea></label>
+    ${detail.written ? `<p class="written">${esc(detail.written)}</p>` : ""}`;
 }
 
 const DECISION_HINT = "Decide itself: the task makes every choice alone and reports it. Stop and ask me: at an important decision it waits on hold for your answer, then goes on.";

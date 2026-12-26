@@ -659,6 +659,7 @@ def _detail(svc: Service, task_id) -> dict:
         "files": [],
         "task_dir": str(paths.task_dir(task_id)),
         "starts_from": tasks.starts_from(conn, task),
+        "written": tasks.written_line(task),  # who wrote the prompt
         "merge_command": None,
         "merge": None,
         "waiting": None,

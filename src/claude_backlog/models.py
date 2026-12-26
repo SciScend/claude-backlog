@@ -13,7 +13,7 @@ from pathlib import Path
 
 from claude_backlog import gitops
 
-__all__ = ["ALIASES", "clean", "defaults", "family"]
+__all__ = ["ALIASES", "clean", "defaults", "display_name", "family"]
 
 # What `claude --model` takes besides full names; each is the latest version.
 ALIASES = ("opus", "sonnet", "haiku", "fable")
@@ -38,6 +38,18 @@ def family(model) -> str | None:
     """A task names a model by an alias, a session reports its full name."""
     name = (model or "").lower()
     return next((f for f in ALIASES if f in name), name or None)
+
+
+def display_name(name: str) -> str:
+    """A model's name as it is read: "Opus 5.6" of "claude-opus-5-6", "Sonnet" of an
+    alias; a name the board does not know as it is."""
+    plain = name.strip().lower().removesuffix(_LARGE)
+    if plain in (*ALIASES, "claude", "codex"):
+        return plain.capitalize()
+    match = _FULL.fullmatch(plain)
+    if not match:
+        return name
+    return f"{match[1].capitalize()} {'.'.join(filter(None, match.group(2, 3)))}"
 
 
 def _version(name) -> tuple | None:

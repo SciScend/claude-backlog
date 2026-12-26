@@ -19,7 +19,7 @@ from claude_backlog import paths
 __all__ = ["SCHEMA_VERSION", "NewerDatabase", "connect", "is_newer", "why_not_open",
            "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 28
+SCHEMA_VERSION = 29
 # How long a process waits for another one that writes.
 BUSY_SECONDS = 30
 
@@ -404,6 +404,16 @@ MIGRATIONS = {
     26: _only_own_settings,
     27: _one_open_attempt,
     28: _states,
+    # Who wrote the prompt (design section 5, "Who wrote the prompt"). Of the older
+    # ones it is known only that Claude's draft did, or a task that resolves a conflict.
+    29: """
+    ALTER TABLE tasks ADD COLUMN written_by TEXT;
+    ALTER TABLE tasks ADD COLUMN written_effort TEXT;
+    ALTER TABLE tasks ADD COLUMN prompt_edited INTEGER NOT NULL DEFAULT 0;
+    UPDATE tasks SET written_by = 'claude' WHERE COALESCE(description, '') != ''
+        AND TRIM(prompt) != '' AND questions IS NOT NULL;
+    UPDATE tasks SET written_by = 'claude-backlog' WHERE merge_ref IS NOT NULL;
+    """,
 }
 
 

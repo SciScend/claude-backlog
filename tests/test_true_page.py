@@ -393,3 +393,49 @@ return [
                      "mono": True}
     assert detached["value"] == "no branch (detached HEAD)"
     assert no_git["names"] == ["Priority", "Agent", "Decisions"]
+
+
+# --- who wrote the prompt, in the tab Prompt ------------------------------------------
+
+
+def test_the_line_under_the_prompt_says_who_wrote_it(board):  # noqa: F811
+    by_opus = "Written by Opus 5.6, medium effort"
+    got = page(board, f"""
+const line = async (written, more = {{}}) => {{
+  change(one, more);
+  board.details[one].written = written;
+  await update(); await open(one, "edit");
+  const el = $(".written");
+  const label = $("#edit-form").prompt.parentElement;
+  return el && [el.textContent, el.previousElementSibling === label,
+    el.classList.contains("hint")];
+}};
+return [
+  await line("{by_opus}"),
+  await line("{by_opus}, edited by you"),
+  await line("Written by you"),
+  await line("Written by you", {{ status: "running" }}),
+  await line("<b>x</b>"),
+  await line(null, {{ status: "drafting", prompt: "" }}),
+  await line(null, {{ status: "hold", prompt: "", description: "d",
+    draft_error: "no" }})];""")
+    assert got == [[text, True, False] for text in (
+        by_opus, f"{by_opus}, edited by you", "Written by you", "Written by you",
+        "<b>x</b>")] + [None, None]
+
+
+def test_edited_by_you_is_there_after_save(board):  # noqa: F811
+    assert page(board, """
+board.details[one].written = "Written by Sonnet";
+await update(); await open(one, "edit");
+reply = (method, path, data) => {
+  if (method !== "PATCH") return undefined;
+  change(one, data);
+  board.details[one].written = "Written by Sonnet, edited by you";
+  return {};
+};
+const before = $(".written").textContent;
+type($("#edit-form").prompt, "## Goal\\nAnother one");
+await saveEdit(); await settle();
+return [before, $(".written").textContent];""") == [
+        "Written by Sonnet", "Written by Sonnet, edited by you"]
