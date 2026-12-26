@@ -262,8 +262,11 @@ claude-backlog adds its own rules to every prompt: who decides (below),
 record the progress in `STATE.md` after each step and before every long
 operation, so little is lost when the task is stopped, work in small
 checked steps and commit them on the task's branch only, do not weaken
-tests to make them pass, and finish with a `SUMMARY.md` that ends with the
-choices the task made itself. What only you can do, such as a login, is at its top.
+tests to make them pass, and finish with a `SUMMARY.md`. What only you can
+do, such as a login, is at its top. After the work and the checks, "Left
+open" always says what is unfinished or not checked and which problems were
+found but not fixed ("None" if there is nothing). At the end are the choices
+the task made itself.
 
 ### Who decides
 

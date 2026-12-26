@@ -760,7 +760,8 @@ tab that needs a fact of another one links to it.
   - for a task that has not started, the files it shares with other unmerged
     tasks, with "Start after it";
   - `SUMMARY.md` rendered, when there is one, without what the Choices tab shows.
-    What only I can do ("## Only you can do") stays here. A report, here and in
+    What only I can do ("## Only you can do") and what is left open ("## Left
+    open") stay here. A report, here and in
     the other places, neither leads away from the board nor loads anything: a web
     link opens in a new tab, a link to a file is text with its path, and an image
     is a link (one that is in the report itself, as `data:`, is shown);
@@ -2821,14 +2822,23 @@ This is an unattended run. Nobody will answer questions or approve anything.
   and counts more. Say in STATE.md what you did about it.
 - Before you finish, check every completion criterion of the task (its
   "Done when" section, if it has one) and run the checks one last time.
-- When the task is done, write {task-dir}/SUMMARY.md: what was done, the
-  checks you ran and their results, and problems left open. Do not write a
+- When the task is done, write {task-dir}/SUMMARY.md: what was done, and
+  the checks you ran with their results. Do not write a
   section "Decisions for me". Only if something is left that the user alone
   can do (a password, a login, a service that is down), begin with a short
   section with exactly this heading:
 
   ## Only you can do
   One list item each: what to do, and what of the task waits for it.
+
+  After what was done and the checks, always write a section with exactly
+  this heading, in English also in a report in another language:
+
+  ## Left open
+  One list item each: what of the task is unfinished or not checked, and
+  problems you found but did not fix that need action. If they are many and
+  in a document, the most important ones and a link to it. Do not repeat
+  what is under "Only you can do". "None" if there is nothing.
 
   End with a section with exactly this heading; the board shows it apart:
 
@@ -2882,6 +2892,9 @@ answers questions only in the way described here.
   is near: Claude does not see a limit coming, and Pause and Stop now end the
   session at once. So a stop loses at most the step it interrupts, also when
   the session cannot be continued.
+- "Left open" is always there, so I know where to look for what is unfinished,
+  not checked, or found and not fixed. The board does not read it: it is a part
+  of the report in Overview, like "Only you can do".
 - "Choices made" is how the board finds what goes to the Choices tab (section 3, "The
   task's Choices tab").
 - A task that decides itself and has answers of mine, from when it could still ask,
@@ -3401,6 +3414,12 @@ Decided in review (2026-10-18):
     changed. A permanent line for it would crowd the menu. The field that "Keep for me"
     opened is gone: the handle and Settings change the same value, and a third way
     needed a Save button that nothing else in the menu has (item 35).
+39. **One heading for what is left open** (2026-12-26). The preamble asked only for
+    "problems left open", so every task made up its own heading ("Problems left open",
+    "Not checked", "Open") or none, and I did not know where to look. Now every report
+    has "## Left open", with "None" when there is nothing. Problems that a task found
+    but did not fix belong there too: under the findings they did not look like work
+    that is left. Older reports stay as they are.
 
 ## 15. Other agents (Codex)
 

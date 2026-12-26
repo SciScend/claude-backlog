@@ -129,6 +129,25 @@ def test_every_task_reports_its_choices_and_what_only_i_can_do(mode):
         assert "Only you can do" in report.rest and "What you decided" in report.choices
 
 
+@BOTH
+def test_every_task_reports_what_is_left_open_under_one_heading(mode):
+    for t in (task(), task(worktree="/w/x", branch="backlog/x-1", base_branch="main")):
+        text = build_prompt(t, "/data/tasks/x-1", mode=mode)
+        assert text.count("\n  ## Left open\n") == 1
+        assert (text.index("  ## Only you can do\n") < text.index("  ## Left open\n")
+                < text.index("  ## Choices made\n"))
+        assert "problems left open" not in text
+        before, section = text.split("  ## Left open\n")
+        before = " ".join(before[before.index("  ## Only you can do\n"):].split())
+        section = " ".join(section[:section.index("  ## Choices made\n")].split())
+        assert "always write a section with exactly this heading" in before
+        assert "in English also in a report in another language" in before
+        assert "what of the task is unfinished or not checked" in section
+        assert "problems you found but did not fix that need action" in section
+        assert "Do not repeat what is under \"Only you can do\"" in section
+        assert "\"None\" if there is nothing" in section
+
+
 def test_a_task_that_decides_itself_leaves_nothing_to_me():
     said = " ".join(build_prompt(task(), "/data/tasks/x-1").split())
     assert "Nobody will answer questions or approve anything." in said

@@ -42,6 +42,16 @@ def test_both_sections_leave_the_summary():
     assert report.rest == decisions.render("# Summary\n\nDone.\n\n## Checks\n\nAll pass.")
 
 
+@pytest.mark.parametrize("old", [True, False])
+def test_what_is_left_open_stays_in_the_report(old):
+    rest = ("## Only you can do\n\n- Log in to the shop.\n\nDone.\n\n"
+            "## Left open\n\n- There is no backup.\n\n")
+    report = decisions.split(rest + "## Choices made\n\n- Kept the old name.\n", old)
+    assert report.rest == decisions.render(rest)
+    assert report.choices == decisions.render("- Kept the old name.")
+    assert report.questions == () and report.lead == ""
+
+
 @pytest.mark.parametrize("text", [OLD, "# Summary\n\nDone.\n", "",
                                   "We list the choices made below.\n\n" + OLD])
 def test_a_summary_without_the_heading_choices_made_is_not_split(text):

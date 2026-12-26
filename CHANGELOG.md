@@ -20,8 +20,11 @@
   long operation, because it can be stopped at any time without warning. So Pause, Stop now
   or a limit loses little, also when the next attempt starts a new session. Before, the rule
   asked for it when a limit was near, which Claude cannot see.
-- That rule is in the prompt of every task, so an unfinished task that was started with the
-  old text goes on with a new session once.
+- The report of every task has a section "Left open", always with this heading: what is
+  unfinished or not checked, and problems that the task found but did not fix. It says
+  "None" if there is nothing. Before, every task chose its own heading, or had none.
+- These two rules are in the prompt of every task, so an unfinished task that was started
+  with the old text goes on with a new session once.
 - `claude-backlog pause`, `resume` and `export` also take only the number of the task, as
   the board shows it: `claude-backlog pause 141`.
 - Without an internet connection the board says that the usage cannot be read and from
