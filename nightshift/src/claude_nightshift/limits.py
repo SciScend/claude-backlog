@@ -1,6 +1,6 @@
 """Text fallbacks for limit detection.
 
-Structured detection via ``rate_limit_event`` / the usage endpoint is always
+Structured detection via ``rate_limit_event`` or a usage reading is always
 preferred; everything here exists for ``--raw-output`` and for output that
 predates the structured events.
 """

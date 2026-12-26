@@ -74,7 +74,7 @@ KEEP_FINISHED_SECONDS = 7 * 24 * 3600
 # before its time (Claude lets a user reset the usage; the reset time stays), or a
 # wrong figure.
 RESET_DROP = 5.0
-# So a larger drop counts only when the usage endpoint says it twice in a row, at
+# So a larger drop counts only when two requests for the usage in a row give it, at
 # least this many seconds apart. Until then the higher figure holds: a task that
 # waits a little longer does less harm than one that spends the user's week.
 CONFIRM_SECONDS = 300
@@ -263,8 +263,9 @@ def _attribute_window(data, five, resets, now, source=None) -> None:
     split its rise between the runs (``--window-budget``).
 
     Within one window the highest reading counts, as Claude's stream can lag
-    the usage endpoint, until a reset before its time is confirmed. A reading of a window that is
-    already over says nothing about the current one and is left out.
+    behind a reading that was asked for, until a reset before its time is confirmed.
+    A reading of a window that is already over says nothing about the current one and
+    is left out.
     """
     last = data.get("last")
     if five is None or not last or (resets and resets <= now):
@@ -640,8 +641,9 @@ class Ledger:
         return _load(self.path).get("last")
 
     def drop_wait(self) -> float | None:
-        """The seconds until a much lower weekly figure, which the usage endpoint
-        gave once, can be confirmed (``CONFIRM_SECONDS``); None without one."""
+        """The seconds until a much lower weekly figure, which a request for
+        the usage gave once, can be confirmed (``CONFIRM_SECONDS``); None
+        without one."""
         seen = (_load(self.path).get("drops") or {}).get("weekly")
         if not seen:
             return None
@@ -656,8 +658,9 @@ class Ledger:
 
     def claim_request(self, interval) -> bool:
         """May this run ask for the usage now? Only one run does per
-        ``interval`` seconds, and only when none got an answer since: more
-        requests are refused (HTTP 429). A reading from Claude's stream alone
+        ``interval`` seconds, and only when none got an answer since: Claude
+        Code answers from its saved figures for about a minute, and each request
+        for Codex starts an app-server. A reading from Claude's stream alone
         does not do, as it can lag."""
         claimed = False
 
