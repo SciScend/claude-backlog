@@ -2763,9 +2763,13 @@ This is an unattended run. Nobody will answer questions or approve anything.
 - The work may take several sessions: your context is compacted when it
   fills up, and the task is resumed after usage limits. Do not stop early
   or cut corners to finish within one session.
-- Keep {task-dir}/STATE.md current as you work. If you hit a session or
-  usage limit, or are about to, first record the exact progress there: what
-  is done, what is half done, and the next step, so the work can be resumed.
+- Keep {task-dir}/STATE.md current: this session can be stopped at any time
+  without warning, and the next one may know only what is written there.
+  After each step and before every long operation (a build, a long test run,
+  agents), record the exact progress: what is done, what is half done, and
+  the next step. Chain this to a command of the step, such as its check or
+  commit, or write it together with the start of the long operation; do not
+  use a turn only for it.
 - Near the top of {task-dir}/STATE.md keep the list of your steps; the board
   shows it to the user. Write it before you change anything else:
 
@@ -2873,6 +2877,10 @@ answers questions only in the way described here.
 
 - `STATE.md` carries progress across attempts; nightshift's status file
   carries it across 5-hour windows within one attempt.
+  It is written after each step and before a long operation, not when a limit
+  is near: Claude does not see a limit coming, and Pause and Stop now end the
+  session at once. So a stop loses at most the step it interrupts, also when
+  the session cannot be continued.
 - "Choices made" is how the board finds what goes to the Choices tab (section 3, "The
   task's Choices tab").
 - A task that decides itself and has answers of mine, from when it could still ask,
