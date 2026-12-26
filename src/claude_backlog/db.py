@@ -405,7 +405,8 @@ MIGRATIONS = {
     27: _one_open_attempt,
     28: _states,
     # Who wrote the prompt (design section 5, "Who wrote the prompt"). Of the older
-    # ones it is known only that Claude's draft did, or a task that resolves a conflict.
+    # ones it is known only that Claude's draft did, a task that resolves a conflict, or
+    # the user after a failed draft; the others get tasks.UNKNOWN_AUTHOR.
     29: """
     ALTER TABLE tasks ADD COLUMN written_by TEXT;
     ALTER TABLE tasks ADD COLUMN written_effort TEXT;
@@ -413,6 +414,8 @@ MIGRATIONS = {
     UPDATE tasks SET written_by = 'claude' WHERE COALESCE(description, '') != ''
         AND TRIM(prompt) != '' AND questions IS NOT NULL;
     UPDATE tasks SET written_by = 'claude-backlog' WHERE merge_ref IS NOT NULL;
+    UPDATE tasks SET written_by = 'unknown' WHERE written_by IS NULL
+        AND TRIM(prompt) != '' AND COALESCE(description, '') = '';
     """,
     # The first and the last commit of a task's branch, for when it is deleted (design
     # section 6, "A deleted branch"). The service fills them: this may not need git.

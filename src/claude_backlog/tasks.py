@@ -86,6 +86,8 @@ RUNNING = "the task is running; stop it first"
 NOT_RUNNING = "AND status != 'running'"
 # The author of a prompt that the board made itself (create's merge_ref).
 OWN_PROMPT = "claude-backlog"
+# The author of a prompt from before the board recorded it (schema 29).
+UNKNOWN_AUTHOR = "unknown"
 # Where the user's answers to Claude's questions go in the prompt.
 ANSWERS_HEADING = "## Answers from the user"
 
@@ -343,7 +345,10 @@ def written_line(task) -> str | None:
         return None
     if not task["written_by"]:
         return "Written by you"
-    line = f"Written by {models.display_name(task['written_by'])}"
+    if task["written_by"] == UNKNOWN_AUTHOR:
+        line = "Author not recorded"
+    else:
+        line = f"Written by {models.display_name(task['written_by'])}"
     if task["written_effort"]:
         line += f", {task['written_effort']} effort"
     return line + (", edited by you" if task["prompt_edited"] else "")

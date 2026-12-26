@@ -511,6 +511,13 @@ def test_the_users_own_prompt_is_not_edited(conn, plain_dir):
     assert line(conn, task) == "Written by you"
 
 
+def test_a_prompt_whose_author_is_not_known(conn, plain_dir):
+    task = tasks.create(conn, "x", plain_dir, written_by=tasks.UNKNOWN_AUTHOR)
+    assert line(conn, task) == "Author not recorded"
+    tasks.update(conn, task["id"], {"prompt": "y"})
+    assert line(conn, task) == "Author not recorded, edited by you"
+
+
 def test_a_draft_records_its_author(conn, plain_dir):
     task = tasks.create(conn, project_dir=plain_dir, description="d")
     assert line(conn, task) is None  # Claude is writing

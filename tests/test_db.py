@@ -368,12 +368,14 @@ def test_schema_29_says_who_wrote_the_older_prompts(tmp_path):
     old.close()
     conn = db.connect(path)
     got = {row["id"]: row["written_by"] for row in conn.execute("SELECT * FROM tasks")}
-    assert got == {"t": None, "drafted": "claude", "by-hand": None, "asked": None,
-                   "failed": None, "failed-by-hand": None, "update": "claude-backlog"}
+    assert got == {"t": "unknown", "drafted": "claude", "by-hand": "unknown",
+                   "asked": "unknown", "failed": None, "failed-by-hand": None,
+                   "update": "claude-backlog"}
     assert {tuple(row) for row in conn.execute(
         "SELECT written_effort, prompt_edited FROM tasks")} == {(None, 0)}
     assert tasks.written_line(tasks.get(conn, "drafted")) == "Written by Claude"
-    assert tasks.written_line(tasks.get(conn, "by-hand")) == "Written by you"
+    assert tasks.written_line(tasks.get(conn, "by-hand")) == "Author not recorded"
+    assert tasks.written_line(tasks.get(conn, "failed-by-hand")) == "Written by you"
     conn.close()
 
 

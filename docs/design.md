@@ -791,7 +791,8 @@ tab that needs a fact of another one links to it.
     raised.
 - **Prompt**: the title and the prompt, editable while the task is not running. Right
   under the prompt one line says who wrote it: "Written by Opus 5.6, medium effort",
-  the same with ", edited by you" once I changed its text, or "Written by you"
+  the same with ", edited by you" once I changed its text, "Written by you", or
+  "Author not recorded" for an older task
   (section 5, "Who wrote the prompt"). It is there in every state, but not while Claude
   writes the prompt or while there is none after a failed draft. The cards, List and
   Overview do not show it.
@@ -1977,7 +1978,9 @@ tasks on hold or in the queue that still had the round of a finished one.
 Schema 29 (2026-12-26) added `written_by`, `written_effort` and `prompt_edited`. An older
 prompt that a draft wrote (the task has a `description`, a prompt and `questions`, which a
 finished draft always sets) is by `claude`, a task with `merge_ref` by `claude-backlog`,
-and the others by me. Whether they were edited is not known.
+one with a `description` but no `questions` by me (after a failed draft), and the others by
+`unknown`: they came from the form or from `claude-backlog add`, and nothing says which.
+Whether they were edited is not known.
 
 Schema 30 (2026-12-26) added `kept_base` and `kept_tip`. The migration leaves them empty,
 because it must not depend on git or on whether the repositories are there. The service
@@ -2040,7 +2043,9 @@ do the task:
   effort without a model is not kept;
 - a task of "Update with Claude" or "Combine with Claude" has a ready prompt, by
   `claude-backlog`;
-- everything else, also the prompt I write after a failed draft, is mine.
+- everything else, also the prompt I write after a failed draft, is mine;
+- a prompt from before schema 29 whose author cannot be told is by `unknown`, and the panel
+  says "Author not recorded", not that I wrote it.
 
 `prompt_edited` is set when I save a prompt that differs from the one before in more than
 the ends of the lines and the space around the text, if the prompt has another author.
