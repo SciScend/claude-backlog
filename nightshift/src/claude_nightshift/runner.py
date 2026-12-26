@@ -43,8 +43,8 @@ SKIP_PERMISSIONS_FLAG = agents.SKIP_PERMISSIONS_FLAG
 
 # How long to wait when the reset time cannot be determined at all.
 FALLBACK_WAIT_SECONDS = 600
-# A reading whose 5-hour window ended longer ago than this is no longer the
-# endpoint lagging behind the reset: no new window has begun.
+# A reading whose 5-hour window ended longer ago than this is no longer a
+# source lagging behind the reset: no new window has begun.
 LAGGING_RESET_SECONDS = 600
 # Slack added after a known reset time, so we never wake a moment too early.
 RESET_GRACE_SECONDS = 30
@@ -57,7 +57,7 @@ LIMITS_CHECK_SECONDS = 30
 # before its time.
 WAIT_USAGE_SECONDS = 300
 # While a session runs: how often the limits file and the ledger are looked at.
-# The usage endpoint is asked far less often (--spend-interval).
+# The usage itself is asked for far less often (--spend-interval).
 WATCH_SECONDS = 15
 # Consecutive pre-session waits before giving up on the 5-hour gate and running
 # anyway. Bounds the loop if a usage source is stuck reporting a spent window.
@@ -80,9 +80,9 @@ INTERRUPTED_PROMPT = (
     "waiting to answer: do not stop and wait for the user. Check what the "
     "interrupted step left behind and go on with the task until it is done."
 )
-# How long the gate keeps waiting for a usage endpoint that answers HTTP 429
-# before it gives up (exit 5), and the steps it waits in between: 5, 10, 15,
-# 15 ... minutes, or longer when the endpoint's Retry-After says so.
+# How long the gate keeps waiting for a usage reading before it gives up (exit 5):
+# when there is no answer, no 5-hour figure, or for Codex an HTTP 429. And the steps
+# it waits in between: 5, 10, 15, 15 ... minutes.
 RATE_LIMIT_PATIENCE = 3600
 RATE_LIMIT_STEP = 300
 RATE_LIMIT_MAX_STEP = 900
@@ -243,13 +243,13 @@ def spend_watch_thread(budget, interval) -> None:
     ``--hard-stop`` the weekly one, and the budgets of the run and its task.
 
     With several runs sharing the pool, one that ran on past its limit would
-    spend what the others, or the user, were given. The usage endpoint is
-    asked only when no run has recorded a reading in the last ``interval``
+    spend what the others, or the user, were given. The usage is asked for
+    only when no run has recorded a reading in the last ``interval``
     seconds; changed limits and the readings of other runs and of Claude's
     own stream are looked at every ``WATCH_SECONDS``.
     """
     ledger = budget.ledger
-    # Without a ledger every look asks the endpoint.
+    # Without a ledger every look asks for the usage.
     every = interval if ledger is None else min(interval, WATCH_SECONDS)
     while True:
         if control.interruptible_sleep(every):
@@ -371,7 +371,7 @@ def weekly_gate(budget, cached, max_age, allow_unknown):
 
     Uses ``cached`` (from the last rate_limit_event) when it is younger than
     ``max_age`` seconds, or what another run read as recently, otherwise
-    queries the usage endpoint. When a rule needs the 5-hour figure, a
+    asks for the usage (:func:`fetch_usage`). When a rule needs the 5-hour figure, a
     reading without one will not do.
     Returns ``(allowed, reason, usage_or_None)``.
     """
@@ -412,16 +412,14 @@ def weekly_gate(budget, cached, max_age, allow_unknown):
 
 
 def rate_limit_wait(waited, waits, retry_after):
-    """Seconds to wait before the gate asks a rate-limited usage endpoint
-    again, or None once ``RATE_LIMIT_PATIENCE`` is used up.
+    """Seconds to wait before the gate asks for the usage again after it could
+    not be read, or None once ``RATE_LIMIT_PATIENCE`` is used up.
 
     ``waited`` is how long the gate has already waited for it, in ``waits``
-    waits; ``retry_after`` is what the endpoint asked for (0 if nothing).
-    A 429 is the endpoint being busy, not a sign that the budget is spent, so
-    it should not end a run that has hours of work ahead of it.
-    A ``Retry-After`` longer than ``RATE_LIMIT_MAX_STEP`` is cut to it: the
-    endpoint has asked for most of an hour and answered well before that,
-    and one request every 15 minutes is no load on it.
+    waits; ``retry_after`` is the least to wait, at most ``RATE_LIMIT_MAX_STEP``
+    of it (0 when that is not known: neither Claude Code nor cclimits says it).
+    No answer, or a 429 for Codex, is a passing problem, not a sign that the
+    budget is spent, so it should not end a run that has hours of work ahead of it.
     """
     left = RATE_LIMIT_PATIENCE - waited
     if left <= 0:
@@ -483,7 +481,7 @@ def window_ready(usage, min_left, limit=100.0, margin=0.0):
 def resolve_wait_target(session):
     """Work out when the 5-hour window resets. Unix epoch seconds, or None.
 
-    Prefers the exact reset time Claude streamed to us, then the usage endpoint,
+    Prefers the exact reset time Claude streamed to us, then asks for the usage,
     then falls back to parsing the message text.
     """
     if session.usage and session.usage.five_hour_resets:
@@ -568,7 +566,7 @@ def run(
     session_id = resume_session
     cached_usage = None
     window_start_usage = None
-    rate_limit_waited = 0.0  # time spent waiting out a rate-limited endpoint
+    rate_limit_waited = 0.0  # time spent waiting for a usage reading
     rate_limit_waits = 0
     outage_waited = 0.0  # time spent waiting for the agent's API to answer again
     outage_waits = 0
@@ -587,25 +585,25 @@ def run(
             window_start_usage = usage
             rate_limit_waited, rate_limit_waits = 0.0, 0
         if not allowed and usage is None:
-            # A rate-limited endpoint is busy, and an unreachable one is a
-            # passing network problem; neither is broken: wait and ask again.
+            # No answer is a passing problem (the network, a busy service), and so
+            # is a 429 for Codex; nothing is broken: wait and ask again.
             retry_after = rate_limited_retry_after()
-            why = "is rate limited (HTTP 429)"
+            why = "the usage endpoint is rate limited (HTTP 429)"  # only Codex
             if retry_after is None and usage_unreachable():
                 retry_after = 0
-                why = "gave no answer (no network, or it is busy)"
+                why = "there was no answer (no network, or the usage service is busy)"
             what = "Weekly usage"
             if retry_after is None and budget.stop_kind == "no_window_figure":
                 retry_after = 0
                 what = "5-hour usage"
-                why = "gave no 5-hour figure"
+                why = "Claude Code gave no 5-hour figure"
             wait = (None if retry_after is None else
                     rate_limit_wait(rate_limit_waited, rate_limit_waits, retry_after))
             if wait is not None:
                 rate_limit_waited += wait
                 rate_limit_waits += 1
                 if _wait("usage-endpoint", wait,
-                         f"{what} could not be read: the usage endpoint {why}. "
+                         f"{what} could not be read: {why}. "
                          f"Asking again in ~{wait / 60:.0f} minutes "
                          f"(wait {rate_limit_waits}, gives up after "
                          f"{RATE_LIMIT_PATIENCE / 60:.0f} minutes).") and _stop_requested():
@@ -615,18 +613,18 @@ def run(
                 continue
             if retry_after is not None:
                 logger.warning(
-                    f"The usage endpoint stayed unavailable for "
+                    f"{what} could not be read for "
                     f"{RATE_LIMIT_PATIENCE / 60:.0f} minutes"
                 )
         drop_wait = (budget.ledger.drop_wait() if budget.ledger and usage
                      and not allowed and budget.stop_kind in WEEK_KINDS else None)
         if drop_wait is not None:
-            # The endpoint has just said much less than what refuses the start: a
-            # reset before its time, or a wrong figure. Its next answer tells.
+            # The last reading is much lower than what refuses the start: a reset
+            # before its time, or a wrong figure. The next reading tells.
             wait_seconds = drop_wait + RESET_GRACE_SECONDS
             if _wait("usage-endpoint", wait_seconds,
-                     f"Not starting another session yet: {reason}. But the usage "
-                     f"endpoint now gives a much lower figure. Asking again in "
+                     f"Not starting another session yet: {reason}. But the last "
+                     f"usage reading is much lower. Asking again in "
                      f"~{wait_seconds / 60:.0f} minutes to be sure.") and _stop_requested():
                 logger.info(f"Stopped during wait: {control.stop_reason()}")
                 return _stopped_outcome()

@@ -641,9 +641,9 @@ Gate open: 7-day usage 22.0%, run ceiling 39.3%, window 1/2</code></pre>
               <td>Not a stop: <code>--next-threshold</code> lets the run go on in the next week, up to its own limit.</td>
             </tr>
             <tr data-sev="budget">
-              <td>the usage endpoint is rate limited (HTTP 429, Codex) / gave no answer (no network, or it is busy). Asking again in ~N minutes</td>
+              <td>the usage endpoint is rate limited (HTTP 429, Codex) / there was no answer (no network, or the usage service is busy). Asking again in ~N minutes</td>
               <td><span class="sev sev-budget">wait</span></td>
-              <td>Not a stop: the gate waits 5, 10, 15, 15 ... minutes and gives up after an hour.</td>
+              <td>Not a stop: the usage cannot be read for now. The gate waits 5, 10, 15, 15 ... minutes and gives up after an hour.</td>
             </tr>
             <tr data-sev="budget">
               <td>... would reach the X% kept for you ... Looking again at &lt;time&gt;</td>
@@ -685,7 +685,7 @@ Gate open: 7-day usage 22.0%, run ceiling 39.3%, window 1/2</code></pre>
             <tr><td><code>2</code></td><td>Usage error: bad arguments, unreadable or empty <code>--task-file</code>.</td></tr>
             <tr><td><code>3</code></td><td>Weekly limit: <code>--threshold</code> reached, or Claude refused a session at the limit of the whole week. Nothing else should start this week.</td></tr>
             <tr><td><code>4</code></td><td>Run budget spent (<code>-w N</code>, <code>-w auto</code> or <code>--spend</code>), task not finished. Run it again later.</td></tr>
-            <tr><td><code>5</code></td><td>Weekly usage could not be read (after an hour of waiting); no session started.</td></tr>
+            <tr><td><code>5</code></td><td>Weekly usage could not be read (still no answer after an hour of waiting, or at once when waiting would not help), so no session was started.</td></tr>
             <tr><td><code>6</code></td><td>The week ended: the weekly limit reset after <code>--week-of</code> (with <code>--next-threshold</code>: a second time).</td></tr>
             <tr><td><code>7</code></td><td>The task's weekly budget (<code>--task-budget</code>) is spent, or Claude refused a session at the weekly limit of this model. Let it rest until the <code>retry_at</code> in <code>--runs-json</code>.</td></tr>
             <tr><td><code>130</code></td><td>Interrupted.</td></tr>
