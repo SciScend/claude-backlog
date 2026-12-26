@@ -2757,6 +2757,26 @@ that text as `unsaved`, and does it only for a request that has the same text as
 `discard`: when something else is there by then, it asks again. The check is
 `gitops.unsaved`, the same as for the commit at the end of an attempt.
 
+### Installed packages
+
+Every worktree has its own `.venv` or `node_modules`, up to 1 GB each, and stays until I
+archive the task. So when a task is **done**, and before its place is free for the next
+one, backlog removes the packages that it installed (`packages.py`). Installing them
+again needs one command (`uv sync`, `npm ci`), and `uv run` does it by itself.
+
+- **Where**: in the task's worktree and in its `tasks/<id>/tmp`. A task that ran in the
+  project folder itself (no git) has only the second: nothing is removed from my folders.
+- **What**: a folder with a `pyvenv.cfg` that has nothing at its top but what a virtual
+  environment has, and a `node_modules` next to a `package.json`. Links are not followed
+  and not removed. Build results, caches and data stay, also when git ignores them:
+  whether they can be made again, backlog cannot know.
+- **Only what git ignores**: a folder with a tracked file, or a new one that is not
+  ignored, stays. So does everything when git cannot tell.
+- **Not** for a task in any other state: it goes on in the same worktree. A done task that
+  runs again installs its packages again.
+- What cannot be removed stays, the log of the service says so, and the task is still
+  done. The tasks that were done before this was added are left as they are.
+
 ### A deleted branch
 
 A merged branch can be deleted, with `git branch -d` or with Delete the branch, and the
@@ -3585,6 +3605,10 @@ Decided in review (2026-10-18):
     has "## Left open", with "None" when there is nothing. Problems that a task found
     but did not fix belong there too: under the findings they did not look like work
     that is left. Older reports stay as they are.
+40. **A done task does not keep its installed packages** (2026-12-27). 47 worktrees took
+    16 GB, nearly all of it `.venv` and `node_modules`. Archiving done tasks on its own
+    would free the same, but it would take tasks off the board that I have not reviewed
+    or merged. Only packages, and not all that git ignores: that can be data.
 
 ## 15. Other agents (Codex)
 

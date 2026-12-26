@@ -560,6 +560,11 @@ which of these is in the way. If the merge still fails (a hook says no),
 it is undone; should something be left in your checkout, the message names
 the files.
 
+When a task is done, the packages that it installed (virtual environments and
+`node_modules` that git ignores) are removed from its worktree and its `tmp`
+folder, because they can take 1 GB per task. To try the result there, install them
+again, for example with `uv sync` or `npm ci`. Everything else stays.
+
 Archiving a task removes its worktree and keeps the branch. Delete removes the
 task's folder too, with its prompt, notes, report and logs; the branch stays. Once a
 task is merged you can delete its branch, with `git branch -d` or **Delete the branch**:

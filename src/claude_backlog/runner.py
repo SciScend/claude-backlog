@@ -24,6 +24,7 @@ from claude_backlog import (
     forecast,
     gitops,
     history,
+    packages,
     paths,
     report,
     settings,
@@ -1079,12 +1080,23 @@ class Runner:
         try:
             # Without a claim I put it on hold or deleted it just now.
             attempt = self._run_task(conn, claimed) if claimed else not_started("")
+            if attempt.status == "done":
+                self._tidy(conn, task["id"])
         except Exception as exc:
             logger.exception("the attempt at %s failed", task["id"])
             attempt = self._end_with_error(conn, claimed, exc)
         finally:
             conn.close()
         finished.put(attempt)
+
+    @staticmethod
+    def _tidy(conn, task_id) -> None:
+        """Remove what a task that is done installed. It still has its slot, so nothing
+        starts in the worktree meanwhile. An error here changes nothing for the task."""
+        try:
+            packages.remove_installed(tasks.get(conn, task_id))
+        except Exception:
+            logger.exception("could not remove the installed packages of %s", task_id)
 
     def _end_with_error(self, conn, task, exc) -> Attempt:
         """An error of claude-backlog itself, before, during or after the work: the task

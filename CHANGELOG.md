@@ -60,6 +60,10 @@
   commits (after a squash or rebase merge), the panel says so. For the older tasks the
   commits are recorded when the service starts, so restart it before you delete branches:
   its log then says "the commits of N tasks are recorded".
+- When a task is done, the packages that it installed (virtual environments and
+  `node_modules` that git ignores) are removed from its worktree and its `tmp` folder.
+  Before, they stayed until you archived the task, up to 1 GB for each one. To try the
+  result in the worktree, install them again (`uv sync`, `npm ci`).
 
 ## 0.1.0 - 2026-12-24
 
