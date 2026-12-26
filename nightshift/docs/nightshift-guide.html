@@ -483,8 +483,10 @@
 
       <h3><code>-w N</code> - the boring, predictable cap</h3>
       <pre><code>claude-nightshift <span class="flg">-w</span> 2 <span class="cmt">"big refactor"</span></code></pre>
-      <p>At most two 5-hour windows, then stop, even if the threshold is nowhere near. Use it when you know what a task is worth.</p>
-      <p>A window counts when the run got a fair part of it, at least half: of the usage the window allows, or of its 5 hours. Smaller parts are added up, each as at least a tenth, and count as one when they make a whole one. <code>--windows-used N</code> goes on with the count of earlier runs of the same <code>--task-key</code>.</p>
+      <p>At most two 5-hour windows, then stop, even if the threshold is nowhere near. Use it when you know what a task is worth. When the last window is used up the run exits <code>4</code> at once; it does not wait for a reset it may not use.</p>
+      <p><strong>Which windows count.</strong> Only those the run got a fair part of, at least half. The part is the larger of two figures: how far the window's usage rose during the run's sessions, of what the window allows (<code>--window-threshold</code> less <code>--window-margin</code>, or 100%), and the session time in the window, of 5 hours. So a window that was more than half spent when the run came to it does not count. Smaller parts are added up, each as at least a tenth of a window, and count as one when they make a whole one, so the run still ends. A stay of less than 15 minutes is always such a smallest part. Without a 5-hour figure, a window that ended on the limit counts in full.</p>
+      <p><strong>One count for several runs.</strong> <code>--windows-used N</code> says how many of the <code>-w</code> windows earlier runs of the same <code>--task-key</code> used. The run then goes on with the count, and with the window the last run left unfinished. <code>windows</code> in <code>--runs-json</code> is what each run added:</p>
+      <pre><code>claude-nightshift <span class="flg">-w</span> 6 <span class="flg">--windows-used</span> 2 <span class="flg">--run-id</span> api-3 <span class="flg">--task-key</span> api <span class="cmt">"a task"</span></code></pre>
 
       <h3><code>-w auto</code> - spread what's left over the time that's left</h3>
       <pre><code>claude-nightshift <span class="flg">-w</span> auto <span class="flg">--horizon</span> 20h <span class="cmt">"big refactor"</span></code></pre>
@@ -497,7 +499,7 @@
       <h3><code>--no-overshoot</code> - don't start what you can't finish</h3>
       <p>Weekly usage moves in lumps of roughly one window at a time, so a plain threshold can only notice you crossed it <em>after</em> a session already did. This checks first: if <em>current + one window</em> lands past the ceiling, it declines to start.</p>
       <pre><code>claude-nightshift <span class="flg">-t</span> 70 <span class="flg">--no-overshoot</span> <span class="cmt">"long task"</span></code></pre>
-      <p><code>-w</code> switches this on for you. The flag alone gives it to you without a window cap.</p>
+      <p><code>-w</code> does not turn this on: within a few points of the ceiling it would refuse a start that a capped run may make. Add the flag when you want both, or use it alone.</p>
 
       <h3><code>--min-window-left</code> - don't start in a window that's already gone</h3>
       <p>The threshold and the window budget both answer <em>weekly</em> questions. Neither looks at the 5-hour window the next session would actually run in.</p>
@@ -505,9 +507,9 @@
       <p>So the 5-hour window is now checked before each session too. If less than <code>--min-window-left</code> percent of it is left, nightshift waits for the reset instead of spending a budgeted window on it:</p>
       <pre><code>5-hour window is 100% spent (0% left, need 5%). Waiting for it to reset at
 2026-09-04 15:40:00 (~9.5 minutes) rather than spending a window on it.</code></pre>
-      <p>A wait is not a retry and not a window - it costs nothing but time. Three consecutive waits that fail to clear the window mean something is wrong with the reading, so the session starts anyway rather than looping.</p>
-      <p><code>--min-window-left 0</code> disables it. An unreadable 5-hour figure, or one with no credible reset time to wait for, always reads as ready: this gate can only block on a number it actually has.</p>
-      <p class="note"><strong>A stub is not a window for accounting either.</strong> A session that hits the limit within 15 minutes ran in a window that was already spent, so it's neither counted against <code>-w</code> nor used as a sample of what a window costs. It does still spend real weekly budget, so a tight run ceiling can still stop the run - the other reason to leave this gate on.</p>
+      <p>A wait is not a retry and not a window - it costs nothing but time. Three consecutive waits that fail to clear the window mean something is wrong with the reading, so the session starts anyway rather than looping. With <code>--window-threshold</code> it never does: above that limit the run keeps waiting.</p>
+      <p><code>--min-window-left 0</code> disables it. An unreadable 5-hour figure, or one with no credible reset time to wait for, reads as ready: this gate only blocks on a number it has. With <code>--window-threshold</code> or <code>--window-budget</code> it is the other way round: without a figure nothing starts.</p>
+      <p class="note"><strong>A stub is not a window for accounting either.</strong> A session that hits the limit within 15 minutes ran in a window that was already spent, so for <code>-w</code> it is only a tenth of a window, and it is no sample of what a window costs. It does still spend real weekly budget, so a tight run ceiling can still stop the run - the other reason to leave this gate on.</p>
     </section>
 
     <section id="math">
@@ -544,8 +546,8 @@
       <p>The run works in a 5-hour window only while the window's usage is below 50%. It is a ceiling on the window's <em>whole</em> usage, yours included, not the run's own share: whatever you have used, the rest of the window stays yours, and parallel runs keep to it together.</p>
       <p>The <code>--min-window-left</code> gate measures what is left up to the limit instead of up to 100%, and during a session the figure is checked every <code>--spend-interval</code> seconds. At the limit nightshift stops Claude, waits for the window's reset and resumes the same session:</p>
       <pre><code>5-hour window limit reached. Resuming at 2026-09-04 15:40:00 (~92.0 minutes).</code></pre>
-      <p>This is not an exit. Such a window counts towards <code>-w</code> (when that uses up <code>-w</code>, the run exits <code>4</code> at once rather than wait for a reset it may not use), but it is not a sample of what a full window costs. <code>--limits-file</code> can change the limit (<code>window_threshold</code>) while the run goes on.</p>
-      <p class="note">The figure is checked every 90 seconds, so a run can go a few percent past the limit.</p>
+      <p>This is not an exit. Such a window counts towards <code>-w</code> (when that uses up <code>-w</code>, the run exits <code>4</code> at once rather than wait for a reset it may not use), but it is not a sample of what a full window costs. <code>--limits-file</code> can change the limit (<code>window_threshold</code>) while the run goes on, also while it waits for the reset: the file is read every 30 seconds then, and a new limit ends the wait at once, so the run looks again and goes on if the window is now below it.</p>
+      <p class="note">The figure is checked every 90 seconds, so a run can go a few percent past the limit; <code>--window-margin 3</code> stops it that much earlier.</p>
     </section>
 
     <section id="shared">
@@ -554,11 +556,26 @@
       <h3><code>--run-id</code> and <code>--spend</code>: a budget per run</h3>
       <pre><code>claude-nightshift <span class="flg">--run-id</span> docs <span class="flg">--spend</span> 5 <span class="flg">-f</span> docs-task.md
 claude-nightshift <span class="flg">--run-id</span> api  <span class="flg">--spend</span> auto <span class="flg">--spend-share</span> 2 <span class="flg">-f</span> api-task.md</code></pre>
-      <p>All runs on one account share the same 5-hour window and weekly pool, and the usage figures only say what the account as a whole has spent. <code>--spend PCT</code> stops the run once its own share of the week reaches PCT; <code>--spend auto</code> gives it an even share of what is left below <code>--threshold</code>, split <code>--spend-share</code> ways. It is also checked during a session, and a session past it is stopped (exit <code>4</code>).</p>
-      <p>The runs keep a shared ledger in <code>~/.claude/nightshift-ledger.json</code>. Each rise of the weekly figure is split between the runs by the tokens each used, priced per model. It is an estimate: the figures come in whole percent, and your own use during a session is charged to the runs in one. <code>--runs-json</code> prints the runs with what each spent: <code>spent</code> of the week, <code>window_total</code> of all its 5-hour windows, <code>weight</code> (its tokens in US dollars) and the <code>model</code> its sessions reported. A finished run is forgotten after 7 days.</p>
+      <p>All runs on one account share the same 5-hour window and weekly pool, and the usage figures only say what the account as a whole has spent. <code>--spend PCT</code> stops the run once its own share of the week reaches PCT; <code>--spend auto</code> gives it an even share of what is left below <code>--threshold</code>, split <code>--spend-share</code> ways. Unlike the threshold, the spend budget is also checked during a session (every <code>--spend-interval</code> seconds, default 90), and a session past it is stopped (exit <code>4</code>).</p>
+      <p>The runs keep a shared ledger in <code>~/.claude/nightshift-ledger.json</code>. Each rise of the weekly figure is split between the runs by the tokens each used since the last rise, priced per model (replaced by Claude's exact cost when a session ends). It is an estimate: the figures come in whole percent, and your own use during a session is charged to the runs in one. <code>--runs-json</code> prints the runs with what each spent and its budget.</p>
+      <p>A finished run is forgotten after 7 days. For a history of your own, <code>--runs-json</code> gives per run:</p>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr><th>Field</th><th>Meaning</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>spent</code>, <code>week_spent</code></td><td>Percent of the week: in all, and since the last weekly reset.</td></tr>
+            <tr><td><code>window_total</code>, <code>window_spent</code></td><td>Percent of the 5-hour windows: added up over all the run worked in, and in the current one. <code>window_total</code> is <code>null</code> for a run from before it was kept.</td></tr>
+            <tr><td><code>weight</code></td><td>Its tokens priced in US dollars, Claude's exact cost for sessions that ended by themselves. For Codex it only compares Codex runs with each other.</td></tr>
+            <tr><td><code>model</code></td><td>The model its sessions reported, or <code>null</code> (always for Codex).</td></tr>
+            <tr><td><code>windows</code></td><td>The 5-hour windows it counted (<code>-w</code>).</td></tr>
+          </tbody>
+        </table>
+      </div>
 
       <h3><code>--week-of</code> and <code>--next-threshold</code>: staying in one week</h3>
-      <p><code>--week-of EPOCH|now</code> ties the run to the week that was current at that moment: once the weekly limit has reset after it, no session starts and the run exits <code>6</code>. <code>--next-threshold PCT</code> lets it go on into the next week, up to PCT% of it; reaching <code>--threshold</code> before the reset is then a wait, not a stop.</p>
+      <p><code>--week-of EPOCH|now</code> ties the run to the week that was current at that moment: once the weekly limit has reset after it, no session starts and the run exits <code>6</code>. A session that is running at the reset is not cut short. <code>--next-threshold PCT</code> lets it go on into the next week, up to PCT% of it; reaching <code>--threshold</code> before the reset is then a wait, not a stop; the run exits <code>6</code> at the reset after that.</p>
       <pre><code><span class="cmt"># Up to all of this week, but at most 50% of the next one</span>
 claude-nightshift <span class="flg">-t</span> 100 <span class="flg">--week-of</span> now <span class="flg">--next-threshold</span> 50 <span class="flg">-f</span> task.md</code></pre>
 
@@ -572,10 +589,33 @@ claude-nightshift <span class="flg">-t</span> 100 <span class="flg">--week-of</s
         <li>What you did not use and no longer need is <em>released</em>. A run with <code>--use-leftover</code> may go past its task budget with it.</li>
         <li><code>-t</code> stays the hard ceiling.</li>
       </ul>
-      <p><code>--usage-json -t 95 --reserve 50</code> prints the shares (<code>kept</code>, <code>released</code>, <code>leftover</code>, <code>max_by_reset</code>) next to the usage. With <code>--keep</code> they also say the <code>mode</code> (<code>auto</code> or <code>manual</code>) and <code>changes_at</code>, when the kept part changes next. <code>weekly_at</code> and <code>five_hour_at</code> say when each figure was read, <code>requested</code> whether this call asked for it. <code>extra_task</code> says whether the figures allow one more task near the end of the 5-hour window (for a script; nightshift does nothing with it).</p>
+      <p><code>--usage-json -t 95 --reserve 50</code> prints the shares (<code>kept</code>, <code>released</code>, <code>leftover</code>, <code>max_by_reset</code>) next to the usage. With <code>--keep</code> they also say the <code>mode</code> (<code>auto</code> or <code>manual</code>) and <code>changes_at</code>, when the kept part changes next.</p>
+      <p><code>--usage-json</code> also says when each figure was read (<code>weekly_at</code>, <code>five_hour_at</code>) and whether this call asked for the usage (<code>requested</code>, also in the answer of a failed call). <code>--usage-request</code> says whether it may ask:</p>
+      <ul>
+        <li><code>always</code> (default): yes, unless a run read it within <code>--usage-max-age</code>. The answer goes into the ledger for the runs.</li>
+        <li><code>shared</code>: like a run. A reading younger than <code>--usage-max-age</code> will do; otherwise it asks only when nobody has within <code>--spend-interval</code>, and the answer goes into the ledger for the runs. Exit <code>5</code> when it may not ask yet.</li>
+        <li><code>never</code>: prints the last reading in the ledger, however old, as long as its window and week are open (a figure whose window is over is <code>null</code>). Exit <code>5</code> when there is none.</li>
+      </ul>
+      <p class="note"><strong>A reset before its time.</strong> When you reset your usage early, the reset time stays the same. A figure that is more than 5 points lower in the same week or window counts only when two requests for the usage in a row give it, at least 5 minutes apart; until then the higher one is printed and holds for the runs.</p>
+      <p><code>extra_task</code> in <code>--usage-json</code> says whether the figures allow one more task near the end of the 5-hour window, whose usage would otherwise be lost at the reset. nightshift does nothing with the answer: whether there is such a task is for the script to know. Give it the limits of the runs (<code>--window-threshold</code>, <code>--window-margin</code>, <code>-t</code>, <code>--keep</code> or <code>--reserve</code>, <code>--week-margin</code>).</p>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr><th>Field</th><th>Meaning</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>minutes_left</code></td><td>Until the 5-hour reset.</td></tr>
+            <tr><td><code>rate</code>, <code>rate_measured</code></td><td>How fast the window fills, in percent per minute, over the 20 minutes before the last reading; 1.2 (<code>rate_measured</code> false) until a run has worked for 20 minutes.</td></tr>
+            <tr><td><code>spare</code></td><td>What would be left below the ceiling at the reset: ceiling - margin - usage - rate x minutes left. A ceiling of 100 has no margin.</td></tr>
+            <tr><td><code>loose</code></td><td>Whether more is left of the week than the windows after this one can use; <code>null</code> when the week is not known.</td></tr>
+            <tr><td><code>allowed</code>, <code>code</code></td><td>True and <code>null</code>, or false and the first condition that fails: <code>no-window</code>, <code>too-early</code> (over 45 minutes left), <code>too-late</code> (under 10), <code>no-spare</code> (under 10 points), <code>not-loose</code>, <code>old-reading</code> (5 minutes or older).</td></tr>
+            <tr><td><code>allowed_any_week</code>, <code>code_any_week</code></td><td>The same without the condition <code>loose</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
 
       <h3><code>--limits-file</code>: changing the limits of a running run</h3>
-      <p>A JSON file with any of <code>threshold</code>, <code>reserve</code>, <code>keep</code>, <code>keep_since</code>, <code>task_budget</code>, <code>use_leftover</code>, <code>window_threshold</code>, <code>window_budget</code>, <code>window_margin</code>, <code>week_margin</code> and <code>max_windows</code>. It is read again before every session and during one, so a wrapper (such as claude-backlog) can change the limits of a run that is already going.</p>
+      <p>A JSON file with any of <code>threshold</code>, <code>reserve</code>, <code>keep</code>, <code>keep_since</code>, <code>task_budget</code>, <code>use_leftover</code>, <code>window_threshold</code>, <code>window_budget</code>, <code>window_margin</code>, <code>week_margin</code> and <code>max_windows</code> (<code>-w N</code>). It is read again before every session, during one and during a wait for the window limit, so a wrapper (such as claude-backlog) can change the limits of a run that is already going.</p>
     </section>
 
     <section id="cost">
@@ -585,7 +625,7 @@ claude-nightshift <span class="flg">-t</span> 100 <span class="flg">--week-of</s
       <pre><code>Window cost   : ~8.0% of weekly (estimated, no samples yet)
 ...
 [budget] window 1 cost 6.4% of the weekly pool (estimate now 6.4% from 1 sample(s))</code></pre>
-      <p>Samples that can't be real are discarded - a negative delta means the weekly window reset mid-run. Delete the state file to start over.</p>
+      <p>Samples that can't be real are discarded - a negative delta (the weekly window reset mid-run) or an absurd one. Delete the state file to start over.</p>
     </section>
 
     <section id="banner">
@@ -666,6 +706,16 @@ Gate open: 7-day usage 22.0%, run ceiling 39.3%, window 1/2</code></pre>
               <td>Not a stop: <code>--window-threshold</code> leaves the rest of the window for you; the session goes on after the reset.</td>
             </tr>
             <tr data-sev="warn">
+              <td>The Claude session was interrupted from outside, not by nightshift</td>
+              <td><span class="sev sev-warn">outside</span></td>
+              <td>Another process sent <code>claude</code> SIGINT or SIGTERM. The same session is continued, at most twice in a row; after that the run fails (exit <code>1</code>).</td>
+            </tr>
+            <tr data-sev="budget">
+              <td>Transient error ... Retrying in Ns</td>
+              <td><span class="sev sev-budget">wait</span></td>
+              <td>Not a stop: the API is down or overloaded (HTTP 500, 502, 503, 529) or refuses the connection. The same session goes on after 1, 2, 3, 4, 5, 5 ... minutes; after an hour of waiting without an answer the run fails (exit <code>1</code>).</td>
+            </tr>
+            <tr data-sev="warn">
               <td>weekly usage could not be determined</td>
               <td><span class="sev sev-warn">unknown</span></td>
               <td>Couldn't read usage, so it stopped rather than run blind. <code>--allow-unknown-usage</code> flips this.</td>
@@ -673,25 +723,48 @@ Gate open: 7-day usage 22.0%, run ceiling 39.3%, window 1/2</code></pre>
           </tbody>
         </table>
       </div>
-      <p>Exit code is <code>0</code> only when the task actually completed. The other codes say why the run stopped:</p>
+      <p>Exit code is <code>0</code> only when the task actually completed. The other codes say why the run stopped, so a script can decide what to do next:</p>
       <div class="tablewrap">
         <table>
           <thead>
-            <tr><th>Exit code</th><th>Meaning</th></tr>
+            <tr><th>Exit code</th><th>Meaning</th><th>What a wrapper should do</th></tr>
           </thead>
           <tbody>
-            <tr><td><code>0</code></td><td>The task completed.</td></tr>
-            <tr><td><code>1</code></td><td>Failed: Claude error, retries exhausted, or the API down for an hour of waiting.</td></tr>
-            <tr><td><code>2</code></td><td>Usage error: bad arguments, unreadable or empty <code>--task-file</code>.</td></tr>
-            <tr><td><code>3</code></td><td>Weekly limit: <code>--threshold</code> reached, or Claude refused a session at the limit of the whole week. Nothing else should start this week.</td></tr>
-            <tr><td><code>4</code></td><td>Run budget spent (<code>-w N</code>, <code>-w auto</code> or <code>--spend</code>), task not finished. Run it again later.</td></tr>
-            <tr><td><code>5</code></td><td>Weekly usage could not be read (still no answer after an hour of waiting, or at once when waiting would not help), so no session was started.</td></tr>
-            <tr><td><code>6</code></td><td>The week ended: the weekly limit reset after <code>--week-of</code> (with <code>--next-threshold</code>: a second time).</td></tr>
-            <tr><td><code>7</code></td><td>The task's weekly budget (<code>--task-budget</code>) is spent, or Claude refused a session at the weekly limit of this model. Let it rest until the <code>retry_at</code> in <code>--runs-json</code>.</td></tr>
-            <tr><td><code>130</code></td><td>Interrupted.</td></tr>
+            <tr><td><code>0</code></td><td>The task completed.</td><td>Mark it done.</td></tr>
+            <tr><td><code>1</code></td><td>Failed: Claude exited with an error, <code>--max-retries</code> ran out, the API stayed down for an hour of waiting, or the Claude session was interrupted from outside three times in a row (it is continued twice).</td><td>Look at the log.</td></tr>
+            <tr><td><code>2</code></td><td>Usage error: bad arguments, unreadable or empty <code>--task-file</code>.</td><td>Fix the command.</td></tr>
+            <tr><td><code>3</code></td><td>Weekly limit: <code>--threshold</code> reached (also by <code>--hard-stop</code>), or Claude refused a session at the limit of the whole week. No budget left this week.</td><td>Stop; nothing else should start either.</td></tr>
+            <tr><td><code>4</code></td><td>Run budget spent: the <code>-w N</code> window count, the <code>-w auto</code> run ceiling or <code>--spend</code>, task not finished.</td><td>Run it again later; it resumes from the status file.</td></tr>
+            <tr><td><code>5</code></td><td>Weekly usage could not be read (still no answer after an hour of waiting, or at once when waiting would not help), so no session was started.</td><td>Stop; it is an environment problem (login, network), not the task.</td></tr>
+            <tr><td><code>6</code></td><td>The week ended: the weekly limit reset after <code>--week-of</code> (with <code>--next-threshold</code>: reset a second time).</td><td>Stop; start again when you want to spend the new week.</td></tr>
+            <tr><td><code>7</code></td><td>The task's weekly budget (<code>--task-budget</code>) is spent (with <code>--use-leftover</code>: and nothing of the <code>--reserve</code> is released for it), or Claude refused a session at the weekly limit of this model.</td><td>Let the task rest until the <code>retry_at</code> the ledger gives (<code>--runs-json</code>), and run other tasks meanwhile.</td></tr>
+            <tr><td><code>8</code></td><td>The task's 5-hour budget (<code>--window-budget</code>) is spent in this window.</td><td>The same: <code>retry_at</code> is just after the window's reset.</td></tr>
+            <tr><td><code>130</code></td><td>Interrupted (Ctrl-C).</td><td>Stop.</td></tr>
           </tbody>
         </table>
       </div>
+
+      <h3>For a program that runs nightshift</h3>
+      <p>The log is for people; its wording may change. A wrapper (such as claude-backlog) reads these instead: the exit codes above, <code>--status-file</code>, <code>--session-file</code>, <code>--limits-file</code>, <code>--usage-json</code>, <code>--runs-json</code>, and the two below.</p>
+      <p><code>--events-file PATH</code> gets one JSON object per line, appended as things happen, each with <code>time</code> (epoch seconds) and <code>event</code>:</p>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr><th>event</th><th>Fields</th><th>Meaning</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>wait</code></td><td><code>reason</code>, <code>until</code>, <code>message</code>, <code>agent</code></td><td>The run sleeps until <code>until</code> (epoch). <code>reason</code> is <code>5-hour</code>, <code>window-limit</code>, <code>weekly</code>, <code>reserve</code> or <code>usage-endpoint</code>; <code>message</code> is the line it also logs; <code>agent</code> is <code>claude</code> or <code>codex</code>, whose usage the run waits for.</td></tr>
+            <tr><td><code>wait-end</code></td><td></td><td>The sleep is over (time up, or a changed <code>--limits-file</code>).</td></tr>
+            <tr><td><code>session</code></td><td></td><td>A Claude session starts.</td></tr>
+            <tr><td><code>resume-failed</code></td><td><code>session</code></td><td>The <code>--resume-session</code> session could not be continued; the task starts afresh.</td></tr>
+            <tr><td><code>action</code></td><td><code>id</code>, <code>tool</code>, <code>target</code>, <code>agent</code></td><td>The agent starts a tool. <code>target</code> is what it works on, in one line of at most 300 characters (a file, a command, a pattern); <code>agent</code> is true for an agent that the session started.</td></tr>
+            <tr><td><code>action-end</code></td><td><code>id</code>, <code>failed</code></td><td>That action is over. An action without an end ended with its session.</td></tr>
+            <tr><td><code>say</code></td><td><code>text</code>, <code>agent</code></td><td>What the agent writes between its actions, at most 600 characters.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The run is waiting when its last event is a <code>wait</code>. What a tool gave back and the content of files are never in it.</p>
+      <p><code>--capabilities</code> prints <code>{"name": "claude-nightshift", "version": ..., "protocol": N, "agents": {...}}</code> and exits. <code>agents</code> says for <code>claude</code> and <code>codex</code> whether its command is installed (<code>cli</code>) and where its usage is read (<code>usage</code>: <code>claude /usage</code>, <code>cclimits</code>, <code>npx cclimits</code>, or null when neither is there). <code>protocol</code> is raised whenever an option, an exit code, a file or a JSON output changes in a way a wrapper relies on, so a wrapper checks it instead of the version.</p>
     </section>
 
     <section id="context">
@@ -706,7 +779,7 @@ Gate open: 7-day usage 22.0%, run ceiling 39.3%, window 1/2</code></pre>
 claude-nightshift <span class="flg">-w</span> 1 <span class="flg">--session-file</span> task.session \
   <span class="flg">--resume-session</span> "$(cat task.session)" <span class="flg">-f</span> task.md</code></pre>
       <p><code>--session-file PATH</code> writes the id of the run's Claude session to PATH (just the id, one line) as soon as it appears in the stream, so it is there whatever the exit code. <code>--resume-session ID</code> makes the first session continue that session (<code>claude --resume ID -p continue</code>, plus the status-file instruction) instead of starting with the task prompt; sub-agents that the earlier session started can then still be continued with SendMessage. The task, if given, is still the original task of a compressed resume, and <code>--compress-after</code> counts from 0 in every run.</p>
-      <p>If the resume fails at once - claude exits with an error before any answer, as it does for a session that no longer exists - the run logs <code>Could not resume session ID ...; starting the task afresh instead</code> and starts the task with its prompt. Without a task it exits 1. A usage limit or a network error on the resume is handled as on any resume: wait or retry, then resume the same session.</p>
+      <p>If the resume fails at once - claude exits with an error before any answer, as it does for a session that no longer exists - the run logs <code>Could not resume session ID ...; starting the task afresh instead</code> (and writes a <code>resume-failed</code> event to <code>--events-file</code>) and starts the task with its prompt. Without a task it exits 1. A usage limit or a network error on the resume is handled as on any resume: wait or retry, then resume the same session.</p>
 
       <h3>Model and effort</h3>
       <pre><code>claude-nightshift <span class="flg">-m</span> opus <span class="flg">-e</span> medium <span class="cmt">"long refactor"</span></code></pre>
@@ -715,6 +788,10 @@ claude-nightshift <span class="flg">-w</span> 1 <span class="flg">--session-file
       <h3>Bounded sessions</h3>
       <pre><code>claude-nightshift <span class="flg">--max-turns</span> 50 <span class="cmt">"fix all lint errors"</span></code></pre>
       <p>Hitting the turn cap ends the session and nightshift resumes; it isn't an error. Turn-capped sessions do <strong>not</strong> count against <code>-w</code>, because they don't consume a whole 5-hour window.</p>
+
+      <h3>Logging</h3>
+      <pre><code>claude-nightshift <span class="flg">-l</span> <span class="cmt">"task"</span>              <span class="cmt"># nightshift_YYYYMMDD_HHMMSS.log</span>
+claude-nightshift <span class="flg">--log-file</span> run.log <span class="cmt">"task"</span></code></pre>
 
       <h3>Full control</h3>
       <pre><code>claude-nightshift <span class="flg">-w</span> auto -- claude -p <span class="cmt">"task"</span> --model opus --allowedTools Edit,Write</code></pre>
@@ -729,20 +806,24 @@ claude-nightshift <span class="flg">-w</span> 1 <span class="flg">--session-file
             <tr><th>Flag</th><th>Default</th><th>Purpose</th></tr>
           </thead>
           <tbody>
-            <tr><td><code>-f, --task-file</code></td><td>-</td><td>Read the task prompt from a file, <code>-</code> for stdin.</td></tr>
+            <tr><td><code>--agent</code></td><td><code>claude</code></td><td>The coding agent to run: <code>claude</code> (Claude Code) or <code>codex</code> (OpenAI's Codex CLI). Each has its own usage and ledger; see <a href="../README.md#codex">Codex</a>.</td></tr>
+            <tr><td><code>-f, --task-file</code></td><td>-</td><td>Read the task prompt from a file, <code>-</code> for stdin. Not together with a task argument.</td></tr>
             <tr><td><code>-t, --threshold</code></td><td>70</td><td>Weekly % at or above which no new session starts.</td></tr>
             <tr><td><code>-w, --max-windows</code></td><td>none</td><td><code>N</code> or <code>auto</code>. Caps what one run may spend.</td></tr>
             <tr><td><code>--windows-used</code></td><td>new count</td><td>With <code>-w N</code> and <code>--run-id</code>: the windows that earlier runs of the task used.</td></tr>
             <tr><td><code>--horizon</code></td><td>12h</td><td>How long the run is left unattended. Feeds <code>auto</code>.</td></tr>
             <tr><td><code>--no-overshoot</code></td><td>off</td><td>Don't start a window predicted to cross the ceiling.</td></tr>
             <tr><td><code>--min-window-left</code></td><td>5</td><td>Minimum % of the 5-hour window left before a session may start. <code>0</code> disables.</td></tr>
-            <tr><td><code>--window-threshold</code></td><td>100</td><td>Work in a 5-hour window only below this % of it (all usage, yours too).</td></tr>
+            <tr><td><code>--window-threshold</code></td><td>100</td><td>Work in a 5-hour window only below this % of it (all usage, yours too); at the limit wait for the reset, also stopping and later resuming a running session.</td></tr>
+            <tr><td><code>--window-budget</code></td><td>off</td><td>The task may spend this % of each 5-hour window; then exit 8. Needs <code>--run-id</code>.</td></tr>
+            <tr><td><code>--window-margin</code>, <code>--week-margin</code></td><td>0</td><td>Stop this many points before <code>--window-threshold</code> and before <code>--threshold</code>.</td></tr>
+            <tr><td><code>--min-week-left</code></td><td>0</td><td>Points of the week that must be free for a session to start.</td></tr>
             <tr><td><code>--run-id</code></td><td>-</td><td>Name the run in the shared ledger. Needed for <code>--spend</code> and <code>--task-budget</code>.</td></tr>
             <tr><td><code>--spend</code></td><td>off</td><td><code>PCT</code> or <code>auto</code>: this run's own share of the week, also checked during a session.</td></tr>
             <tr><td><code>--spend-share</code></td><td>1</td><td>With <code>--spend auto</code>: how many runs share what is left.</td></tr>
             <tr><td><code>--spend-interval</code></td><td>90</td><td>How often the budgets and the window limit are checked during a session.</td></tr>
             <tr><td><code>--week-of</code></td><td>off</td><td>Stop when the weekly limit resets after this moment (exit 6).</td></tr>
-            <tr><td><code>--next-threshold</code></td><td>off</td><td>With <code>--week-of</code>: go on into the next week up to this %.</td></tr>
+            <tr><td><code>--next-threshold</code></td><td>off</td><td>With <code>--week-of</code>: go on into the next week up to this %; reaching <code>-t</code> first waits for the weekly reset.</td></tr>
             <tr><td><code>--keep</code></td><td>off</td><td><code>auto</code> or a %: keep a part of the week for you, by the daily plan or exactly that much. Wins over <code>--reserve</code>.</td></tr>
             <tr><td><code>--keep-since</code></td><td>-</td><td>When <code>--keep PCT</code> was set (unix time): it holds until the reset of that week, then <code>auto</code>.</td></tr>
             <tr><td><code>--reserve</code></td><td>0</td><td>Keep this % of the week for you, the part you may still need.</td></tr>
@@ -752,10 +833,10 @@ claude-nightshift <span class="flg">-w</span> 1 <span class="flg">--session-file
             <tr><td><code>--limits-file</code></td><td>-</td><td>JSON with limits that are read again before and during sessions.</td></tr>
             <tr><td><code>-m, --model</code></td><td>-</td><td><code>opus</code>, <code>sonnet</code>, <code>haiku</code>, <code>fable</code>, or a full model id.</td></tr>
             <tr><td><code>-e, --effort</code></td><td>-</td><td><code>low</code> ... <code>max</code>. Lower fits more work in a window.</td></tr>
-            <tr><td><code>-r, --max-retries</code></td><td>10</td><td>Resume attempts across limits and turn caps. With <code>-w</code>, waits for a reset do not count. Nor do waits for an API that is down, which end after an hour.</td></tr>
+            <tr><td><code>-r, --max-retries</code></td><td>10</td><td>Resume attempts across limits and turn caps. With <code>-w</code>, waits for a reset do not count: <code>-w</code> bounds them. Nor do waits for an API that is down, which end after an hour.</td></tr>
             <tr><td><code>--max-turns</code></td><td>-</td><td>Turn cap per session. Resumable, not an error.</td></tr>
             <tr><td><code>--compress-after</code></td><td>3</td><td>Resumes before switching to compressed context.</td></tr>
-            <tr><td><code>--usage-max-age</code></td><td>120</td><td>Seconds a stream usage reading stays fresh.</td></tr>
+            <tr><td><code>--usage-max-age</code></td><td>120</td><td>Seconds a usage reading from the stream stays fresh before nightshift asks again.</td></tr>
             <tr><td><code>--allow-unknown-usage</code></td><td>off</td><td>Run even when usage can't be read.</td></tr>
             <tr><td><code>--raw-output</code></td><td>off</td><td>Plain text instead of stream-json; English limit matching.</td></tr>
             <tr><td><code>-l, --log</code> / <code>--log-file</code></td><td>off</td><td>Log to <code>nightshift_*.log</code>, or a named file.</td></tr>
@@ -764,15 +845,22 @@ claude-nightshift <span class="flg">-w</span> 1 <span class="flg">--session-file
             <tr><td><code>--resume-session ID</code></td><td>-</td><td>Start by continuing Claude session ID; if that fails at once, start the task afresh.</td></tr>
             <tr><td><code>--session-file FILE</code></td><td>-</td><td>Write the id of the run's Claude session to FILE as soon as it is known.</td></tr>
             <tr><td><code>--usage-json</code></td><td>off</td><td>Print current usage (and the shares, with <code>--keep</code> or <code>--reserve</code>) as JSON, then exit.</td></tr>
-            <tr><td><code>--usage-request</code></td><td>always</td><td>With <code>--usage-json</code>: <code>never</code> prints the ledger's last reading, <code>shared</code> asks at most as often as the runs do.</td></tr>
+            <tr><td><code>--usage-request</code></td><td>always</td><td>With <code>--usage-json</code>: may it ask for the usage (<code>always</code>, <code>shared</code>, <code>never</code>)?</td></tr>
             <tr><td><code>--runs-json</code></td><td>off</td><td>Print the runs in the ledger as JSON, then exit.</td></tr>
+            <tr><td><code>--events-file FILE</code></td><td>-</td><td>Append what the run does to FILE as JSON lines, for a program that watches it.</td></tr>
+            <tr><td><code>--capabilities</code></td><td>off</td><td>Print the version, the protocol number and the agents as JSON, then exit.</td></tr>
+            <tr><td><code>-V, --version</code></td><td>off</td><td>Print the version, then exit.</td></tr>
             <tr><td><code>--dry-run</code></td><td>off</td><td>Print the command that would run, then exit.</td></tr>
-            <tr><td><code>--hard-stop</code></td><td>off</td><td>Kill a <em>running</em> session at the threshold.</td></tr>
-            <tr><td><code>-i, --interval</code></td><td>300</td><td>Poll interval, <code>--hard-stop</code> only.</td></tr>
+            <tr><td><code>--hard-stop</code></td><td>off</td><td>Stop a <em>running</em> session at the threshold, see below.</td></tr>
+            <tr><td><code>-i, --interval</code></td><td>300</td><td>Poll interval, <code>--hard-stop</code> without <code>--run-id</code> only.</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="note"><strong><code>--hard-stop</code> is off for a reason.</strong> By default the threshold is a gate checked <em>before</em> a session starts, and a session already running always finishes. <code>--hard-stop</code> restores the old behaviour of polling and killing mid-session - which loses unsaved work and stops the status file being written, breaking the compressed-resume handoff.</p>
+
+      <h3><code>--hard-stop</code></h3>
+      <p>By default the threshold is a <strong>gate before a session starts</strong>; a session already running always finishes. With <code>--hard-stop</code> a running session stops there too.</p>
+      <p>With <code>--run-id</code> the usage is checked every <code>--spend-interval</code> seconds, less often when another run has just read it. The session also stops at what <code>--keep</code> or <code>--reserve</code> keeps below the threshold. The run then waits until there is room and goes on with the same session, or exits <code>3</code> when only the weekly reset would help.</p>
+      <p class="note"><strong>Without <code>--run-id</code></strong> it polls every <code>--interval</code> seconds and ends the run. The status file may then not be written, so the compressed-resume handoff breaks.</p>
     </section>
 
     <section id="sources">

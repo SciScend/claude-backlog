@@ -229,10 +229,11 @@ Changes backlog needed from nightshift so far, all made in nightshift:
    (`tasks/<id>/nightshift-status.md`) instead of the working directory.
 3. A separate exit code, `5`, for "usage unreadable" (today it is part of
    exit `1`). It is an environment problem, not a task failure, so backlog
-   does not fail every task in turn on it. nightshift itself waits out a
-   busy (HTTP 429) or unreachable usage endpoint for up to an hour before
-   it exits `5`; backlog then waits too (sections 4 and 6) and stops the queue
-   only when the usage stays unreadable.
+   does not fail every task in turn on it. nightshift itself waits for
+   up to an hour when there is no answer (no network, or the usage service
+   is busy; for Codex also an HTTP 429) before it exits `5`; backlog then
+   waits too (sections 4 and 6) and stops the queue only when the usage
+   stays unreadable.
 4. A session that hits the usage limit counts as a limit even when it
    then ends with a "success" result (background agents reporting back
    after the limit), so a task is not taken for finished at a limit.
@@ -1596,7 +1597,7 @@ video players keep it off, so watching something does not count as away.
   work-in-progress commit on its branch), so Claude does not use the same
   5-hour window as I do. A setting can make it finish the current task
   instead; a task whose nightshift only waits then (for a reset, or for
-  the usage endpoint, as its events file shows) has no session to
+  a usage reading, as its events file shows) has no session to
   finish and would start one later while I am here, so it is stopped
   right away all the same. This holds also after Stop after this task, which
   must not make the run stay longer. A run I started with Run now is not
@@ -1725,8 +1726,8 @@ stopped new sessions at about 82% with the weekly ceiling of 90% of then.
 - during a session, when the last reading is older than 10 minutes, the
   session stops until there is a figure again, however far the ceilings
   were then: nobody knows what it spends meanwhile;
-- readings come from Claude's own stream and from Anthropic, and one can
-  lag the other, so within one window the highest one counts.
+- readings come from Claude's own stream and from requests for the usage,
+  and one can lag the other, so within one window the highest one counts.
 
 **A reset before its time.** I can reset my usage early. The percentages then
 fall, but the reset times stay, so a lower figure in the same week or window is
@@ -1735,8 +1736,8 @@ that waits for nothing I can see and start again, a week spent while I sleep is 
 So:
 
 - a higher figure counts at once, from any source;
-- one that is lower by more than 5 points counts only when the usage endpoint
-  gives it twice in a row, at least 5 minutes apart; the higher of the two counts.
+- one that is lower by more than 5 points counts only when two requests for the
+  usage in a row give it, at least 5 minutes apart; the higher of the two counts.
   Claude's stream neither begins nor confirms this. A figure near the old one in
   between starts it over. A smaller drop is ignored;
 - until then the old figure holds everywhere, on the board too. A start that it

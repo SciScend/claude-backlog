@@ -179,7 +179,7 @@ two usage limits and what the tasks cost.
   compare by.
 - **Settings**.
 
-![Statistics: the totals, the 5-hour windows of this week and the cost by day](docs/images/statistics.png)
+![Statistics: the totals, and the 5-hour windows of the last 7 days on a clock, a row for each day](docs/images/statistics.png)
 
 The menu can also show one project only. **Ctrl+K** (Cmd+K on a Mac) finds a task,
 a view or an action as you type; "?" lists the other keys. The board has a dark
