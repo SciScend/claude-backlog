@@ -230,9 +230,10 @@ Changes backlog needed from nightshift so far, all made in nightshift:
 3. A separate exit code, `5`, for "usage unreadable" (today it is part of
    exit `1`). It is an environment problem, not a task failure, so backlog
    does not fail every task in turn on it. nightshift itself waits for
-   up to an hour when there is no answer (no network, or the usage service is
-   busy; for Codex also an HTTP 429) before it exits `5`; backlog then waits too (sections 4 and 6) and stops the queue
-   only when the usage stays unreadable.
+   up to an hour when there is no answer (no network, or the usage service
+   is busy; for Codex also an HTTP 429) before it exits `5`; backlog then
+   waits too (sections 4 and 6) and stops the queue only when the usage
+   stays unreadable.
 4. A session that hits the usage limit counts as a limit even when it
    then ends with a "success" result (background agents reporting back
    after the limit), so a task is not taken for finished at a limit.
@@ -1725,8 +1726,8 @@ stopped new sessions at about 82% with the weekly ceiling of 90% of then.
 - during a session, when the last reading is older than 10 minutes, the
   session stops until there is a figure again, however far the ceilings
   were then: nobody knows what it spends meanwhile;
-- readings come from Claude's own stream and from Anthropic, and one can
-  lag the other, so within one window the highest one counts.
+- readings come from Claude's own stream and from requests for the usage,
+  and one can lag the other, so within one window the highest one counts.
 
 **A reset before its time.** I can reset my usage early. The percentages then
 fall, but the reset times stay, so a lower figure in the same week or window is
