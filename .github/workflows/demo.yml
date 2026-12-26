@@ -1,0 +1,48 @@
+# The live demo (demo/, docs/design.md, section 10) on GitHub Pages. The repository's
+# Settings > Pages > Source must be "GitHub Actions".
+name: Live demo
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "demo/**"
+      # The page, and the API that the sample answers come from.
+      - "src/claude_backlog/**"
+      - ".github/workflows/demo.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; a newer push waits for the one that runs.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -e ./nightshift -e .
+      - run: python demo/build.py
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: demo/dist/claude-backlog
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

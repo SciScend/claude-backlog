@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A live demo of the board in the browser, with sample tasks and nothing to install:
+  https://sciscend.github.io/claude-backlog/ . It is the real page on a stand-in for the
+  service, and it sends nothing anywhere.
 - Statistics shows the 5-hour windows of the last 7 days on a clock, a row for each day in
   your local time: when each one was open, how much of it was used, and for how long none
   was open. Before, they were bars next to each other, without the hours between them.

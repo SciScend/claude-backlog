@@ -1,0 +1,17 @@
+/* The note that says this is a demo. The rest of the look is the board's own. */
+.demo-note {
+  position: fixed; z-index: 29; right: 20px; bottom: 16px; display: flex; align-items: center; gap: 6px; max-width: 480px;
+  padding: 6px 6px 6px 14px; border: 1px solid var(--line-strong); border-radius: var(--r3); background: var(--raised); box-shadow: var(--shadow-high);
+  color: var(--text-2); font-size: var(--t1); line-height: 1.45;
+}
+.demo-note p { margin: 0; }
+.demo-note strong { color: var(--brand); }
+.demo-note a { color: var(--text); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.demo-note button { flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--r2); background: none; color: var(--muted); font-size: 18px; cursor: pointer; }
+.demo-note button:hover { background: var(--hover); color: var(--text); }
+/* Save and the answers have this corner there. */
+#app:has(:is(.settings-view, .inbox-view):not([hidden])) ~ .demo-note { display: none; }
+@media (max-width: 860px) {
+  .demo-note { right: 14px; left: 14px; bottom: calc(74px + env(safe-area-inset-bottom)); max-width: none; }
+  .demo-note p { flex: 1; }
+}

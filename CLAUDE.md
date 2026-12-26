@@ -16,7 +16,7 @@
   contract"), never by parsing its log. A change to that contract raises
   `PROTOCOL` in both packages together and updates the contract test.
 - `uv run pytest` at the root runs the tests of both packages;
-  `uv run ruff check src tests nightshift` lints both.
+  `uv run ruff check src tests nightshift demo` lints both and the live demo.
 - This project will be published on GitHub for others to use: no personal
   paths, names or machine-specific settings in code, defaults, tests or
   examples; English for UI, docs and code.

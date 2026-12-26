@@ -64,7 +64,7 @@ path = "src/claude_backlog/__init__.py"
 packages = ["src/claude_backlog"]
 
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/tests", "/docs", "/README.md", "/LICENSE"]
+include = ["/src", "/tests", "/demo", "/docs", "/README.md", "/LICENSE"]
 
 [tool.pytest.ini_options]
 minversion = "7.0"
@@ -79,7 +79,7 @@ filterwarnings = ["error"]
 [tool.ruff]
 line-length = 92
 target-version = "py310"
-src = ["src", "tests"]
+src = ["src", "tests", "demo"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF"]

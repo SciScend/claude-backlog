@@ -7,7 +7,7 @@ Thank you for helping. Issues and pull requests are welcome.
 ```bash
 uv sync --extra dev
 uv run pytest                               # both packages
-uv run ruff check src tests nightshift
+uv run ruff check src tests nightshift demo
 ```
 
 This repository holds two packages in one uv workspace: claude-backlog at
@@ -30,6 +30,29 @@ uv run claude-backlog serve --port 18765
 The data folder is what keeps the two apart: a second service on the same one
 refuses to start. In another terminal, set the same `CLAUDE_BACKLOG_HOME` first; then
 `claude-backlog go`, `stop` and `open` reach the board you are trying.
+
+## The live demo
+
+`demo/` builds the [live demo](https://sciscend.github.io/claude-backlog/): the page of
+`src/claude_backlog/static/` with a stand-in for the service in front of it. Build it and
+look at it under a sub-path, as on GitHub Pages:
+
+```bash
+uv run python demo/build.py                 # into demo/dist/claude-backlog
+python3 -m http.server --directory demo/dist 8000
+```
+
+Then open http://localhost:8000/claude-backlog/ . It needs no Claude and never reads your
+own backlog.
+
+- `demo/backlog.py` has the invented projects and tasks, `demo/sample.py` puts them into a
+  temporary data folder and saves what the real API answers.
+- `demo/mock.js` gives these answers to the page and plays the queue in the browser.
+- A change of the page alone reaches the demo with the next build. A new route in
+  `server.py` needs an entry in `ROUTES` of the mock; `tests/test_demo.py` fails without it.
+- A push to `main` that changes the page or the demo publishes it
+  (`.github/workflows/demo.yml`). A fork must first set Settings > Pages > Source to
+  "GitHub Actions".
 
 ## Guidelines
 

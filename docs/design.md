@@ -3134,6 +3134,44 @@ directly, whether the service runs or not.
   root runs the tests of both packages. No test needs Claude, a Claude login, a desktop or
   systemd, so they run in CI.
 
+### The live demo
+
+`demo/` builds a copy of the board that runs in any browser without the service,
+as static files for GitHub Pages (section 12): sample tasks that a visitor can
+click through before installing anything.
+
+- **The real page.** `demo/build.py` takes the files of `static/` as they are,
+  makes their links relative, so that they work under a sub-path, and puts
+  `demo/mock.js` in front of them. A change of the board reaches the demo with
+  the next build. `demo/` is not a part of the installed package, and nothing in
+  the package knows of it.
+- **The mock** replaces `fetch` for `/api/`, `EventSource` and `localStorage`. It
+  sends nothing anywhere. Of what the page remembers only the theme is kept, under
+  a name of its own; everything else begins anew with a reload.
+- **The sample data comes from the real API.** `demo/sample.py` makes throwaway
+  repositories and a data folder with invented tasks, in a temporary home folder,
+  and saves the answers of the app of section 10 to the page's requests. So their
+  shape is that of the server. It never looks at the builder's own data, settings
+  or programs. Its clock stands still, so the same sources give the same demo.
+- **Every task is saved in three states**: as the demo begins, finished, and
+  merged. When a task runs in the demo, the mock goes from the first to the second:
+  it ticks the steps, shows the actions one after the other and raises the usage.
+  Nothing is made up in the browser except for a task that the visitor adds.
+- **Times** are moved by the time between the build and the visit, so the demo
+  never looks old. The simulation stands still while the page is hidden.
+- **The rules of the mock** are a small part of those of the service: the order of
+  the queue, "Parallel tasks", "Start after", the two limits, Run now, Stop, Pause
+  and the questions. What it leaves out: whether two tasks change the same files, and
+  the statistics, which stay as they were built.
+- **What has no meaning there** (the folders of the computer, a commit, the phone)
+  answers with a sentence that says so, in the place where the page shows errors.
+- **A note** in a corner says that it is a demo and links to the install section. It
+  is added by the build only.
+
+A test builds the demo, compares the routes that the page asks for with those that the
+mock answers, and runs the page's scripts on the mock with node. A workflow builds it
+and publishes it on GitHub Pages when the page or the demo changes on `main`.
+
 ## 11. Phases
 
 **Phase 1** is the first version that can really be used: everything below,
@@ -3185,6 +3223,8 @@ by others.
   there are no translations of them.
 - **No telemetry.** The tool talks only to Claude Code (through
   nightshift) and to the local machine.
+- **A live demo** of the board on GitHub Pages, linked from the README (section 10,
+  "The live demo"): the real page with sample tasks, without an install.
 - **Repository files**: README with screenshots, CHANGELOG, CONTRIBUTING (how to run
   the tests, how to add a presence detector, how to report a security problem).
   Not there yet: a short GIF of the board and issue templates.
