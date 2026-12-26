@@ -648,7 +648,7 @@ claude-backlog open                  open the board in the browser
 claude-backlog add [-C DIR] [-p high|normal|low] [-t TITLE] [--hold] [--after ID]
                    [-m MODEL] [-e EFFORT] [-w N] [-b PCT] [--agent claude|codex|either]
                    [--use-leftover | --no-use-leftover] [--resume-session yes|no]
-                   [--decisions auto|ask]
+                   [--decisions auto|ask] [--written-by MODEL] [--written-effort LEVEL]
                    PROMPT | FILE | -
 claude-backlog list [-a] [-C DIR]    the queue, what runs, what needs attention;
                                      -C: the tasks of DIR's repository not merged yet
@@ -662,6 +662,9 @@ claude-backlog report                print the latest run report
 claude-backlog template              print the prompt template
 claude-backlog serve [--port N]      run the service in the foreground
 ```
+
+`--written-by` and `--written-effort` name the model that wrote the prompt, and its
+effort; the task's tab **Prompt** shows them. Without them, you wrote it.
 
 `pause`, `resume` and `export` take the task's id or only its number, the one the
 board shows: `claude-backlog pause 141`.
@@ -684,7 +687,8 @@ Migrate every call in src/api/ from the v1 client to the v2 client. ...
 
 Other fields: `status: hold`, `budget` (weekly %), `use-leftover: yes|no`,
 `resume-session: yes|no`, `agent: claude|codex|either`, `decisions: auto|ask`,
-`base-branch`, `after` (the id of a task to start after). `max-windows` is the
+`base-branch`, `after` (the id of a task to start after), and `written-by`,
+`written-effort` and `prompt-edited: yes`, which say who wrote the prompt. `max-windows` is the
 total for the task; in an older file with `max-attempts` too, the product of
 the two is. Without `project`, `add` uses the git root of the
 file's folder.

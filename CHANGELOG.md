@@ -35,6 +35,11 @@
   Before, the panel showed it only after the start, under "Branch".
 - The board and the panel open also when the repository of a task is gone. Before, one
   such task was enough for an error instead of the whole board.
+- The tab **Prompt** of a task says who wrote its prompt: "Written by Opus 5.6, medium
+  effort", with ", edited by you" after you change it, or "Written by you".
+  `claude-backlog add` has `--written-by` and `--written-effort` for it, which the
+  `/backlog` skill gives, and task files keep it. Run `claude-backlog install` for the new
+  skill, and restart the service: the database has a new schema.
 
 ## 0.1.0 - 2026-12-24
 
