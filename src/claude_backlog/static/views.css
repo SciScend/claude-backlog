@@ -162,7 +162,6 @@ th button:hover .sort-mark { opacity: 1; }
 .stat-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 
 .chart { padding: 10px 0 22px 44px; }
-.chart.dated { padding-bottom: 38px; }
 .plot { position: relative; height: 200px; border-radius: 3px; }
 .chart.low .plot { height: 130px; }
 .plot:focus-visible { outline-offset: 6px; }
@@ -179,6 +178,41 @@ th button:hover .sort-mark { opacity: 1; }
 .column.on i { filter: brightness(1.12); }
 .column-name { position: absolute; top: calc(100% + 5px); right: 50%; transform: translateX(50%); color: var(--muted); font-size: var(--t0); text-align: center; white-space: nowrap; }
 .chart:not(.few) .column:last-child .column-name { right: 0; transform: none; }
+
+/* The windows of the week on a clock, a row for each day. */
+.timeline { --names: 58px; padding-top: 4px; }
+.timeline .plot { height: auto; }
+.day-row { display: flex; align-items: center; margin-bottom: 5px; }
+.day-name { flex: none; width: var(--names); color: var(--muted); font-size: var(--t1); font-variant-numeric: tabular-nums; }
+.today .day-name { color: var(--text); font-weight: 600; }
+.day-track {
+  position: relative; flex: 1; height: 28px; border-radius: 5px;
+  background: linear-gradient(90deg, var(--card) 1px, transparent 1px) 0 0 / 25% 100%, var(--raised);
+}
+.window { position: absolute; top: 0; bottom: 0; container-type: inline-size; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--card); overflow: hidden; }
+.day-track .is-unknown { position: absolute; inset: 0 auto 0 0; }
+.window.before { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.window.after { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.window.on { filter: brightness(1.12); }
+.window b { position: absolute; left: 8px; font-size: var(--t1); font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 28px; }
+@container (max-width: 44px) { .window b { left: 4px; font-size: var(--t0); } }
+@container (max-width: 34px) { .window b { display: none; } }
+.full-0 { background: var(--full-0); color: var(--on-full-0); }
+.full-1 { background: var(--full-1); color: var(--on-full-1); }
+.full-2 { background: var(--full-2); color: var(--on-full-2); }
+.full-3 { background: var(--full-3); color: var(--on-full-3); }
+.now-line { position: absolute; z-index: 1; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); box-shadow: 0 0 0 1px var(--card); pointer-events: none; }
+.week-line { position: absolute; z-index: 1; top: -3px; bottom: -3px; border-left: 2px dashed var(--text-2); pointer-events: none; }
+.day-hours { position: relative; height: 16px; margin-left: var(--names); color: var(--muted); font-size: var(--t0); font-variant-numeric: tabular-nums; }
+.day-hours span { position: absolute; transform: translateX(-50%); }
+.day-hours span:first-child { transform: none; }
+.day-hours span:last-child { transform: translateX(-100%); }
+.timeline-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 20px; margin: 12px 0 0 var(--names); }
+.timeline-key { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-2); font-size: var(--t1); }
+.timeline-key li { display: flex; align-items: center; gap: 6px; }
+.timeline-key i { width: 12px; height: 12px; border-radius: 3px; }
+.timeline-key .week-line { position: static; width: 0; height: 16px; border-radius: 0; }
+
 .numbers .sum th { color: var(--text-2); }
 .numbers .sum.first > * { border-top-color: var(--line-strong); }
 .tip {
@@ -295,6 +329,8 @@ i.is-unknown { background: repeating-linear-gradient(135deg, var(--line-strong) 
   .stat-head .group-buttons button { flex: 1; padding-inline: 4px; }
   .stat-parts { grid-template-columns: minmax(0, 1fr); }
   .chart { padding-left: 38px; }
+  .timeline { --names: 50px; }
+  .timeline-foot { margin-left: 0; }
   .column i { width: calc(100% - 1px); }
   .column-name.second { display: none; }
   .numbers.bars .bar-cell { display: none; }

@@ -318,9 +318,9 @@ the answer of a failed call). `--usage-request` says whether it may ask:
   when there is none.
 
 When you reset your usage before its time, the reset time stays the same. A figure
-that is more than 5 points lower in the same week or window counts only when the
-endpoint gives it twice in a row, at least 5 minutes apart; until then the higher
-one is printed and holds for the runs.
+that is more than 5 points lower in the same week or window counts only when
+two requests for the usage in a row give it, at least 5 minutes apart; until then the
+higher one is printed and holds for the runs.
 
 `extra_task` in `--usage-json` says whether the figures allow one more task near
 the end of the 5-hour window, whose usage would otherwise be lost at the reset.
@@ -401,7 +401,7 @@ enforced - always the *lower* of your threshold and the auto allowance.
 | `another window would reach ~X%, past the ceiling Y%` | `--no-overshoot` declined to start a window that wouldn't fit. |
 | `5-hour window is X% spent ... Waiting for it to reset` | Not a stop - a wait. The next window is worth more than the minutes left in this one. |
 | `... at or above the threshold Y%; waiting for the weekly reset` | Not a stop either: `--next-threshold` lets the run go on in the next week, up to its own limit. |
-| `the usage endpoint is rate limited (HTTP 429)` (Codex) or `gave no answer (no network, or it is busy). Asking again in ~N minutes` | Not a stop: the endpoint is busy or the network is down. The gate waits 5, 10, 15, 15 ... minutes and gives up after an hour. |
+| `the usage endpoint is rate limited (HTTP 429)` (Codex) or `there was no answer (no network, or the usage service is busy). Asking again in ~N minutes` | Not a stop: the usage cannot be read for now. The gate waits 5, 10, 15, 15 ... minutes and gives up after an hour. |
 | `... would reach the X% kept for you ... Looking again at <time>` | Not a stop: `--keep` or `--reserve` keeps part of the week for you, and that part shrinks as the week goes by (a `--keep PCT` holds until the reset). |
 | `this task spent X% of the week, its budget is Y%; try again at <time>` | `--task-budget` is spent (exit `7`). |
 | `The weekly limit of this model is reached (seven_day_opus); try again at <time>` | Claude refused the session, and only this model is used up (exit `7`). A task with another model can run. |
@@ -420,7 +420,7 @@ why the run stopped, so a script can decide what to do next:
 | `2` | Usage error: bad arguments (argparse), unreadable or empty `--task-file`. | Fix the command. |
 | `3` | Weekly limit: `--threshold` reached (also by `--hard-stop`), or Claude refused a session at the limit of the whole week. No budget left this week. | Stop; nothing else should start either. |
 | `4` | Run budget spent: the `-w N` window count, the `-w auto` run ceiling or `--spend`, task not finished. | Run it again later; it resumes from the status file. |
-| `5` | Weekly usage could not be read (a rate-limited or unreachable endpoint after an hour of waiting), so no session was started. | Stop; it is an environment problem (login, network), not the task. |
+| `5` | Weekly usage could not be read (still no answer after an hour of waiting, or at once when waiting would not help), so no session was started. | Stop; it is an environment problem (login, network), not the task. |
 | `6` | The week ended: the weekly limit reset after `--week-of` (with `--next-threshold`: reset a second time). | Stop; start again when you want to spend the new week. |
 | `7` | The task's weekly budget (`--task-budget`) is spent (with `--use-leftover`: and nothing of the `--reserve` is released for it), or Claude refused a session at the weekly limit of this model. | Let the task rest until the `retry_at` the ledger gives (`--runs-json`), and run other tasks meanwhile. |
 | `8` | The task's 5-hour budget (`--window-budget`) is spent in this window. | The same: `retry_at` is just after the window's reset. |

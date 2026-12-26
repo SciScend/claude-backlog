@@ -291,7 +291,11 @@ class RunsCache:
 
 
 class UsageCache:
-    """Reads usage at most every ``max_age`` seconds."""
+    """Reads usage at most every ``max_age`` seconds. ``look`` takes over what the
+    runs have read since, without a request. ``version`` changes when either
+    brought something."""
+
+    LOOK_EVERY = 20
 
     def __init__(self, max_age=300, extra_args=None):
         self.max_age = max_age
@@ -299,9 +303,11 @@ class UsageCache:
         # also says how the week is shared.
         self.extra_args = extra_args or (lambda: [])
         self.value = None
-        self.value_at = None  # when it was read: after an error the old one stays
+        self.value_at = None  # when nightshift read the older of its figures
         self.error = None
         self.read_at = 0.0  # when it was last tried
+        self.looked_at = 0.0
+        self.version = 0
         self._lock = threading.Lock()
 
     def get(self) -> dict:
@@ -313,6 +319,19 @@ class UsageCache:
                 self._read()
             return {"usage": self.value, "error": self.error, "read_at": self.read_at,
                     "value_at": self.value_at}
+
+    def look(self) -> None:
+        """Take over the last reading of the runs when it is newer. Never asks
+        Anthropic or OpenAI."""
+        with self._lock:
+            now = time.time()
+            if any(0 <= now - at < self.LOOK_EVERY
+                   for at in (self.read_at, self.looked_at)):
+                return
+            self.looked_at = now
+            data = ask_usage([*self.extra_args(), "--usage-request", "never"])
+            if data:
+                self._take_newer(data)
 
     def _changed(self, now) -> bool:
         """Does nightshift keep another part of the week now than when this was
@@ -327,6 +346,7 @@ class UsageCache:
 
     def _read(self) -> None:
         self.read_at = time.time()
+        self.version += 1
         try:
             result = subprocess.run(
                 [*nightshift_command(), "--usage-json", *self.extra_args()],
@@ -337,9 +357,53 @@ class UsageCache:
             self.error = f"could not run claude-nightshift: {exc}"
             return
         if result.returncode == 0 and "weekly_pct" in data:
-            self.value = data
-            self.value_at = self.read_at
+            old = self.value or {}
+            for name in ("weekly", "five_hour"):
+                at = data.get(f"{name}_at")
+                if at is not None and at < self._figure_at(name):
+                    data.update(_figure(old, name))
+            self._set(data)
             self.error = None
         else:
             fallback = f"claude-nightshift exit {result.returncode}"
             self.error = data.get("error") or result.stderr.strip()[-300:] or fallback
+
+    def _take_newer(self, data) -> None:
+        """The figures of ``data`` that are newer than those kept. A reading
+        may be of the 5-hour window alone, so each has its own time."""
+        now = time.time()
+        known = [name for name in ("weekly", "five_hour")
+                 if data.get(f"{name}_pct") is not None
+                 and (data.get(f"{name}_at") or now + 1) <= now]
+        newer = [name for name in known if data[f"{name}_at"] > self._figure_at(name)]
+        if not newer or (self.value is None and "weekly" not in newer):
+            return
+        value = dict(self.value or {})
+        if "weekly" in known and data["weekly_at"] >= self._figure_at("weekly"):
+            # The shares and the runs belong to the week's figure.
+            value.update((key, found) for key, found in data.items()
+                         if not key.startswith(("weekly_", "five_hour_")))
+        for name in newer:
+            value.update(_figure(data, name))
+        self._set(value)
+        self.version += 1
+        if self.value_at > self.read_at:  # the failed read is no longer the last word
+            self.error = None
+
+    def _figure_at(self, name) -> float:
+        """When the figure that is kept was read; 0 without one, or when that
+        time is still to come (the clock was wrong)."""
+        at = (self.value or {}).get(f"{name}_at") or 0.0
+        return at if at <= time.time() else 0.0
+
+    def _set(self, value) -> None:
+        self.value = value
+        self.value_at = min((value[f"{name}_at"] for name in ("weekly", "five_hour")
+                             if value.get(f"{name}_pct") is not None
+                             and value.get(f"{name}_at")), default=self.read_at)
+
+
+def _figure(data, name) -> dict:
+    """The figure ``weekly`` or ``five_hour`` of a reading, with its times."""
+    return {f"{name}_{part}": data.get(f"{name}_{part}")
+            for part in ("pct", "resets", "at")}

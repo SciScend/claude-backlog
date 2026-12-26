@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 import re
@@ -9,7 +10,7 @@ from starlette.testclient import TestClient
 
 from claude_backlog import db, paths, server, settings, tasks
 from claude_backlog.runner import Runner
-from claude_backlog.server import MAX_CHANGED_FILES, STATIC, Service, create_app
+from claude_backlog.server import MAX_CHANGED_FILES, STATIC, Service, create_app, events
 from claude_backlog.usage import UsageCache
 from conftest import git
 
@@ -56,10 +57,13 @@ class IdleRunner:
 
 
 class NoUsage:
-    read_at = 0
+    version = 0
 
     def get(self):
         return {"usage": {"weekly_pct": 20.0}, "error": None, "read_at": 0}
+
+    def look(self):
+        pass
 
     def expire(self):
         pass
@@ -344,6 +348,51 @@ def test_the_usage_is_read_for_the_whole_week_and_again_for_a_new_share(client,
     client.put("/api/settings", json={"keep": None})  # "Back to automatic"
     client.get("/api/state")
     assert read[2:] == [["-t", "100", "--keep", "auto"]]
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+def test_what_a_running_task_has_read_reaches_an_open_page(client, tmp_path, monkeypatch,
+                                                           agent):
+    monkeypatch.setenv("FAKE_NS_CODEX", "1")
+    monkeypatch.setattr(UsageCache, "LOOK_EVERY", 0)
+    service = client.service
+    service.usage = UsageCache(extra_args=service._share_args)
+    key = "usage" if agent == "claude" else "codex_usage"
+    calls = tmp_path / "usage-calls.jsonl"
+
+    def reading(weekly):
+        at = time.time()
+        (tmp_path / "usage.json").write_text(json.dumps({"never": {
+            "weekly_pct": weekly, "weekly_at": at, "weekly_resets": at + 86400}}))
+        return at
+
+    class Request:
+        app = type("App", (), {"state": type("State", (), {"service": service})})
+
+        async def is_disconnected(self):
+            return False
+
+    async def listen():
+        stream = (await events(Request())).body_iterator
+        await stream.__anext__()
+        reading(50.0)
+        waiting = asyncio.ensure_future(stream.__anext__())
+        done, _ = await asyncio.wait({waiting}, timeout=1.5)
+        assert not done and not calls.exists(), "no task runs: no look"
+        service.runner.slots = {"t": {"agent": agent, "started_at": time.time()}}
+        await asyncio.wait_for(waiting, 10)
+        at = reading(60.0)
+        await asyncio.wait_for(stream.__anext__(), 10)
+        await stream.aclose()
+        return at
+
+    client.get("/api/state")
+    at = asyncio.run(listen())
+    state = client.get("/api/state").json()[key]
+    assert (state["usage"]["weekly_pct"], state["value_at"]) == (60.0, at)
+    asked = [json.loads(line) for line in calls.read_text().splitlines()]
+    assert all(args[-2:] == ["--usage-request", "never"] for args in asked)
+    assert all(("codex" in args) == (agent == "codex") for args in asked)
 
 
 class Reading:

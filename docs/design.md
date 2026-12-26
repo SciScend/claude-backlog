@@ -639,8 +639,9 @@ The page never shows something old, or a part, as if it were new and whole.
 
 - **The usage** that cannot be read again keeps its last figures, and an amber line
   under the bars says from when they are and why they cannot be read now
-  (`value_at` in `/api/state` is the time of the last good reading, `read_at` that of
-  the last attempt). Without a network the reason is "no answer from the usage
+  (`value_at` in `/api/state` is the time at which nightshift read the figures, that of
+  the older one when the two differ; `read_at` is the time of the last attempt of the
+  board). It goes when a run has read both figures after that attempt. Without a network the reason is "no answer from the usage
   service (is this computer online?)". The line on the phone has the word "old"; Codex's line says the
   same as the amber one. A window whose reset has passed says "reset was 14:05".
 - **Statistics** that cannot be read show the error in place of the figures of another
@@ -1278,8 +1279,18 @@ or 90 days or all of it, and for all projects or the chosen one.
   (the median), each with the figure of the same time before, when there is one.
 - **5-hour windows this week**, of everything I use and not only of the tasks:
   how many so far and how full, how many full ones that is, how many fit in a
-  week, a bar for each with its hours and the day it began on, and the weeks
-  before (section 5, "The windows of the week"). It is the same for every period and project.
+  week, when each one was open, and the weeks before (section 5, "The windows of
+  the week"). It is the same for every period and project. The windows stand on a
+  clock from 00:00 to 24:00, in the time zone of the browser like every time on
+  the page, with a row for each of the last 7 days (and all of this week, which can
+  touch 8), today last. So it shows what bars in a row did not: at which hours the
+  windows begin, and when none was open. The percent is written in each and is also
+  the depth of the one color of the charts, in four steps: under 50%, under 75%,
+  under 100%, and 100%, where I had to wait. It is not the green to red of
+  the limits, because a full window is not a fault. A window over midnight goes on in
+  the next row; an early reset ends one where the next begins; lines mark now
+  and the start of the week, and stripes the time before the record. Under it, how
+  long no window was open.
 - **By day** (by week above 90 days): a bar for each, of the cost, the time or
   the finished tasks. The value is in the tooltip and in a table that can be
   opened.
@@ -2195,7 +2206,8 @@ For the week that goes on (`GET /api/stats`, `weeks`): the number of windows; th
 average of those that ended; the percent of the week divided by `window_cost`, as
 full windows; and how many fit in a week, `100 / window_cost`, for full windows
 and for windows as full as the average. When the record begins in the middle of a
-week it says so, and the number is "at least".
+week it says so, and the number is "at least". Its `windows`, which the page
+draws, go back 7 days also when the week is younger; the figures are of this week only.
 
 **What Statistics shows** is worked out from these two tables when it is asked
 for, and stored nowhere (`stats.py`, `GET /api/stats?days=30&project=...`). The
@@ -3705,6 +3717,20 @@ seconds) and reads what that saved in `~/.claude.json`, `cachedUsageUtilization`
 - It refreshes an expired login in the same call.
 - The entry is not documented. If it is missing or looks different, the usage is
   unknown, with the reason on the board, and nothing starts. It is never guessed.
+
+**What the board shows** (`UsageCache`, the same for Codex). It asks nightshift for the
+usage when its last answer is 5 minutes old, which costs a request unless a run has just
+read it. While a task runs, the runs read it about every 90 seconds. So that the board does
+not lag behind the figures that the tasks go by, it takes over their last reading
+(`--usage-request never`, no request):
+
+- it looks every 20 seconds, only while a page is open and a task of that agent runs. A
+  look starts one short process (about 0.15 seconds);
+- each figure counts by its own time (`weekly_at`, `five_hour_at`), because Claude's stream
+  may give the 5-hour figure alone. A newer one replaces an older one, also when it is
+  lower, as after a reset; an older one never does;
+- a look does not count as an attempt: it neither delays the next question nor is it told
+  when it finds nothing.
 
 Rejected: calling the usage endpoint with the login of Claude Code, as before, and
 `cclimits --claude`, which does the same. Anthropic means that login for its own

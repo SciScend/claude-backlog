@@ -90,6 +90,11 @@ def test_the_board_reads_what_a_run_used(monkeypatch, tmp_path):
     assert (last["shares"]["mode"], last["shares"]["kept"]) == ("auto", 10)
     assert last["shares"]["changes_at"] == pytest.approx(now + 14 * 3600, abs=1)
     assert last["window_cost"] > 0
+    cache = usage.UsageCache(extra_args=lambda: ["-t", "100", "--keep", "auto"])
+    cache.look()
+    assert cache.value["five_hour_pct"] == 16 and cache.value["weekly_pct"] == 20
+    assert cache.value_at == last["weekly_at"]
+    assert cache.value["shares"]["mode"] == "auto"
 
 
 def test_the_figures_for_an_extra_task_come_from_the_real_nightshift(

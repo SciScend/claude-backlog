@@ -5,10 +5,17 @@
 - A live demo of the board in the browser, with sample tasks and nothing to install:
   https://sciscend.github.io/claude-backlog/ . It is the real page on a stand-in for the
   service, and it sends nothing anywhere.
+- Statistics shows the 5-hour windows of the last 7 days on a clock, a row for each day in
+  your local time: when each one was open, how much of it was used, and for how long none
+  was open. Before, they were bars next to each other, without the hours between them.
 - Claude's usage is read by Claude Code itself (`claude -p "/usage"`). The board and
   nightshift no longer use your login for it, and cclimits is needed only for Codex.
   It is read every 90 seconds instead of every 2 minutes while tasks run. When it cannot
   be read, the board says why.
+- While a task runs, the board shows the usage that the tasks go by, at most about 20
+  seconds after they have read it and without asking Anthropic or OpenAI for it. Before, it
+  could be 5 minutes behind them. The time that it gives for old figures is that of the
+  reading.
 - After an early reset of the usage the board shows the new figure and the tasks go on,
   once Anthropic has given it twice, at least 5 minutes apart. Before, both kept the old
   figure until the weekly reset.

@@ -114,7 +114,7 @@ function drawStats() {
     ...["claude", "codex"].map((agent) => [`windows-${agent}`, windowsHtml(agent, data)]),
     ["extra", extraHtml(data.extra)],
     ["about", aboutHtml(data.totals)],
-  ].filter(([, html]) => html));
+  ].filter(([, html]) => html), moveNow);
 }
 
 function totalsHtml({ totals, before, days }) {
@@ -131,15 +131,79 @@ function totalsHtml({ totals, before, days }) {
 const FIVE_HOURS = 5 * 3600;
 const dateOf = (ts) => new Date(ts * 1000).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 
+// How full a window was, as a step of one color; the last one means that it was used up.
+const FULLNESS = [[50, "under 50%"], [75, "50-74%"], [100, "75-99%"], [Infinity, "100%"]];
+const fullnessOf = (pct) => FULLNESS.findIndex(([below]) => Math.round(pct) < below);
+
+// How far through the day a time is, in percent: by the clock, also on a day of 23 or 25 hours.
+function clockPlace(ts) {
+  const d = new Date(ts * 1000);
+  return Number((((d.getHours() * 60 + d.getMinutes()) / 1440) * 100).toFixed(2));
+}
+
+// It moves on without a new drawing of the card, which would close the table under it.
+function moveNow() {
+  $$(".stats .now-line").forEach((line) => { line.style.left = `${clockPlace(nowSeconds())}%`; });
+}
+
+// The windows on a clock, a row for each of the last 7 days (and of this week, which can
+// touch 8), in the time zone of the browser like every time on the page. A window over
+// midnight goes on in the next row.
+function timelineHtml(week) {
+  const now = nowSeconds();
+  const weekStart = week.resets_at - 7 * 86400;
+  // An early reset ends a window when the next one begins.
+  const windows = week.windows.map((w, i, all) => {
+    const start = w.resets_at - FIVE_HOURS;
+    const next = all[i + 1];
+    const end = next ? Math.min(w.resets_at, next.resets_at - FIVE_HOURS) : w.resets_at;
+    // A reading can be a point over the limit.
+    return { ...w, five_hour_pct: Math.min(100, w.five_hour_pct), start, end, open: !next && w.open, cut: end < w.resets_at - 60 };
+  });
+  const midnight = (ts, days = 0) => {
+    const d = new Date(ts * 1000);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime() / 1000;
+  };
+  const first = Math.max(Math.min(midnight(now, -6), midnight(weekStart)), midnight(windows[0].start));
+  const days = [];
+  for (let day = first; day <= now; day = midnight(day, 1)) days.push({ start: day, end: midnight(day, 1), parts: [] });
+  windows.forEach((w, i) => {
+    const parts = days.filter((d) => w.start < d.end && w.end > d.start).map((d) => {
+      const left = w.start <= d.start ? 0 : clockPlace(w.start);
+      const right = w.end >= d.end ? 100 : clockPlace(w.end);
+      return { day: d, left, width: Math.max(0, right - left), before: w.start < d.start, after: w.end > d.end };
+    });
+    // The percent stands once, on the longer part.
+    const main = parts.reduce((most, p) => (most && most.width >= p.width ? most : p), null);
+    const tip = [`${pct0(w.five_hour_pct)} used${w.open ? " so far" : ""}`, `${dateOf(w.start)} ${clockTime(w.start)} to ${midnight(w.start) === midnight(w.end) ? "" : `${dateOf(w.end)} `}${clockTime(w.end)}`,
+      w.cut && "Cut short by an early reset", w.weekly_pct != null && `The week was at ${pct0(w.weekly_pct)}`].filter(Boolean).join("\n");
+    for (const p of parts) {
+      p.day.parts.push(`<i class="window full-${fullnessOf(w.five_hour_pct)}${p === main ? " main" : ""}${p.before ? " before" : ""}${p.after ? " after" : ""}" data-window="${i}" data-tip="${esc(tip)}" style="left:${p.left}%;width:${p.width.toFixed(2)}%">${p === main ? `<b>${pct0(w.five_hour_pct)}</b>` : ""}</i>`);
+    }
+  });
+  // Before the first recorded window nothing is known, which is not the same as nothing used.
+  const unknown = week.since && windows[0].start === week.since;
+  const unread = (d) => (unknown && d.start < windows[0].start ? `<i class="is-unknown" style="width:${windows[0].start >= d.end ? 100 : clockPlace(windows[0].start)}%"></i>` : "");
+  const rows = days.map((d) => `<div class="day-row${now < d.end ? " today" : ""}"><span class="day-name">${esc(new Date(d.start * 1000).toLocaleDateString("en-GB", { weekday: "short", day: "numeric" }))}</span><div class="day-track">${unread(d)}${d.parts.join("")}${weekStart >= d.start && weekStart < d.end ? `<span class="week-line" style="left:${clockPlace(weekStart)}%"></span>` : ""}${now < d.end ? '<span class="now-line"></span>' : ""}</div></div>`);
+
+  // The time without a window, since the week or the record of it began.
+  const from = Math.max(weekStart, week.since || 0);
+  const covered = windows.reduce((sum, w) => sum + Math.max(0, Math.min(w.end, now) - Math.max(w.start, from)), 0);
+  const all = now - from;
+  const free = Math.max(0, all - covered);
+  const table = [...windows].reverse().map((w) => `<tr><th scope="row">${esc(`${dateOf(w.start)} ${clockTime(w.start)}`)}</th><td>${w.open ? "goes on" : clockTime(w.end)}</td><td>${pct0(w.five_hour_pct)}</td><td>${w.weekly_pct == null ? "-" : pct0(w.weekly_pct)}</td></tr>`);
+  return `<div class="timeline"><div class="plot" tabindex="0" role="group" data-key="plot-week-${week.agent}" aria-label="When each window was open and how much of it was used: the arrow keys go through the windows">${rows.join("")}
+      <div class="day-hours" aria-hidden="true">${[0, 6, 12, 18, 24].map((h) => `<span style="left:${(h / 24) * 100}%">${String(h).padStart(2, "0")}:00</span>`).join("")}</div></div>
+    <div class="timeline-foot"><ul class="timeline-key">${FULLNESS.map(([, name], i) => `<li><i class="full-${i}"></i>${name}</li>`).join("")}${unknown ? '<li><i class="is-unknown"></i>not recorded</li>' : ""}${weekStart >= first ? '<li><i class="week-line"></i>the week began</li>' : ""}</ul>
+      ${all >= 3600 ? `<span class="hint">No window was open for ${hours(free)} of the ${hours(all)} ${week.since ? "recorded this week" : "of this week"} (${pct0((free / all) * 100)}).</span>` : ""}</div></div>
+    <details class="figures-table"><summary>As a table</summary><div class="table-place"><table class="numbers"><thead><tr><th scope="col">Began</th><th scope="col">Ended</th><th scope="col">Used</th><th scope="col">The week then</th></tr></thead><tbody>${table.join("")}</tbody></table></div></details>`;
+}
+
 // The week that goes on, in 5-hour windows: of the tasks and of everything else.
 function weekHtml(week, both) {
   const about = (n) => (n == null ? "-" : `~${n >= 20 ? Math.round(n) : Number(n.toFixed(1))}`);
   const tile = (name, value, note) => `<div class="figure"><span class="figure-name">${name}</span><strong>${value}</strong><small>${note}</small></div>`;
   const average = week.average == null ? null : pct0(week.average);
-  // A window has the day it began on; one from the evening ends on the next.
-  const columns = week.windows.map((w) => ({ value: w.five_hour_pct, date: dateOf(w.resets_at - FIVE_HOURS),
-    label: w.open ? "now" : `${clockTime(w.resets_at - FIVE_HOURS)}-${clockTime(w.resets_at)}`,
-    tip: `${pct0(w.five_hour_pct)} used${w.open ? " so far" : ""}\n${dateOf(w.resets_at - FIVE_HOURS)} ${clockTime(w.resets_at - FIVE_HOURS)} to ${dateOf(w.resets_at)} ${clockTime(w.resets_at)}${w.weekly_pct == null ? "" : `\nThe week was at ${pct0(w.weekly_pct)}`}` }));
   const row = (w, name) => `<tr><th scope="row">${name}</th><td>${w.since ? "at least " : ""}${w.count}</td><td>${w.average == null ? "-" : pct0(w.average)}</td><td>${w.weekly_pct == null ? "-" : pct0(w.weekly_pct)}</td></tr>`;
   const name = `5-hour windows this week${both ? `, ${AGENT_NAMES[week.agent]}` : ""}`;
   return `<section class="card-box stat"><header class="stat-head"><h2>${name}</h2><span class="hint">Everything you use, not only the tasks. The week resets ${esc(when(week.resets_at))}.</span></header>
@@ -149,7 +213,7 @@ function weekHtml(week, both) {
       ${tile("A week fits, if full", about(week.fit_full), week.window_cost ? `one takes ~${Number(week.window_cost.toFixed(1))}% of the week` : "not known yet")}
       ${tile(`A week fits${average ? `, at ${average}` : ""}`, about(week.fit_average), average ? "used as much as until now" : "known after the first window")}
     </div>
-    ${columnsHtml({ name: "How much of each window of this week was used", columns, ticks: [0, 25, 50, 75, 100], tick: (v) => `${v}%`, css: "low dated" })}
+    ${timelineHtml(week)}
     ${week.since ? `<p class="hint">The windows before ${esc(`${dateOf(week.since)} ${clockTime(week.since)}`)} were not recorded. The figure in full windows has them, because it comes from the percent of the week.</p>` : ""}
     ${week.earlier.length ? `<details class="figures-table"><summary>The weeks before</summary><div class="table-place"><table class="numbers"><thead><tr><th scope="col">Reset</th><th scope="col">Windows</th><th scope="col">Used on average</th><th scope="col">Of the week</th></tr></thead><tbody>${week.earlier.map((w) => row(w, esc(when(w.resets_at)))).join("")}</tbody></table></div></details>` : ""}</section>`;
 }
@@ -167,7 +231,7 @@ const dayOf = (iso) => new Date(`${iso}T12:00:00`);
 const dayName = (iso, long) => dayOf(iso).toLocaleDateString("en-GB", { ...(long && { weekday: "short" }), day: "numeric", month: "short" });
 
 // Columns with a scale. `columns`: {value, label, tip}, the value null when it is not
-// known, and with a `date` for a second line under the label. `line`: a limit {value, name}.
+// known. `line`: a limit {value, name}.
 function columnsHtml({ name, columns, ticks, tick, line, css = "" }) {
   const top = ticks[ticks.length - 1];
   // About six names under the columns, the last one always; a phone shows every second.
@@ -176,7 +240,7 @@ function columnsHtml({ name, columns, ticks, tick, line, css = "" }) {
   return `<div class="chart ${css}${columns.length < 12 ? " few" : ""}"><div class="plot" tabindex="0" role="group" data-key="plot-${esc(name)}" aria-label="${esc(name)}: the arrow keys go through the columns">
     ${ticks.map((v) => `<span class="tick" style="bottom:${place(v)}"><b>${esc(tick(v))}</b></span>`).join("")}
     ${line ? `<span class="limit-line" style="bottom:${place(line.value)}"><b>${esc(line.name)}</b></span>` : ""}
-    <div class="columns-row">${columns.map((c, i) => `<div class="column" data-tip="${esc(c.tip)}"><i style="height:${c.value == null ? "2px" : place(c.value)}"${c.value == null ? ' class="unknown"' : c.value ? "" : ' class="zero"'}></i>${(columns.length - 1 - i) % every ? "" : `<span class="column-name${((columns.length - 1 - i) / every) % 2 ? " second" : ""}">${esc(c.label)}${c.date ? `<br>${esc(c.date)}` : ""}</span>`}</div>`).join("")}</div>
+    <div class="columns-row">${columns.map((c, i) => `<div class="column" data-tip="${esc(c.tip)}"><i style="height:${c.value == null ? "2px" : place(c.value)}"${c.value == null ? ' class="unknown"' : c.value ? "" : ' class="zero"'}></i>${(columns.length - 1 - i) % every ? "" : `<span class="column-name${((columns.length - 1 - i) / every) % 2 ? " second" : ""}">${esc(c.label)}</span>`}</div>`).join("")}</div>
   </div></div>`;
 }
 
@@ -300,16 +364,21 @@ function aboutHtml(totals) {
     <p class="hint">It is exact for a Claude session that ended by itself, and an estimate from the tokens for everything else. ${notes.join(" ")} An attempt counts on the day it ended, a running one today; a task counts as finished on the day it was done. Deleting a task takes its attempts out of here; archiving it does not.</p></section>`;
 }
 
-// --- the tooltip of the columns ---------------------------------------------------------------------------
+// --- the tooltip of the columns and the windows ---------------------------------------------------------------------------
+
+// What has a tooltip. A window over midnight has two parts, the arrow keys stop once.
+const TIPPED = ".column, .window";
+const TIP_STOPS = ".column, .window.main";
 
 function showTip(column) {
   hideTip();
   if (!column) return;
-  column.classList.add("on");
+  const parts = column.dataset.window ? $$(`[data-window="${column.dataset.window}"]`, column.closest(".plot")) : [column];
+  parts.forEach((part) => part.classList.add("on"));
   const [value, ...lines] = column.dataset.tip.split("\n");
   const tip = element(`<div class="tip" role="status"><strong>${esc(value)}</strong>${lines.filter(Boolean).map((l) => `<span>${esc(l)}</span>`).join("")}</div>`);
   document.body.append(tip);
-  const bar = $("i", column).getBoundingClientRect();
+  const bar = ($("i", column) || column).getBoundingClientRect();
   const { offsetWidth: width, offsetHeight: height } = tip;
   tip.style.left = `${Math.max(8, Math.min(innerWidth - width - 8, bar.left + bar.width / 2 - width / 2))}px`;
   tip.style.top = `${bar.top - height - 8 < 8 ? bar.bottom + 8 : bar.top - height - 8}px`;
@@ -317,17 +386,17 @@ function showTip(column) {
 
 function hideTip() {
   $$(".tip").forEach((tip) => tip.remove());
-  $$(".column.on").forEach((c) => c.classList.remove("on"));
+  $$(".column.on, .window.on").forEach((c) => c.classList.remove("on"));
 }
 
 function setupStats() {
   const root = $(".stats-view");
   root.addEventListener("pointermove", (e) => {
-    const column = e.target.closest(".column");
+    const column = e.target.closest(TIPPED);
     if (column && !column.classList.contains("on")) showTip(column);
     else if (!column) hideTip();
   });
-  root.addEventListener("pointerdown", (e) => { if (e.target.closest(".column")) showTip(e.target.closest(".column")); });
+  root.addEventListener("pointerdown", (e) => { if (e.target.closest(TIPPED)) showTip(e.target.closest(TIPPED)); });
   root.addEventListener("pointerleave", hideTip);
   root.addEventListener("scroll", hideTip);
   root.addEventListener("focusout", hideTip);
@@ -335,7 +404,7 @@ function setupStats() {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (!step || !e.target.classList.contains("plot")) return;
     e.preventDefault();
-    const columns = $$(".column", e.target);
+    const columns = $$(TIP_STOPS, e.target);
     const now = columns.findIndex((c) => c.classList.contains("on"));
     showTip(columns[now < 0 ? (step > 0 ? 0 : columns.length - 1) : Math.min(columns.length - 1, Math.max(0, now + step))]);
   });

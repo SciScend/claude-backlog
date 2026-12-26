@@ -171,7 +171,8 @@ two usage limits and what the tasks cost.
   the menu says how much there is.
 - **Live runs**: the running tasks next to each other, with their steps and what
   they do, action by action.
-- **Statistics**: how many 5-hour windows fit in your week; cost, time and
+- **Statistics**: how many 5-hour windows fit in your week, and at
+  which hours of each day they were open and how full they got; cost, time and
   finished tasks by day, project, model and result; the most expensive tasks; and
   how each 5-hour window was used. The cost is what the tokens would cost at the
   prices of the API. With a subscription it is not a bill, only a measure to
