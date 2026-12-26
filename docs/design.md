@@ -640,7 +640,8 @@ The page never shows something old, or a part, as if it were new and whole.
 - **The usage** that cannot be read again keeps its last figures, and an amber line
   under the bars says from when they are and why they cannot be read now
   (`value_at` in `/api/state` is the time of the last good reading, `read_at` that of
-  the last attempt). The line on the phone has the word "old"; Codex's line says the
+  the last attempt). Without a network the reason is "no answer from the usage
+  service (is this computer online?)". The line on the phone has the word "old"; Codex's line says the
   same as the amber one. A window whose reset has passed says "reset was 14:05".
 - **Statistics** that cannot be read show the error in place of the figures of another
   period or project, and above those of the chosen one.
@@ -3526,14 +3527,23 @@ README). For Codex, [cclimits](https://github.com/cruzanstx/cclimits)
 script) is the source:
 
 ```
-cclimits --codex --json --cached --cache-ttl 60
+cclimits --codex --json
 ```
 
 cclimits asks the installed Codex itself (`codex app-server`, the
 read-only `account/rateLimits/read` call) and falls back to the ChatGPT
 usage endpoint with `~/.codex/auth.json`. Nothing is spent and no
-credentials pass through nightshift. The cache keeps parallel tasks and
-the board's usage bar from starting an app-server every few seconds.
+credentials pass through nightshift. Parallel tasks and the board share
+their readings in the ledger, so an app-server is not started every few
+seconds. The cache of cclimits (`--cached`) is not used: each call of
+cclimits, also one for another agent, renews the time of the whole cache, so
+a figure in it can be hours old and look new.
+
+For the same reason nightshift refuses the old figures that cclimits gives,
+for Claude and for Codex, when it gets no answer itself (`status` is `ok`, with
+`stale_fallback`). Without a network the usage is then unreadable, which the
+board says (section 3, "What is old, cut or failed"), and a run waits as for
+an endpoint that cannot be reached.
 
 What nightshift reads from the `codex` object of the output (cclimits
 1.7.4, 2026-12-10; the output has no documented schema, so a recorded
@@ -3541,7 +3551,7 @@ sample is part of nightshift's tests):
 
 | Field | Use |
 |---|---|
-| `status` = `ok`, or `error` | readable or not |
+| `status` = `ok`, or `error`; `stale_fallback` | readable or not |
 | `primary_window`, `secondary_window`: `used_percent`, `resets_at`, `window_duration_minutes` | the two windows |
 | `limit_reached`, `rate_limit_reached_type` | a limit is reached now |
 

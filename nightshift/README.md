@@ -309,7 +309,9 @@ In priority order, none of which cost tokens:
 2. **`https://api.anthropic.com/api/oauth/usage`** - one ~0.5s request using the
    OAuth token Claude Code keeps in `~/.claude/.credentials.json`. The same
    endpoint `/usage` uses. The token is read locally and sent only to Anthropic.
-3. **`cclimits --claude --json`** - fallback, only if both above fail.
+3. **`cclimits --claude --json`** - fallback, only if both above fail. Without a
+   network cclimits gives its last figures again, marked `stale_fallback`; nightshift
+   does not take them for a reading, because they can be hours old.
 
 A typical overnight run makes one request at startup and one after each 5-hour
 wait. Everything else is read out of the stream.
@@ -325,7 +327,7 @@ wait. Everything else is read out of the stream.
 > and only Claude Code refreshes it. After hours with no session running (a long wait for a
 > reset) the token has expired, and the endpoint answers 401 or 429. nightshift then makes one
 > tiny `claude -p` call with the smallest model (at most one every 10 minutes), which refreshes
-> the token, and asks again.
+> the token, and asks again. Without a network it does not try that call.
 
 ## Codex
 
@@ -347,7 +349,7 @@ claude-nightshift --agent codex --usage-json
 - Codex has its own weekly pool. Its usage is read with
   [cclimits](https://github.com/cruzanstx/cclimits) (`npm install -g
   cclimits`; without it nightshift tries `npx cclimits`): `cclimits --codex
-  --json --cached`, which asks the installed Codex itself. Without a reading
+  --json`, which asks the installed Codex itself. Without a reading
   nightshift exits 5, as for Claude.
 - Its runs have a ledger of their own, `~/.claude/nightshift-ledger-codex.json`,
   so `--keep`, `--reserve`, `--task-budget` and `--spend` count only Codex usage.

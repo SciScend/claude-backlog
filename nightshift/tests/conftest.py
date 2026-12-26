@@ -17,6 +17,7 @@ def isolated_state(tmp_path, monkeypatch):
     monkeypatch.setattr(usage, "CREDENTIALS_PATH", str(tmp_path / "credentials.json"))
     monkeypatch.setattr(usage, "_last_refresh_at", 0.0)
     monkeypatch.setattr(usage, "TOKEN_REFRESH_COMMAND", ["false"])
+    monkeypatch.setattr(usage, "_endpoint_reachable", lambda: True)
     control.reset()
     agents.set_agent("claude")
     status.set_status_file(None)

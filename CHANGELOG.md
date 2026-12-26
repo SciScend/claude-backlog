@@ -24,6 +24,9 @@
   old text goes on with a new session once.
 - `claude-backlog pause`, `resume` and `export` also take only the number of the task, as
   the board shows it: `claude-backlog pause 141`.
+- Without an internet connection the board says that the usage cannot be read and from
+  when its figures are. Before, it showed old figures as if they were new, because
+  cclimits gives its last ones again.
 
 ## 0.1.0 - 2026-12-24
 

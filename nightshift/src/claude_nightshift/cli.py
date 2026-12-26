@@ -37,7 +37,7 @@ from claude_nightshift.session import set_session_file
 from claude_nightshift.share import AUTO
 from claude_nightshift.status import set_status_file
 from claude_nightshift.timeutil import fmt_epoch, parse_duration
-from claude_nightshift.usage import Usage, fetch_usage
+from claude_nightshift.usage import Usage, fetch_usage, usage_unreachable
 
 __all__ = [
     "build_claude_command",
@@ -451,6 +451,8 @@ def print_usage_json(args) -> int:
             error = "the ledger has no reading of the current windows"
         elif not requested:
             error = "the usage was asked for a moment ago"
+        elif usage_unreachable():
+            error = "no answer from the usage service (is this computer online?)"
         elif agents.current_name() == "codex":
             error = ("Codex usage could not be read (is cclimits installed and "
                      "Codex logged in?)")

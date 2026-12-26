@@ -2,6 +2,7 @@
 through cclimits, and its own pool."""
 
 import json
+import subprocess
 import sys
 import textwrap
 
@@ -216,7 +217,16 @@ def test_fetch_usage_asks_cclimits_for_codex(codex, monkeypatch):
     reading = usage.fetch_usage(attempts=1)
     assert reading.weekly_pct == 41.0
     assert calls[0][:3] == ["cclimits", "--codex", "--json"]
-    assert "--cached" in calls[0]
+    assert "--cached" not in calls[0]  # its cache can be hours old and look new
+
+
+def test_old_codex_figures_are_not_a_reading(codex, monkeypatch):
+    data = json.loads(json.dumps(CCLIMITS_CODEX))
+    data["codex"].update(stale_fallback=True, stale_age_seconds=14)
+    monkeypatch.setattr(usage.subprocess, "run", lambda cmd, **kwargs:
+                        subprocess.CompletedProcess(cmd, 0, json.dumps(data), ""))
+    assert usage.fetch_usage(attempts=1) is None
+    assert usage.usage_unreachable()
 
 
 def test_fetch_usage_without_cclimits_is_unreadable(codex, monkeypatch):

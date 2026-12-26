@@ -15,6 +15,12 @@
   figure was within 10 points of one.
 - `--usage-json` leaves its answer in the ledger by default too, and prints the figure
   that holds for the runs.
+- The old figures that cclimits gives without a network (`stale_fallback`) are no longer
+  taken for a new reading, for Claude and for Codex: a run waits and asks again, for up to
+  an hour, and `--usage-json` exits with `5` and says that there was no answer. The cache
+  of cclimits is not used for Codex any more, as its figures can be older than they look.
+- Without a network nightshift does not try to refresh an expired token. Before, that took
+  2 minutes, and no other refresh was tried for 10 minutes.
 
 ## 1.1.0 - 2026-12-24
 

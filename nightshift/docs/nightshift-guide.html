@@ -781,7 +781,7 @@ claude-nightshift <span class="flg">-w</span> 1 <span class="flg">--session-file
       <ol>
         <li><strong>The <code>rate_limit_event</code> in Claude's own output stream</strong> - free, already there, carries both windows and the exact reset time.</li>
         <li><strong><code>api.anthropic.com/api/oauth/usage</code></strong> - one ~0.5s request using the OAuth token Claude Code keeps in <code>~/.claude/.credentials.json</code>. The same endpoint <code>/usage</code> uses.</li>
-        <li><strong><code>cclimits --claude --json</code></strong> - fallback only, if both above fail.</li>
+        <li><strong><code>cclimits --claude --json</code></strong> - fallback only, if both above fail. Old figures that it gives without a network (<code>stale_fallback</code>) are not taken for a reading.</li>
       </ol>
       <p>A typical overnight run makes one request at startup and one after each 5-hour wait. Everything else is read out of the stream.</p>
     </section>

@@ -11,7 +11,9 @@ Three sources, in priority order:
    that token, so after hours with no session running (a long wait for a
    reset) it has expired and the endpoint answers 401 or 429; a short
    ``claude -p`` call refreshes it (:func:`refresh_token`).
-3. ``cclimits --claude --json`` - fallback, only if the two above fail.
+3. ``cclimits --claude --json`` - fallback, only if the two above fail. When it
+   cannot get the usage either, it gives the last figures it has and marks them
+   (``stale_fallback``); those are not a reading (:func:`_refuse_old_figures`).
 
 For Codex (``--agent codex``) the only source is ``cclimits --codex --json``,
 which asks the installed Codex itself (its read-only app-server) and falls
@@ -77,6 +79,8 @@ TOKEN_MARGIN_SECONDS = 120
 # does not run a claude call on every lookup.
 TOKEN_REFRESH_INTERVAL = 600
 TOKEN_REFRESH_TIMEOUT = 120
+# How long to look whether there is a network before that call.
+PROBE_TIMEOUT = 5
 # The cheapest call that makes Claude Code refresh its token: no tools, no
 # MCP servers, no saved session, the smallest model.
 TOKEN_REFRESH_COMMAND = [
@@ -161,14 +165,31 @@ def token_expired(margin=TOKEN_MARGIN_SECONDS) -> bool:
     return expires is not None and expires - margin <= time.time()
 
 
+def _endpoint_reachable() -> bool:
+    """Does the host of the usage endpoint answer at all? Any HTTP status will
+    do; no token is sent."""
+    try:
+        with urllib.request.urlopen(USAGE_ENDPOINT, timeout=PROBE_TIMEOUT):
+            return True
+    except urllib.error.HTTPError as e:
+        e.close()
+        return True
+    except OSError:  # URLError and timeouts too
+        return False
+
+
 def refresh_token(force=False) -> bool:
     """Let Claude Code refresh the access token with one tiny ``claude -p``
     call (a few tokens of the smallest model). nightshift never writes the
     credentials itself: the refresh token rotates, and only Claude Code keeps
     it right. At most once per ``TOKEN_REFRESH_INTERVAL`` unless ``force``.
+    Without a network there is no call: claude would try for minutes, and the
+    call would count as the one of the interval.
     True when the token on disk is new afterwards."""
     global _last_refresh_at
     if not force and 0 <= time.time() - _last_refresh_at < TOKEN_REFRESH_INTERVAL:
+        return False
+    if not _endpoint_reachable():
         return False
     _last_refresh_at = time.time()
     before = token_expires_at()
@@ -247,9 +268,20 @@ def cclimits_command():
     return [binary] if binary else ["npx", "cclimits"]
 
 
+def _refuse_old_figures(entry) -> None:
+    """Raise ConnectionError when cclimits could not get the usage and gives the
+    last figures from its cache instead, with ``status: ok`` and
+    ``stale_fallback``. How old they are is not known: every call of cclimits
+    renews the time of its whole cache, so ``stale_age_seconds`` can say 14
+    seconds for figures that are hours old."""
+    if entry.get("stale_fallback"):
+        raise ConnectionError("cclimits has only old figures")
+
+
 def _parse_cclimits_json(output: str):
     """Parse ``cclimits --claude --json``. Returns Usage or None."""
     claude = (json.loads(output) or {}).get("claude") or {}
+    _refuse_old_figures(claude)
     if claude.get("status") not in (None, "ok"):
         raise RuntimeError(f"cclimits status: {claude.get('status')}")
 
@@ -310,9 +342,6 @@ def fetch_usage_cclimits(timeout=60):
     return Usage(weekly_pct=weekly, source="cclimits")
 
 
-# Codex: how long cclimits may answer from its own cache. Parallel runs and
-# the board's usage bar then do not start a Codex app-server every few seconds.
-CODEX_CACHE_TTL = 60
 # A window of at most this many minutes is the short (5-hour) window; a
 # longer one is the weekly window.
 SHORT_WINDOW_MAX_MINUTES = 24 * 60
@@ -320,7 +349,8 @@ SHORT_WINDOW_MAX_MINUTES = 24 * 60
 
 def parse_codex_json(output: str):
     """Parse ``cclimits --codex --json``. Returns Usage, or None when it has
-    no weekly window. Raises RuntimeError when cclimits reports an error.
+    no weekly window. Raises RuntimeError when cclimits reports an error, and
+    ConnectionError when it has only old figures.
 
     Windows are told apart by ``window_duration_minutes``, not by their slot:
     OpenAI does not keep the 5-hour window in the first slot, and some plans
@@ -329,6 +359,7 @@ def parse_codex_json(output: str):
     weekly). A plan without a short window gives a Usage without one.
     """
     codex = (json.loads(output) or {}).get("codex") or {}
+    _refuse_old_figures(codex)
     if codex.get("error") or codex.get("status") not in (None, "ok"):
         detail = codex.get("error") or codex.get("status")
         raise RuntimeError(f"cclimits: {detail}")
@@ -370,11 +401,15 @@ def parse_codex_json(output: str):
 
 def fetch_usage_codex(timeout=60):
     """Codex usage through cclimits. Returns Usage or None; raises
-    RuntimeError with the reason when cclimits fails."""
+    RuntimeError with the reason when cclimits fails, ConnectionError when it
+    could not get an answer.
+
+    Without ``--cached``: a figure from the cache of cclimits can be hours old
+    and looks new (:func:`_refuse_old_figures`). Parallel runs and the board
+    share their readings in the ledger."""
     try:
         result = subprocess.run(
-            [*cclimits_command(), "--codex", "--json", "--cached",
-             "--cache-ttl", str(CODEX_CACHE_TTL)],
+            [*cclimits_command(), "--codex", "--json"],
             capture_output=True, text=True, timeout=timeout,
         )
     except FileNotFoundError:
@@ -473,6 +508,7 @@ def fetch_usage(attempts=3):
             if usage:
                 return usage
         except Exception as e:  # report and retry
+            unreachable = unreachable or isinstance(e, ConnectionError)
             detail = f"cclimits error: {e}"
             last_error = f"{last_error}; {detail}" if last_error else detail
 
