@@ -64,6 +64,8 @@
   `node_modules` that git ignores) are removed from its worktree and its `tmp` folder.
   Before, they stayed until you archived the task, up to 1 GB for each one. To try the
   result in the worktree, install them again (`uv sync`, `npm ci`).
+- On the phone, a filter such as "Blocked 3" or "Not merged 2" goes to a column with
+  those tasks when the shown one has none; before, the board looked empty.
 
 ## 0.1.0 - 2026-12-24
 
