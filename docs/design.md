@@ -639,8 +639,9 @@ The page never shows something old, or a part, as if it were new and whole.
 
 - **The usage** that cannot be read again keeps its last figures, and an amber line
   under the bars says from when they are and why they cannot be read now
-  (`value_at` in `/api/state` is the time of the last good reading, `read_at` that of
-  the last attempt). Without a network the reason is "no answer from the usage
+  (`value_at` in `/api/state` is the time at which nightshift read the figures, that of
+  the older one when the two differ; `read_at` is the time of the last attempt of the
+  board). It goes when a run has read both figures after that attempt. Without a network the reason is "no answer from the usage
   service (is this computer online?)". The line on the phone has the word "old"; Codex's line says the
   same as the amber one. A window whose reset has passed says "reset was 14:05".
 - **Statistics** that cannot be read show the error in place of the figures of another
@@ -3676,6 +3677,20 @@ seconds) and reads what that saved in `~/.claude.json`, `cachedUsageUtilization`
 - It refreshes an expired login in the same call.
 - The entry is not documented. If it is missing or looks different, the usage is
   unknown, with the reason on the board, and nothing starts. It is never guessed.
+
+**What the board shows** (`UsageCache`, the same for Codex). It asks nightshift for the
+usage when its last answer is 5 minutes old, which costs a request unless a run has just
+read it. While a task runs, the runs read it about every 90 seconds. So that the board does
+not lag behind the figures that the tasks go by, it takes over their last reading
+(`--usage-request never`, no request):
+
+- it looks every 20 seconds, only while a page is open and a task of that agent runs. A
+  look starts one short process (about 0.15 seconds);
+- each figure counts by its own time (`weekly_at`, `five_hour_at`), because Claude's stream
+  may give the 5-hour figure alone. A newer one replaces an older one, also when it is
+  lower, as after a reset; an older one never does;
+- a look does not count as an attempt: it neither delays the next question nor is it told
+  when it finds nothing.
 
 Rejected: calling the usage endpoint with the login of Claude Code, as before, and
 `cclimits --claude`, which does the same. Anthropic means that login for its own

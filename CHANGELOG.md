@@ -9,6 +9,10 @@
   nightshift no longer use your login for it, and cclimits is needed only for Codex.
   It is read every 90 seconds instead of every 2 minutes while tasks run. When it cannot
   be read, the board says why.
+- While a task runs, the board shows the usage that the tasks go by, at most about 20
+  seconds after they have read it and without asking Anthropic or OpenAI for it. Before, it
+  could be 5 minutes behind them. The time that it gives for old figures is that of the
+  reading.
 - After an early reset of the usage the board shows the new figure and the tasks go on,
   once Anthropic has given it twice, at least 5 minutes apart. Before, both kept the old
   figure until the weekly reset.

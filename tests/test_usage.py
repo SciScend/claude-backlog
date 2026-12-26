@@ -188,3 +188,136 @@ def test_figures_read_while_the_clock_was_wrong_are_read_again(monkeypatch):
     assert reads == ["usage", "runs"]
     runs.get()
     assert reads == ["usage", "runs"], "and then as seldom as before"
+
+
+# --- what the runs have read ------------------------------------------------------
+
+
+@pytest.fixture(params=["claude", "codex"])
+def board(request, monkeypatch):
+    """A cache of the board, and nightshift with what it answers: ``read`` when the
+    board asks, ``last`` as the last reading of the runs. ``calls`` has the options."""
+    class Board:
+        now = 1_800_000_000.0
+        read = last = None
+        args = [] if request.param == "claude" else ["--agent", "codex"]
+
+        def reading(self, at, weekly=93.0, five=40.0, **more):
+            """A reading ``at`` seconds from now."""
+            return {"weekly_pct": weekly, "weekly_resets": self.now + 86400,
+                    "weekly_at": self.now + at, "five_hour_pct": five,
+                    "five_hour_resets": self.now + 3600, "five_hour_at": self.now + at,
+                    "agent": request.param, **more}
+
+        def run(self, command, **kwargs):
+            assert command[2:3 + len(self.args)] == ["--usage-json", *self.args]
+            self.calls.append(command[3 + len(self.args):])
+            answer = self.last if "never" in command else self.read
+            code = 0 if "error" not in answer else 5
+            return subprocess.CompletedProcess(command, code, json.dumps(answer), "")
+
+        def look(self, after=30):
+            self.now += after
+            self.cache.look()
+            return self.cache.get()
+
+    b = Board()
+    b.calls = []
+    b.cache = UsageCache(extra_args=lambda: b.args)
+    monkeypatch.setattr(usage, "nightshift_command", lambda: ["nightshift", "x"])
+    monkeypatch.setattr(usage.subprocess, "run", b.run)
+    monkeypatch.setattr(time, "time", lambda: b.now)
+    b.read = b.reading(0)
+    b.first = b.cache.get()
+    b.calls.clear()
+    return b
+
+
+NEVER = ["--usage-request", "never"]
+
+
+def test_a_newer_reading_of_a_run_is_shown_without_a_request(board):
+    board.last = board.reading(25, weekly=93.8, shares={"kept": 5})
+    version = board.cache.version
+    state = board.look()
+    assert (state["usage"], state["error"]) == (board.last, None)
+    assert state["value_at"] == board.last["weekly_at"]
+    assert board.calls == [NEVER]
+    assert board.cache.version > version, "an open page hears of it"
+    assert state["read_at"] == board.first["read_at"], "it was no request"
+
+
+def test_the_runs_are_not_looked_at_all_the_time(board):
+    board.last = board.reading(0)
+    version = board.cache.version
+    board.look(after=5)
+    assert board.calls == [], "the board has just read"
+    for _ in range(60):
+        board.look(after=1)
+    assert board.calls == [NEVER] * 3
+    assert board.cache.version == version, "nothing new, nothing to tell"
+
+
+def test_an_older_reading_of_a_run_is_ignored(board):
+    board.last = board.reading(-60, weekly=99.0, five=99.0, shares={"kept": 5})
+    state = board.look()
+    assert board.calls == [NEVER]
+    assert (state["usage"], state["value_at"]) == (board.read, board.first["value_at"])
+
+
+def test_an_older_answer_does_not_replace_what_a_run_has_read(board):
+    board.last = board.reading(290, weekly=94.0, five=45.0)
+    board.look(after=295)
+    board.read = {**board.reading(-20), "shares": {"kept": 5}}
+    board.now += 10
+    state = board.cache.get()
+    assert board.calls == [NEVER, []]
+    assert state["usage"] == {**board.last, "shares": {"kept": 5}}
+    assert state["value_at"] == board.last["weekly_at"]
+
+
+def test_a_lower_figure_after_a_reset_is_shown(board):
+    board.last = board.reading(25, weekly=1.0, five=2.0)
+    usage_ = board.look()["usage"]
+    assert (usage_["weekly_pct"], usage_["five_hour_pct"]) == (1.0, 2.0)
+
+
+def test_a_reading_of_the_5_hour_window_alone_leaves_the_week(board):
+    """Also when the week of the last reading is over: nightshift leaves it out."""
+    board.last = {**board.reading(25, five=41.0), "weekly_pct": None,
+                  "weekly_resets": None, "weekly_at": None, "shares": None}
+    state = board.look()
+    assert state["usage"] == {**board.read, "five_hour_pct": 41.0,
+                              "five_hour_at": board.last["five_hour_at"]}
+    assert state["value_at"] == board.read["weekly_at"], "the older of the two"
+
+
+def test_a_failed_read_is_told_until_a_run_has_read_the_usage(board):
+    good = board.read
+    board.last, board.read = good, {"error": "no answer"}
+    board.now += 301
+    assert board.cache.get()["error"] == "no answer"
+    state = board.look()
+    assert (state["usage"], state["error"]) == (good, "no answer")
+    assert state["value_at"] == good["weekly_at"]
+    # Newer than the figures, but from before the failure.
+    board.last = board.reading(-40, weekly=93.5)
+    state = board.look()
+    assert (state["usage"]["weekly_pct"], state["error"]) == (93.5, "no answer")
+    assert state["value_at"] == board.last["weekly_at"]
+    board.last = board.reading(20, weekly=94.0)
+    state = board.look()
+    assert (state["usage"]["weekly_pct"], state["error"]) == (94.0, None)
+
+
+def test_a_look_without_an_answer_changes_nothing(board):
+    board.last = {"error": "the ledger has no reading of the current windows"}
+    assert board.look() == board.first
+
+
+def test_a_reading_from_a_wrong_clock_does_not_stay(board):
+    board.last = board.reading(3 * 86400, weekly=99.0)
+    assert board.look()["usage"] == board.read, "not from the time to come"
+    board.cache.value = {**board.read, "weekly_at": board.now + 86400}
+    board.last = board.reading(25, weekly=94.0)
+    assert board.look()["usage"]["weekly_pct"] == 94.0
