@@ -773,7 +773,9 @@ tab that needs a fact of another one links to it.
   - the branch: name, base commit, number of commits, the merge check (which
     branches it conflicts with, and in which files) with "Update with Claude" or
     "Combine with Claude", and the command to merge by hand (section 6, "After a
-    task");
+    task"). When the branch is deleted, one line says so and what became of its
+    commits ("The branch is deleted; its commits are in main."), and the commits are
+    still listed (section 6, "A deleted branch");
   - the notes the task got while it ran, and whether it has read them;
   - the files that the last attempt changed and read, from nightshift's events;
   - the first lines of the prompt, with a link to its tab;
@@ -813,7 +815,8 @@ tab that needs a fact of another one links to it.
   - **Note to the task**, while it runs (section 6, "Notes to a running task");
     Send does nothing while a note is on its way.
 - **Changes**: the number of lines added and removed, the changed files, and the
-  diff of the chosen one with its line numbers.
+  diff of the chosen one with its line numbers. It shows the same after the branch is
+  deleted; when the commits are not in git any more, it says that in words.
 
 ### Model and effort
 
@@ -1935,6 +1938,7 @@ tasks began.
 | `after_task` | the task this one starts after, or empty (section 6, "Tasks on the same project"); fixed as `base_branch` is |
 | `base_ref` | the branch `base_commit` was taken from when it is not the base branch: the branch of the task this one starts after; empty otherwise |
 | `merge_ref` | for a task made by "Update with Claude" or "Combine with Claude": the branch it merges into its own branch (the base branch, or the other task's branch); empty otherwise |
+| `kept_base`, `kept_tip` | the first and the last commit of the task's branch (full hashes), for when the branch is deleted (section 6, "A deleted branch"); written together, empty when nothing is recorded |
 | `branch`, `worktree` | `backlog/<id>` and `~/.local/share/claude-backlog/worktrees/<id>`, once created |
 | `status` | `drafting`, `hold`, `queued`, `running`, `done`, `attention`, `archived` |
 | `archived_from` | the status the task had when it was archived (schema 28): only one that was `done` lets the tasks after it start |
@@ -1974,6 +1978,10 @@ Schema 29 (2026-12-26) added `written_by`, `written_effort` and `prompt_edited`.
 prompt that a draft wrote (the task has a `description`, a prompt and `questions`, which a
 finished draft always sets) is by `claude`, a task with `merge_ref` by `claude-backlog`,
 and the others by me. Whether they were edited is not known.
+
+Schema 30 (2026-12-26) added `kept_base` and `kept_tip`. The migration leaves them empty,
+because it must not depend on git or on whether the repositories are there. The service
+fills them when it starts (section 6, "A deleted branch").
 
 **runs**: one row per attempt; a task has at most one that is open (without
 `ended_at`), which a unique index ensures: `task_id`, `started_at`, `ended_at`,
@@ -2523,7 +2531,9 @@ A new round keeps the branch and the worktree. So **the project, the base
 branch and "start after" are fixed as long as the task has a branch** (or a counted
 attempt, outside git), not only while `attempts` is above 0: otherwise the next merge
 would bring other work into the new base branch, or the task would go on in the old
-repository. Delete the branch is the way to begin anew. The API gives this as `fixed`,
+repository. Delete the branch is the way to begin anew: it empties `branch`,
+`base_commit` and `base_ref`, but of a merged task not what is recorded of its work ("A
+deleted branch", below). The API gives this as `fixed`,
 and the page offers the fields and "Start after it" by it. The one exception is a
 "start after" that waits in vain (below), which can be taken out.
 
@@ -2730,6 +2740,43 @@ detached HEAD. They ask as well when git cannot tell. The API answers 409 with
 that text as `unsaved`, and does it only for a request that has the same text as
 `discard`: when something else is there by then, it asks again. The check is
 `gitops.unsaved`, the same as for the commit at the end of an attempt.
+
+### A deleted branch
+
+A merged branch can be deleted, with `git branch -d` or with Delete the branch, and the
+task still shows its commits, files and diff, and that it is merged. For this the task
+keeps the commit its branch started from and the last one (`kept_base`, `kept_tip`).
+Backlog keeps no refs or tags for them: the commits of a merged branch are in the base
+branch.
+
+- **As long as the branch exists, it is the truth**, and the recorded pair is not looked
+  at. `conflicts.work` is the one place that chooses between the two.
+- **It is recorded** after every attempt; before a merge from the board; before Delete
+  the branch; and when the service reads the tips of the branches for an answer and one
+  is not at the recorded commit (a commit or a merge by hand). It writes only what
+  differs, and changes neither `updated_at` nor `revision`, so reading the board twice
+  writes nothing and the page does not refresh because of it. A commit made by hand is
+  not known when the branch is deleted before the board was read again.
+- **When the service starts** it records the pair for every task whose branch still
+  exists, also the finished and archived ones, in all projects. A repository that is
+  missing or broken is left out. The log says how many tasks have their commits recorded,
+  and how many have a branch that was not found.
+- **Delete the branch** keeps the pair of a merged task and empties that of one that is
+  not merged: the question before it says that those commits are lost. The project can be
+  changed after it, and another repository empties the pair too.
+- **Whether it is merged** is asked in the same way as with a branch: is the last commit
+  in the base branch? `base_branch` stays after Delete the branch.
+- **A new branch** begins with an empty history: the runner overwrites the pair when it
+  makes the branch, so the old work is never shown as a part of the new one.
+- **What needs a real branch** does not use the pair: Merge and its command, "Update with
+  Claude", "Combine with Claude", the check for conflicts, "start after" and the files in
+  `claude-backlog list -C`. A deleted branch is not "Not merged" on the board.
+
+The panel says what became of the commits: they are in the base branch; they are not in
+it; there were none; they were not recorded, because the branch was deleted before the
+service saw it; or they are not in git any more (after a squash or rebase merge git
+removes them some time after the branch). When the repository cannot be read, it says
+that instead.
 
 ### Deciding or asking
 
