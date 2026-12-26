@@ -40,6 +40,12 @@
   `claude-backlog add` has `--written-by` and `--written-effort` for it, which the
   `/backlog` skill gives, and task files keep it. Run `claude-backlog install` for the new
   skill, and restart the service: the database has a new schema.
+- The branch of a merged task can be deleted, with `git branch -d` or "Delete the branch":
+  the task still shows its commits, files and diff, and that it is merged. "Delete the
+  branch" of a task that is not merged forgets them, as before. When git has removed the
+  commits (after a squash or rebase merge), the panel says so. For the older tasks the
+  commits are recorded when the service starts, so restart it before you delete branches:
+  its log then says "the commits of N tasks are recorded".
 
 ## 0.1.0 - 2026-12-24
 
