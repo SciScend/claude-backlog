@@ -439,3 +439,75 @@ type($("#edit-form").prompt, "## Goal\\nAnother one");
 await saveEdit(); await settle();
 return [before, $(".written").textContent];""") == [
         "Written by Sonnet", "Written by Sonnet, edited by you"]
+
+
+# --- a deleted branch -----------------------------------------------------------------
+
+DELETED = """
+const kept = "a".repeat(40);
+const commit = { sha: "b".repeat(40), subject: "the work", short: "bbb", time: 1 };
+const diff = `diff --git a/a.txt b/a.txt
+--- a/a.txt
++++ b/a.txt
+@@ -1 +1,2 @@
+ x
++y
+`;
+reply = (method, path) => (path.endsWith("/diff") ? { text: diff, cut: false } : undefined);
+const show = async (what, commits, more = {}) => {
+  change(one, { status: "done", merged: what === "merged", commits: commits.length,
+    branch: null, base_commit: null, base_branch: "trunk", kept_base: kept, ...more });
+  Object.assign(board.details[one], { deleted_branch: what, commits, merge: null,
+    files: commits.length ? [{ file: "a.txt", added: 1, removed: 0 }] : [] });
+  await update(); await open(one, "overview");
+  const overview = text("#panel-body");
+  await open(one, "changes");
+  return [overview, text("#panel-body")];
+};
+"""
+
+
+@pytest.mark.parametrize("branch", ["null", '"backlog/x"'])
+def test_the_work_of_a_deleted_branch_is_shown(board, branch):  # noqa: F811
+    (overview, changes), actions = page(board, DELETED + f"""
+const got = await show("merged", [commit], {{ branch: {branch},
+  branch_deleted: Boolean({branch}) }});
+return [got, $$("#panel-actions button").map((b) => b.dataset.action)];""")
+    assert "The branch is deleted; its commits are in trunk." in overview
+    assert "1 commit since aaaaaaaaaa" in overview and "the work" in overview
+    assert "Merged into" not in overview and "git -C" not in overview
+    assert "1 file changed" in changes and "a.txt" in changes and "+y" in changes
+    assert actions[0] == "archive"
+
+
+@pytest.mark.parametrize("what, words", [
+    ("lost", "its commits are not in git any more"),
+    ("unknown", "its commits were not recorded"),
+    ("empty", "it had no commits"),
+    ("no-repository", "cannot be read"),
+])
+def test_what_cannot_be_shown_of_a_deleted_branch_is_said(board, what, words):  # noqa: F811
+    for shown in page(board, DELETED + f'return show("{what}", []);'):
+        assert words in shown
+        assert "No commits yet" not in shown and "No changes yet" not in shown
+        assert "No branch yet" not in shown
+
+
+def test_a_deleted_branch_is_not_offered_for_a_merge(board):  # noqa: F811
+    here, gone, overview = page(board, DELETED + """
+const more = { branch: "b", branch_deleted: false, attempts: 1 };
+await show("unmerged", [commit], more);
+const count = () => state.tasks.filter(isUnmerged).length;
+const here = count();
+const [overview] = await show("unmerged", [commit], { ...more, branch_deleted: true });
+return [here, count(), overview];""")
+    assert (here, gone) == (1, 0)
+    assert "its commits are not in trunk" in overview
+
+
+def test_new_work_replaces_that_of_the_deleted_branch(board):  # noqa: F811
+    _, changes = page(board, DELETED + """
+await show("merged", [commit]);
+reply = (method, path) => (path.endsWith("/diff") ? { text: "", cut: false } : undefined);
+return show(null, [], { branch: "b", base_commit: kept });""")
+    assert "No changes yet." in changes

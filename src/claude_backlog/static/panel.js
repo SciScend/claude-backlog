@@ -258,7 +258,7 @@ function bannerHtml({ task, decisions }) {
 const bannerHasNext = (task) => ["failed", "windows", "draft"].includes(task.needs);
 
 // A finished task with nothing left to merge or to decide.
-const isSettled = (task) => task.status === "done" && !task.needs && Boolean(task.merged || task.included_in || !task.commits);
+const isSettled = (task) => task.status === "done" && !task.needs && Boolean(task.merged || task.included_in || !task.commits || task.branch_deleted);
 
 // The next steps of a task by its state: [action, label].
 function nextSteps(task) {
@@ -513,12 +513,30 @@ function notesHtml(notes) {
   return `<h3>Your notes to the task</h3><ul class="notes">${notes.map((n) => `<li><span class="hint">${esc(when(n.at))}, ${n.read ? "read by the task" : "not read yet"}</span><p>${esc(n.text)}</p></li>`).join("")}</ul>`;
 }
 
+// What became of the branch and its commits when it is not there any more: the service
+// says it in one word (conflicts.deleted_branch).
+function deletedText({ task, deleted_branch: what }) {
+  const base = !task.base_branch || task.base_branch === "HEAD" ? "the base commit" : task.base_branch;
+  return {
+    merged: `The branch is deleted; its commits are in ${base}.`,
+    unmerged: `The branch is deleted; its commits are not in ${base}.`,
+    empty: "The branch is deleted; it had no commits.",
+    unknown: "The branch is deleted, and its commits were not recorded before that.",
+    lost: "The branch is deleted, and its commits are not in git any more. That happens after a squash or a rebase merge.",
+    "no-repository": `The repository ${task.repo_root} cannot be read, so the branch and its commits cannot be shown.`,
+  }[what] || "";
+}
+
+const commitsHtml = (commits, since) => `<details class="commits"><summary>${plural(commits.length, "commit")} since ${since}</summary>
+    <ul>${commits.map((c) => `<li><code>${esc(c.sha.slice(0, 10))}</code> ${esc(c.subject || "")}</li>`).join("")}</ul></details>`;
+
 function branchHtml(detail) {
   const { task, commits, merge } = detail;
+  const deleted = deletedText(detail);
+  if (deleted) return `<h3>Branch</h3><p>${esc(deleted)}</p>${commits.length ? commitsHtml(commits, esc((task.kept_base || "").slice(0, 10))) : ""}`;
   if (!task.branch) return task.in_git ? "" : '<h3>Branch</h3><p class="hint">This folder is not a git repository, so the task runs in the folder itself, without a branch.</p>';
   const from = task.base_ref ? `<p class="hint">It started from the branch of "${esc(task.after_title ? numbered(task.after_task, task.after_title) : task.after_task || task.base_ref)}", not merged into ${esc(task.base_branch || "the base branch")} when this task started, so merging this branch brings in that task's work too.</p>` : "";
-  const list = commits.length ? `<details class="commits"><summary>${plural(commits.length, "commit")} since ${esc((task.base_commit || "").slice(0, 10))} of ${esc(task.base_ref || task.base_branch || "the base")}</summary>
-    <ul>${commits.map((c) => `<li><code>${esc(c.sha.slice(0, 10))}</code> ${esc(c.subject || "")}</li>`).join("")}</ul></details>`
+  const list = commits.length ? commitsHtml(commits, `${esc((task.base_commit || "").slice(0, 10))} of ${esc(task.base_ref || task.base_branch || "the base")}`)
     : `<p class="hint">No commits yet; it starts at ${esc((task.base_commit || "").slice(0, 10))} of ${esc(task.base_ref || task.base_branch || "the base")}.</p>`;
   return `<h3>Branch</h3>${list}${from}
     ${task.merged ? `<p>Merged into ${esc(task.base_branch || "the base branch")}.</p>` : ""}
@@ -1037,7 +1055,12 @@ const MOST_LINES = 1500;
 function renderChanges(body) {
   const { task, files, commits } = detail;
   const empty = (text) => setHtml(body, `<div class="empty">${icon("branch")}<p>${text}</p></div>`);
-  if (!task.branch) {
+  const deleted = deletedText(detail);
+  if (deleted && !commits.length) {
+    empty(esc(deleted));
+    return;
+  }
+  if (!task.branch && !deleted) {
     empty(task.in_git ? "No branch yet: the task has not run." : "This is not a git repository, so there is no branch to compare.");
     return;
   }
@@ -1053,7 +1076,7 @@ function renderChanges(body) {
     return;
   }
   if (!changes.files.length) {
-    empty(changes.cut ? "The changes are too long to show here." : "No changes yet.");
+    empty(changes.cut ? "The changes are too long to show here." : deleted ? "The commits of the deleted branch change no files." : "No changes yet.");
     return;
   }
   // The list of the task has all files, also those after the place where the diff is cut.
