@@ -545,7 +545,7 @@
       <p>The <code>--min-window-left</code> gate measures what is left up to the limit instead of up to 100%, and during a session the figure is checked every <code>--spend-interval</code> seconds. At the limit nightshift stops Claude, waits for the window's reset and resumes the same session:</p>
       <pre><code>5-hour window limit reached. Resuming at 2026-09-04 15:40:00 (~92.0 minutes).</code></pre>
       <p>This is not an exit. Such a window counts towards <code>-w</code> (when that uses up <code>-w</code>, the run exits <code>4</code> at once rather than wait for a reset it may not use), but it is not a sample of what a full window costs. <code>--limits-file</code> can change the limit (<code>window_threshold</code>) while the run goes on.</p>
-      <p class="note">The figure comes in whole percent and is checked every two minutes, so a run can go a few percent past the limit.</p>
+      <p class="note">The figure is checked every 90 seconds, so a run can go a few percent past the limit.</p>
     </section>
 
     <section id="shared">
@@ -641,7 +641,7 @@ Gate open: 7-day usage 22.0%, run ceiling 39.3%, window 1/2</code></pre>
               <td>Not a stop: <code>--next-threshold</code> lets the run go on in the next week, up to its own limit.</td>
             </tr>
             <tr data-sev="budget">
-              <td>the usage endpoint is rate limited (HTTP 429) / could not be reached (network). Asking again in ~N minutes</td>
+              <td>the usage endpoint is rate limited (HTTP 429, Codex) / gave no answer (no network, or it is busy). Asking again in ~N minutes</td>
               <td><span class="sev sev-budget">wait</span></td>
               <td>Not a stop: the gate waits 5, 10, 15, 15 ... minutes and gives up after an hour.</td>
             </tr>
@@ -740,7 +740,7 @@ claude-nightshift <span class="flg">-w</span> 1 <span class="flg">--session-file
             <tr><td><code>--run-id</code></td><td>-</td><td>Name the run in the shared ledger. Needed for <code>--spend</code> and <code>--task-budget</code>.</td></tr>
             <tr><td><code>--spend</code></td><td>off</td><td><code>PCT</code> or <code>auto</code>: this run's own share of the week, also checked during a session.</td></tr>
             <tr><td><code>--spend-share</code></td><td>1</td><td>With <code>--spend auto</code>: how many runs share what is left.</td></tr>
-            <tr><td><code>--spend-interval</code></td><td>120</td><td>How often the budgets and the window limit are checked during a session.</td></tr>
+            <tr><td><code>--spend-interval</code></td><td>90</td><td>How often the budgets and the window limit are checked during a session.</td></tr>
             <tr><td><code>--week-of</code></td><td>off</td><td>Stop when the weekly limit resets after this moment (exit 6).</td></tr>
             <tr><td><code>--next-threshold</code></td><td>off</td><td>With <code>--week-of</code>: go on into the next week up to this %.</td></tr>
             <tr><td><code>--keep</code></td><td>off</td><td><code>auto</code> or a %: keep a part of the week for you, by the daily plan or exactly that much. Wins over <code>--reserve</code>.</td></tr>
@@ -780,10 +780,9 @@ claude-nightshift <span class="flg">-w</span> 1 <span class="flg">--session-file
       <p>In priority order. None of these spend tokens.</p>
       <ol>
         <li><strong>The <code>rate_limit_event</code> in Claude's own output stream</strong> - free, already there, carries both windows and the exact reset time.</li>
-        <li><strong><code>api.anthropic.com/api/oauth/usage</code></strong> - one ~0.5s request using the OAuth token Claude Code keeps in <code>~/.claude/.credentials.json</code>. The same endpoint <code>/usage</code> uses.</li>
-        <li><strong><code>cclimits --claude --json</code></strong> - fallback only, if both above fail. Old figures that it gives without a network (<code>stale_fallback</code>) are not taken for a reading.</li>
+        <li><strong><code>claude -p "/usage"</code></strong> - Claude Code fetches its usage itself, with its own login, in about 3 seconds. nightshift reads the figures that it saved in <code>~/.claude.json</code>, with the time they were fetched; older than 2 minutes is no answer. It never reads or sends your login.</li>
       </ol>
-      <p>A typical overnight run makes one request at startup and one after each 5-hour wait. Everything else is read out of the stream.</p>
+      <p>A typical overnight run asks at startup and after each 5-hour wait. During a session it asks at most every <code>--spend-interval</code> seconds, once for all runs together.</p>
     </section>
 
     <section id="recipes">

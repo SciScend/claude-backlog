@@ -169,7 +169,7 @@ def test_a_figure_without_a_reset_time_after_the_reset_is_a_new_week():
 # --- a reset before its time (the user can reset the usage; the reset time stays) ---
 
 
-def both(pct, source="oauth/usage"):
+def both(pct, source="claude /usage"):
     return Usage(weekly_pct=pct, weekly_resets=RESETS, five_hour_pct=pct,
                  five_hour_resets=RESETS, source=source)
 

@@ -38,8 +38,7 @@ import sys, time
 from claude_nightshift import cli, usage
 now = time.time()
 figures = usage.Usage(20.0, now + 86400, 10.0, now + 9000)
-usage.fetch_usage_native = lambda *a, **k: figures
-usage.fetch_usage_cclimits = lambda *a, **k: None
+usage.fetch_usage_claude = lambda *a, **k: figures
 sys.exit(cli.main(sys.argv[1:]))
 """
 

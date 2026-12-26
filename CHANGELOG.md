@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Claude's usage is read by Claude Code itself (`claude -p "/usage"`). The board and
+  nightshift no longer use your login for it, and cclimits is needed only for Codex.
+  It is read every 90 seconds instead of every 2 minutes while tasks run. When it cannot
+  be read, the board says why.
 - After an early reset of the usage the board shows the new figure and the tasks go on,
   once Anthropic has given it twice, at least 5 minutes apart. Before, both kept the old
   figure until the weekly reset.
@@ -28,8 +32,7 @@
 - `claude-backlog pause`, `resume` and `export` also take only the number of the task, as
   the board shows it: `claude-backlog pause 141`.
 - Without an internet connection the board says that the usage cannot be read and from
-  when its figures are. Before, it showed old figures as if they were new, because
-  cclimits gives its last ones again.
+  when its figures are. Before, it showed old figures as if they were new.
 - "About the task" in the panel has a row "Starts from": the branch that the task starts
   from, or started from. It is there before the task runs too, also for a task on hold.
   Before, the panel showed it only after the start, under "Branch".

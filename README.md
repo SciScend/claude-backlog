@@ -365,7 +365,7 @@ starts at 40% stops at 65%, and one that starts at 70% stops near 80%.
   back to automatic, or the week resets. The tasks go on when 2 points are free. If
   you want to give them more room now, lower "Keep for me"; the board warns you when
   it leaves the tasks less than 10% of the week.
-- **A little early**: usage is read every two minutes, so the tasks stop 3
+- **A little early**: usage is read every 90 seconds, so the tasks stop 3
   points before the 5-hour ceiling and 1 before what is kept for you (both in
   Settings). When nothing is kept any more they stop at 99%. With fewer than
   2 points free below that, the week is used up: the queue stops, and goes on

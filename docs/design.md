@@ -1692,8 +1692,7 @@ nightshift computes all of it: backlog passes `-t 100` with `--keep` and
 `--keep-since`. Codex keeps the rule of before, a share that shrinks (section 15,
 "Budgets per agent").
 
-**A little early.** Usage is read every two minutes and comes in whole
-percent, so tasks stop `window_margin` points (default 3) before the
+**A little early.** Usage is read every 90 seconds, so tasks stop `window_margin` points (default 3) before the
 5-hour ceiling and `week_margin` (default 1) before the weekly line, also
 when nothing is kept any more: at 99% then.
 A 5-hour ceiling of 100 means none: Claude Code's own limit is then the
@@ -1733,8 +1732,7 @@ So:
   refuses waits for the second answer (`usage-endpoint`) instead of ending the run;
 - then what the tasks spent of the week (or window) counts from 0, and a task that
   waits at the weekly line or the 5-hour ceiling goes on: during such a wait
-  nightshift asks for the usage every 5 minutes, but never refreshes an expired
-  token for it;
+  nightshift asks for the usage every 5 minutes;
 - "keep for me" does not change: what the plan keeps depends on the day alone, and
   a value set by hand holds until the weekly reset time.
 
@@ -1784,8 +1782,8 @@ itself when there is more room: the board then says to press Run now.
 
 All of it is nightshift's to measure and enforce (section 2): backlog
 passes the numbers (section 6, step 4) and acts on the exit code. Usage
-is asked of Anthropic at most every two minutes for all runs together
-(more often gets HTTP 429): the runs share each reading through the
+is asked for at most every 90 seconds for all runs together
+(Claude Code answers from its saved figures for about a minute): the runs share each reading through the
 ledger.
 
 ### How long a task may work
@@ -3315,7 +3313,8 @@ Decided in review (2026-10-18):
     Rejected: sizes (more room / normal / less room) and a separate fuse
     of 25%, as the budget does the same; counting by tokens, as nothing
     converts them to percent reliably; reading the usage more often than
-    every two minutes, as Anthropic refuses it.
+    every two minutes, as Anthropic refuses it (since then every 90 seconds, asked
+    of Claude Code itself: section 15, "Reading Claude's usage").
     (Changed since: a task has no 5-hour budget, and the week no "never
     above" of 90% (items 16 and 19).)
 16. **The weekly budget is a safety net; no 5-hour budget of a task**
@@ -3650,11 +3649,31 @@ code moved behind that interface. The Codex adapter:
   The preamble (section 6) stays the same text for both agents; it does
   not name the agent.
 
+### Reading Claude's usage
+
+It comes from Claude's own stream while a session runs, and else from Claude Code
+itself: nightshift runs `claude -p "/usage"` (no model call, no tokens, about 3
+seconds) and reads what that saved in `~/.claude.json`, `cachedUsageUtilization`:
+`fetchedAtMs`, and per window `utilization_precise` (or `utilization`) and
+`resets_at`. Checked with Claude Code 2.1.358 on 2026-12-26:
+
+- The text that the command prints is not used. Without a network it shows figures up
+  to an hour old, and the command reports success all the same. The fetch time tells:
+  more than 2 minutes old is no answer, and a run waits as for a network that is down.
+- Claude Code fetches at most about once a minute and answers from the saved figures in
+  between. Figures from before a reset that has passed since do not count either.
+- It refreshes an expired login in the same call.
+- The entry is not documented. If it is missing or looks different, the usage is
+  unknown, with the reason on the board, and nothing starts. It is never guessed.
+
+Rejected: calling the usage endpoint with the login of Claude Code, as before, and
+`cclimits --claude`, which does the same. Anthropic means that login for its own
+applications, a tool for others should not handle it, and the endpoint refuses more
+than a request every two minutes.
+
 ### Reading Codex usage: cclimits
 
-Claude's usage comes from Claude's own stream and the OAuth usage
-endpoint, with `cclimits --claude --json` as the last fallback (nightshift
-README). For Codex, [cclimits](https://github.com/cruzanstx/cclimits)
+For Codex, [cclimits](https://github.com/cruzanstx/cclimits)
 (MIT, Python, installed with `npm install -g cclimits` or as a single
 script) is the source:
 
@@ -3671,8 +3690,8 @@ seconds. The cache of cclimits (`--cached`) is not used: each call of
 cclimits, also one for another agent, renews the time of the whole cache, so
 a figure in it can be hours old and look new.
 
-For the same reason nightshift refuses the old figures that cclimits gives,
-for Claude and for Codex, when it gets no answer itself (`status` is `ok`, with
+For the same reason nightshift refuses the old figures that cclimits gives
+when it gets no answer itself (`status` is `ok`, with
 `stale_fallback`). Without a network the usage is then unreadable, which the
 board says (section 3, "What is old, cut or failed"), and a run waits as for
 an endpoint that cannot be reached.

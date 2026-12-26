@@ -181,7 +181,7 @@ def usage_from_rate_limit_event(event):
     """Build a :class:`Usage` from a stream ``rate_limit_event``.
 
     Note the scale difference: ``unifiedWindows`` utilization is a FRACTION
-    (0-1), whereas ``/api/oauth/usage`` reports a PERCENTAGE (0-100).
+    (0-1), whereas the figures that Claude Code saves are a PERCENTAGE (0-100).
     """
     info = event.get("rate_limit_info") or {}
     windows = info.get("unifiedWindows") or {}

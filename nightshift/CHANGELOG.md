@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Claude's usage is read by Claude Code itself: nightshift runs `claude -p "/usage"` and
+  takes the figures that it saved in `~/.claude.json`, if they are at most 2 minutes
+  old. nightshift no longer reads the OAuth token, calls the usage endpoint, or makes a
+  small `claude` call to refresh an expired token, and `cclimits --claude` is no longer a
+  fallback. Figures in an unknown format are refused, with the reason in `--usage-json`.
+- `--spend-interval` is 90 seconds by default instead of 120.
 - A usage reset before its time (Claude lets you reset it; the reset time stays) is
   noticed: a figure more than 5 points lower counts when the usage endpoint gives it
   twice in a row, at least 5 minutes apart. Before, the old figure held until the reset
@@ -16,11 +22,9 @@
 - `--usage-json` leaves its answer in the ledger by default too, and prints the figure
   that holds for the runs.
 - The old figures that cclimits gives without a network (`stale_fallback`) are no longer
-  taken for a new reading, for Claude and for Codex: a run waits and asks again, for up to
+  taken for a new reading: a run waits and asks again, for up to
   an hour, and `--usage-json` exits with `5` and says that there was no answer. The cache
   of cclimits is not used for Codex any more, as its figures can be older than they look.
-- Without a network nightshift does not try to refresh an expired token. Before, that took
-  2 minutes, and no other refresh was tried for 10 minutes.
 
 ## 1.1.0 - 2026-12-24
 
