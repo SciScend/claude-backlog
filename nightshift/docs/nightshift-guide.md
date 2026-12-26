@@ -205,8 +205,8 @@ Claude, waits for the window's reset and resumes the same session:
 
 This is not an exit. Such a window counts towards `-w` like any other (when that uses up
 `-w`, the run exits `4` at once rather than wait for a reset it may not
-use), but it is not a sample of what a full window costs. The figure comes
-in whole percent and is checked every two minutes, so a run can go a few
+use), but it is not a sample of what a full window costs. The figure
+is checked every 90 seconds, so a run can go a few
 percent past the limit; `--window-margin 3` stops it that much earlier. `--limits-file` can change the limit
 (`window_threshold`) while the run goes on, also while it waits for the
 reset: the file is read every 30 seconds then, and a new limit ends the wait
@@ -232,7 +232,7 @@ claude-nightshift --run-id api  --spend auto --spend-share 2 -f api-task.md
 PCT. `--spend auto` gives it an even share of what is left below
 `--threshold`, split `--spend-share` ways. Unlike the threshold, the spend
 budget is also checked during a session (every `--spend-interval` seconds,
-default 120), and a session that runs past it is stopped, with exit code `4`.
+default 90), and a session that runs past it is stopped, with exit code `4`.
 
 The runs keep a shared ledger in `~/.claude/nightshift-ledger.json`. Each
 time the weekly figure rises, the rise is split between the runs by the
@@ -401,7 +401,7 @@ enforced - always the *lower* of your threshold and the auto allowance.
 | `another window would reach ~X%, past the ceiling Y%` | `--no-overshoot` declined to start a window that wouldn't fit. |
 | `5-hour window is X% spent ... Waiting for it to reset` | Not a stop - a wait. The next window is worth more than the minutes left in this one. |
 | `... at or above the threshold Y%; waiting for the weekly reset` | Not a stop either: `--next-threshold` lets the run go on in the next week, up to its own limit. |
-| `the usage endpoint is rate limited (HTTP 429)` or `could not be reached (network). Asking again in ~N minutes` | Not a stop: the endpoint is busy or the network is down. The gate waits 5, 10, 15, 15 ... minutes (up to 15 if the endpoint's `Retry-After` asks for longer) and gives up after an hour. An expired access token gets 429 too: nightshift refreshes it first with one tiny `claude -p` call. |
+| `the usage endpoint is rate limited (HTTP 429)` (Codex) or `gave no answer (no network, or it is busy). Asking again in ~N minutes` | Not a stop: the endpoint is busy or the network is down. The gate waits 5, 10, 15, 15 ... minutes and gives up after an hour. |
 | `... would reach the X% kept for you ... Looking again at <time>` | Not a stop: `--keep` or `--reserve` keeps part of the week for you, and that part shrinks as the week goes by (a `--keep PCT` holds until the reset). |
 | `this task spent X% of the week, its budget is Y%; try again at <time>` | `--task-budget` is spent (exit `7`). |
 | `The weekly limit of this model is reached (seven_day_opus); try again at <time>` | Claude refused the session, and only this model is used up (exit `7`). A task with another model can run. |
@@ -449,7 +449,7 @@ claude-backlog) reads these instead:
 - **`--capabilities`**: prints `{"name": "claude-nightshift", "version": ...,
   "protocol": N, "agents": {...}}` and exits. `agents` says for `claude` and
   `codex` whether its command is installed (`cli`) and where its usage is read
-  (`usage`: `oauth/usage`, `cclimits`, `npx cclimits`, or null when neither is there). `protocol` is raised whenever an option, an exit
+  (`usage`: `claude /usage`, `cclimits`, `npx cclimits`, or null when neither is there). `protocol` is raised whenever an option, an exit
   code, a file or a JSON output changes in a way a wrapper relies on, so a
   wrapper checks it instead of the version.
 - The exit codes above, `--status-file`, `--session-file`, `--limits-file`,
@@ -549,7 +549,7 @@ Everything after `--` is passed to `claude` verbatim; nightshift only adds
 | `--run-id ID` | - | Name the run in the shared ledger. Needed for `--spend` and `--task-budget`. |
 | `--spend PCT\|auto` | off | Stop once this run has spent PCT% of the week (its own share), also during a session. |
 | `--spend-share N` | 1 | With `--spend auto`: how many runs share what is left. |
-| `--spend-interval SEC` | 120 | How often the budgets and the window limit are checked during a session. |
+| `--spend-interval SEC` | 90 | How often the budgets and the window limit are checked during a session. |
 | `--keep auto\|PCT` | off | Keep a part of the week for you: by the daily plan, or exactly PCT%. Wins over `--reserve`. |
 | `--keep-since EPOCH` | - | When `--keep PCT` was set: it holds until the reset of that week, then `auto`. |
 | `--reserve PCT` | 0 | Keep PCT% of the week for you, the part you may still need. |
@@ -599,14 +599,13 @@ In priority order, none of which cost tokens:
 
 1. **`rate_limit_event` in Claude's own output stream** - free, already there,
    carries both windows and the exact reset time.
-2. **`https://api.anthropic.com/api/oauth/usage`** - one ~0.5s request, using the
-   OAuth token Claude Code keeps in `~/.claude/.credentials.json`. Same endpoint
-   `/usage` uses.
-3. **`cclimits --claude --json`** - fallback only, if both above fail. Old figures
-   that it gives without a network (`stale_fallback`) are not taken for a reading.
+2. **`claude -p "/usage"`** - Claude Code fetches its usage itself, with its own
+   login, in about 3 seconds. nightshift reads the figures that it saved in
+   `~/.claude.json`, with the time they were fetched; older than 2 minutes is no
+   answer. It never reads or sends your login.
 
-A typical overnight run makes one request at startup and one after each 5-hour
-wait. Everything else is read out of the stream.
+A typical overnight run asks at startup and after each 5-hour wait. During a session
+it asks at most every `--spend-interval` seconds, once for all runs together.
 
 ---
 

@@ -37,7 +37,7 @@ from claude_nightshift.session import set_session_file
 from claude_nightshift.share import AUTO
 from claude_nightshift.status import set_status_file
 from claude_nightshift.timeutil import fmt_epoch, parse_duration
-from claude_nightshift.usage import Usage, fetch_usage, usage_unreachable
+from claude_nightshift.usage import Usage, fetch_usage, usage_error, usage_unreachable
 
 __all__ = [
     "build_claude_command",
@@ -90,8 +90,8 @@ runs share it; it is enforced during a session too.
 spending the next week's pool. With --next-threshold it may also spend the
 next week, up to that threshold: reaching --threshold before the reset
 waits for the reset instead of stopping.
-Usage figures are read from Claude's own stream, then the OAuth usage
-endpoint, then cclimits - none of them cost tokens.
+Usage figures are read from Claude's own stream, else Claude Code is asked for
+them (claude -p /usage) - neither costs tokens.
 --agent codex runs OpenAI's Codex CLI (codex exec) instead of Claude Code.
 Codex has its own weekly pool: its usage is read with cclimits --codex
 (npm install -g cclimits), and its runs have a ledger of their own.
@@ -171,9 +171,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--spend-share", type=int, default=1, metavar="N",
                         help="With --spend auto: how many runs share what is left "
                              "below --threshold (default: 1)")
-    parser.add_argument("--spend-interval", type=int, default=120, metavar="SEC",
+    parser.add_argument("--spend-interval", type=int, default=90, metavar="SEC",
                         help="How often --spend is checked during a session "
-                             "(default: 120)")
+                             "(default: 90)")
     parser.add_argument("--week-of", type=week_of_arg, default=None,
                         metavar="EPOCH|now",
                         help="The run belongs to the week that was current at this "
@@ -340,7 +340,7 @@ def build_parser() -> argparse.ArgumentParser:
                              "By default an unreadable usage figure stops the run")
     parser.add_argument("--usage-max-age", type=int, default=120, metavar="SEC",
                         help="How long a usage reading from Claude's stream stays "
-                             "usable before the endpoint is queried again (default: 120)")
+                             "usable before Claude Code is asked again (default: 120)")
     parser.add_argument("--raw-output", action="store_true",
                         help="Do not use stream-json; show Claude's plain text output "
                              "and fall back to matching limit messages as text")
@@ -456,6 +456,8 @@ def print_usage_json(args) -> int:
         elif agents.current_name() == "codex":
             error = ("Codex usage could not be read (is cclimits installed and "
                      "Codex logged in?)")
+        elif usage_error():
+            error = f"usage could not be read: {usage_error()}"
         print(json.dumps({"error": error, "agent": agents.current_name(),
                           "requested": requested}))
         return int(Outcome.USAGE_UNKNOWN)

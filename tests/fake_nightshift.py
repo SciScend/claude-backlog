@@ -44,7 +44,7 @@ def main():
         codex = os.environ.get("FAKE_NS_CODEX") == "1"
         print(json.dumps({"name": "claude-nightshift", "version": "9.9",
                           "protocol": int(protocol),
-                          "agents": {"claude": {"cli": True, "usage": "oauth/usage"},
+                          "agents": {"claude": {"cli": True, "usage": "claude /usage"},
                                      "codex": {"cli": codex, "usage": "cclimits"}}}))
         return 0
     if "--usage-request" in args:

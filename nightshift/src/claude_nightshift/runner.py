@@ -20,7 +20,6 @@ from claude_nightshift.timeutil import fmt_epoch
 from claude_nightshift.usage import (
     fetch_usage,
     rate_limited_retry_after,
-    token_expired,
     usage_unreachable,
 )
 
@@ -177,10 +176,7 @@ def _window_limit_wait(budget, seconds):
             logger.info("The limits changed; looking again instead of waiting on")
             return "limits"
         if ledger:
-            # An expired token is left alone: refreshing it is a claude call,
-            # and a user who resets the usage has a session that refreshes it.
-            if (not (agents.current_name() == "claude" and token_expired())
-                    and ledger.claim_request(WAIT_USAGE_SECONDS)):
+            if ledger.claim_request(WAIT_USAGE_SECONDS):
                 ledger.observe(fetch_usage(attempts=1))
             if _early_reset(ledger) != known_reset:
                 logger.info("The usage was reset; looking again instead of waiting on")
@@ -597,7 +593,7 @@ def run(
             why = "is rate limited (HTTP 429)"
             if retry_after is None and usage_unreachable():
                 retry_after = 0
-                why = "could not be reached (network)"
+                why = "gave no answer (no network, or it is busy)"
             what = "Weekly usage"
             if retry_after is None and budget.stop_kind == "no_window_figure":
                 retry_after = 0

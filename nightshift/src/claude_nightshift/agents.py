@@ -205,6 +205,6 @@ def agent_status():
     usage_source = "cclimits" if cclimits[0] != "npx" else (
         "npx cclimits" if shutil.which("npx") else None)
     return {
-        "claude": {"cli": bool(shutil.which("claude")), "usage": "oauth/usage"},
+        "claude": {"cli": bool(shutil.which("claude")), "usage": "claude /usage"},
         "codex": {"cli": bool(shutil.which("codex")), "usage": usage_source},
     }

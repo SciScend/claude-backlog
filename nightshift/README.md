@@ -20,7 +20,7 @@ claude-nightshift -w auto --horizon 20h "migrate the API layer to v2"
 ```
 
 No tokens are spent on bookkeeping: usage figures are read out of Claude's own
-output stream, or from the same OAuth endpoint `/usage` uses.
+output stream, or Claude Code is asked for them with `/usage`.
 
 ---
 
@@ -127,7 +127,7 @@ claude-nightshift --run-id api  --spend auto --spend-share 2 -f api-task.md
 `--spend PCT` stops the run once its own share of the weekly pool reaches PCT.
 `--spend auto` gives it an even share of what is left below `--threshold`,
 split `--spend-share` ways. Unlike the threshold, the spend budget is also
-checked during a session (every `--spend-interval` seconds, default 120), and a
+checked during a session (every `--spend-interval` seconds, default 90), and a
 session that runs past it is stopped, with exit code `4`.
 
 The runs keep a shared ledger in `~/.claude/nightshift-ledger.json`. Each time
@@ -306,28 +306,27 @@ In priority order, none of which cost tokens:
 
 1. **`rate_limit_event` in Claude's own `stream-json` output** - free, already
    there, carries both windows and the exact reset time.
-2. **`https://api.anthropic.com/api/oauth/usage`** - one ~0.5s request using the
-   OAuth token Claude Code keeps in `~/.claude/.credentials.json`. The same
-   endpoint `/usage` uses. The token is read locally and sent only to Anthropic.
-3. **`cclimits --claude --json`** - fallback, only if both above fail. Without a
-   network cclimits gives its last figures again, marked `stale_fallback`; nightshift
-   does not take them for a reading, because they can be hours old.
+2. **`claude -p "/usage"`** - Claude Code fetches its usage itself, with its own
+   login, in about 3 seconds. nightshift then reads the figures that it saved in
+   `~/.claude.json` (`cachedUsageUtilization`), with the time they were fetched.
+   nightshift never reads or sends your login.
 
-A typical overnight run makes one request at startup and one after each 5-hour
-wait. Everything else is read out of the stream.
+A typical overnight run asks at startup and after each 5-hour wait. During a session
+it asks at most every `--spend-interval` seconds, once for all runs together. Claude
+Code answers from its saved figures for about a minute, so asking more often gives
+nothing newer.
 
-> **Note:** neither the `rate_limit_event` stream fields nor the
-> `/api/oauth/usage` endpoint are documented by Anthropic, and either may change
-> without notice. If every source fails, nightshift refuses to start a session
-> rather than guess (pass `--allow-unknown-usage` to run anyway). A usage
-> endpoint that answers HTTP 429, or cannot be reached, is waited out for up to an hour first. The 5-hour
-> wait falls back to the reset time in Claude's limit message.
+> **Note:** neither the `rate_limit_event` stream fields nor the saved figures are
+> documented by Anthropic, and either may change without notice. Figures in an
+> unknown format are never guessed: nightshift says so and refuses to start a session
+> (pass `--allow-unknown-usage` to run anyway).
 >
-> The endpoint uses the OAuth token Claude Code keeps in `~/.claude/.credentials.json`,
-> and only Claude Code refreshes it. After hours with no session running (a long wait for a
-> reset) the token has expired, and the endpoint answers 401 or 429. nightshift then makes one
-> tiny `claude -p` call with the smallest model (at most one every 10 minutes), which refreshes
-> the token, and asks again. Without a network it does not try that call.
+> Without a network `claude -p "/usage"` prints its last figures and reports success.
+> So nightshift goes by the time they were fetched: older than 2 minutes is no answer.
+> That is waited out for up to an hour first. The 5-hour wait falls back to the reset
+> time in Claude's limit message.
+>
+> An expired login needs nothing special: Claude Code refreshes it in the same call.
 
 ## Codex
 

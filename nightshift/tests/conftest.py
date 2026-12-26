@@ -13,11 +13,10 @@ def isolated_state(tmp_path, monkeypatch):
     monkeypatch.setenv(LEDGER_PATH_ENV, str(tmp_path / "nightshift-ledger.json"))
     monkeypatch.setattr(usage, "_rate_limited_retry_after", None)
     monkeypatch.setattr(usage, "_usage_unreachable", False)
-    # Never the real credentials, and never a real claude call to refresh them.
-    monkeypatch.setattr(usage, "CREDENTIALS_PATH", str(tmp_path / "credentials.json"))
-    monkeypatch.setattr(usage, "_last_refresh_at", 0.0)
-    monkeypatch.setattr(usage, "TOKEN_REFRESH_COMMAND", ["false"])
-    monkeypatch.setattr(usage, "_endpoint_reachable", lambda: True)
+    monkeypatch.setattr(usage, "_usage_error", None)
+    # Never the real state of Claude Code, and never a real claude call.
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-config"))
+    monkeypatch.setattr(usage, "USAGE_COMMAND", ["true"])
     control.reset()
     agents.set_agent("claude")
     status.set_status_file(None)

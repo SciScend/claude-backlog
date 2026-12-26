@@ -1,27 +1,45 @@
-import io
+"""Claude's usage: Claude Code fetches it (``claude -p "/usage"``), nightshift reads
+what it saved. The text and the exit code of the command say nothing: without a
+network it prints old figures and reports success."""
+
+import copy
+import datetime
 import json
-import subprocess
+import sys
 import time
-import urllib.error
 
 import pytest
 
 from claude_nightshift import cli
 from claude_nightshift import usage as usage_mod
-from claude_nightshift.usage import Usage, parse_7day_usage
+from claude_nightshift.usage import Usage, parse_saved_usage
 
-TEXT_OUTPUT = """
-Claude
-  5-Hour Window:
-    Used:      12.0%
-  7-Day Window:
-    Used:      41.5%
-"""
+NOW = 1_798_299_600.0
+
+# What Claude Code 2.1.358 saves in ~/.claude.json (abridged).
+SAVED = {"cachedUsageUtilization": {
+    "fetchedAtMs": 1_798_299_578_801,
+    "accountUuid": "00000000-0000-0000-0000-000000000000",
+    "utilization": {
+        "five_hour": {"utilization": 63, "utilization_precise": 62.2,
+                      "resets_at": "2026-12-26T16:40:00+00:00", "limit_dollars": None},
+        "seven_day": {"utilization": 44, "utilization_precise": 43.1,
+                      "resets_at": "2026-12-29T06:00:00+00:00", "limit_dollars": None},
+        "seven_day_opus": None,
+    },
+}}
 
 
-def test_parse_7day_usage():
-    assert parse_7day_usage(TEXT_OUTPUT) == 41.5
-    assert parse_7day_usage("no numbers") is None
+def saved(fetched_ago=20.0, now=NOW, **windows):
+    state = copy.deepcopy(SAVED)
+    entry = state["cachedUsageUtilization"]
+    entry["fetchedAtMs"] = int((now - fetched_ago) * 1000)
+    entry["utilization"].update(windows)
+    return state
+
+
+def iso(epoch):
+    return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).isoformat()
 
 
 def test_usage_describe():
@@ -31,208 +49,133 @@ def test_usage_describe():
     assert Usage(source="x").describe() == "no data (via x)"
 
 
-def test_cclimits_json_is_preferred(monkeypatch):
-    payload = {
-        "claude": {
-            "status": "ok",
-            "seven_day": {"used": "33%", "resets_at": "1970-01-01T00:01:00Z"},
-            "five_hour": {"used": 5},
-        }
-    }
-    calls = []
-
-    def fake_run(cmd, **_kwargs):
-        calls.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0, json.dumps(payload), "")
-
-    monkeypatch.setattr(usage_mod, "cclimits_command", lambda: ["cclimits"])
-    monkeypatch.setattr(usage_mod.subprocess, "run", fake_run)
-    result = usage_mod.fetch_usage_cclimits()
-    assert result.weekly_pct == 33
-    assert result.weekly_resets == 60
-    assert result.five_hour_pct == 5
-    assert calls == [["cclimits", "--claude", "--json"]]
+def test_the_saved_figures_are_read():
+    usage = parse_saved_usage(SAVED, NOW)
+    assert (usage.five_hour_pct, usage.weekly_pct) == (62.2, 43.1)
+    assert usage.five_hour_resets == 1_798_303_200
+    assert usage.weekly_resets == 1_798_524_000
+    assert usage.observed_at == pytest.approx(1_798_299_578.801)
 
 
-def test_cclimits_falls_back_to_text_output(monkeypatch):
-    def fake_run(cmd, **_kwargs):
-        out = "not json" if "--json" in cmd else TEXT_OUTPUT
-        return subprocess.CompletedProcess(cmd, 0, out, "")
-
-    monkeypatch.setattr(usage_mod, "cclimits_command", lambda: ["cclimits"])
-    monkeypatch.setattr(usage_mod.subprocess, "run", fake_run)
-    assert usage_mod.fetch_usage_cclimits().weekly_pct == 41.5
+def test_whole_percents_do_when_there_are_no_precise_ones():
+    usage = parse_saved_usage(saved(seven_day={"utilization": 44, "resets_at": None}), NOW)
+    assert usage.weekly_pct == 44 and usage.weekly_resets is None
 
 
-def test_fetch_usage_falls_back_when_the_endpoint_fails(monkeypatch):
-    # With a body of its own and closed at the end: an HTTPError left to the
-    # garbage collector warns.
-    error = urllib.error.HTTPError(usage_mod.USAGE_ENDPOINT, 500, "boom", {},
-                                   io.BytesIO(b""))
-
-    def broken():
-        raise error
-
-    monkeypatch.setattr(usage_mod, "fetch_usage_native", broken)
-    monkeypatch.setattr(
-        usage_mod, "fetch_usage_cclimits", lambda: Usage(weekly_pct=7, source="cclimits")
-    )
-    try:
-        assert usage_mod.fetch_usage().source == "cclimits"
-    finally:
-        error.close()
+@pytest.mark.parametrize("age", [usage_mod.SAVED_MAX_AGE + 1, 58 * 60, 86400, -3600])
+def test_old_figures_are_not_a_reading(age):
+    with pytest.raises(ConnectionError, match="no new usage figures"):
+        parse_saved_usage(saved(age), NOW)
 
 
-def test_fetch_usage_gives_up_with_none(monkeypatch):
-    def missing():
-        raise FileNotFoundError
-
-    def failing():
-        raise RuntimeError("no cclimits")
-
-    monkeypatch.setattr(usage_mod, "fetch_usage_native", missing)
-    monkeypatch.setattr(usage_mod, "fetch_usage_cclimits", failing)
-    monkeypatch.setattr(usage_mod, "interruptible_sleep", lambda _s: False)
-    assert usage_mod.fetch_usage(attempts=2) is None
+def test_figures_from_before_a_reset_are_not_a_reading():
+    over = {"utilization": 100, "resets_at": iso(NOW - 5)}
+    with pytest.raises(ConnectionError, match="before the reset") as error:
+        parse_saved_usage(saved(20, five_hour=over), NOW)
+    # Claude Code fetches new ones once these are about a minute old.
+    assert error.value.wait == pytest.approx(usage_mod.SAVED_REUSED_FOR - 20)
 
 
-# What cclimits 1.7.0 prints for `--claude --json` without a network: the last figures of
-# its cache, with "ok". "resets_in" is a text from when they were read, hours ago; the
-# age counts from the last call of cclimits, whatever it asked for.
-OLD_FIGURES = {"claude": {
-    "status": "ok",
-    "source": "claude_code_oauth",
-    "five_hour": {"used": "10.0%", "remaining": "90.0%",
-                  "resets_at": "2099-12-26T01:40:00+00:00", "resets_in": "3h 56m"},
-    "seven_day": {"used": "17.0%", "remaining": "83.0%",
-                  "resets_at": "2099-12-29T06:00:00+00:00", "resets_in": "3d 8h"},
-    "stale_age_seconds": 14,
-    "stale_fallback": True,
-}}
-
-
-def _only_old_figures(monkeypatch, native_error):
-    def native():
-        raise native_error
-
-    monkeypatch.setattr(usage_mod, "fetch_usage_native", native)
-    monkeypatch.setattr(usage_mod, "cclimits_command", lambda: ["cclimits"])
-    monkeypatch.setattr(usage_mod.subprocess, "run", lambda cmd, **_kwargs:
-                        subprocess.CompletedProcess(cmd, 0, json.dumps(OLD_FIGURES), ""))
-
-
-@pytest.mark.parametrize("native_error", [
-    urllib.error.URLError("Temporary failure in name resolution"),
-    FileNotFoundError(),  # the token is not in a file, so only cclimits asked
+@pytest.mark.parametrize("state", [
+    {}, [], None,
+    {"cachedUsageUtilization": "63%"},
+    {"cachedUsageUtilization": {"utilization": {}}},
+    {"cachedUsageUtilization": {"fetchedAtMs": NOW * 1000}},
+    saved(five_hour=None, seven_day=None),
+    saved(five_hour=63),
+    saved(seven_day={"used": 44}),
+    saved(seven_day={"utilization": "many"}),
+    saved(seven_day={"utilization": -1}),
+    saved(seven_day={"utilization": 44, "resets_at": "Dec 29, 8am"}),
 ])
-def test_old_figures_of_cclimits_are_not_a_reading(monkeypatch, native_error):
-    _only_old_figures(monkeypatch, native_error)
-    assert usage_mod.fetch_usage(attempts=1) is None
-    assert usage_mod.usage_unreachable()
+def test_an_unknown_format_is_never_guessed(state):
+    with pytest.raises(RuntimeError):
+        parse_saved_usage(state, NOW)
 
 
-def test_usage_json_says_that_there_is_no_answer(monkeypatch, capsys):
-    _only_old_figures(monkeypatch, urllib.error.URLError("no route"))
+# The whole way, with a stand-in for the claude command.
+
+
+def claude_saves(monkeypatch, state, code=0):
+    """The command writes ``state`` (None: nothing) and ends with ``code``."""
+    path = usage_mod.state_path()
+    script = ("import os, sys\n"
+              f"path, text = {path!r}, {json.dumps(state)!r}\n"
+              "if text != 'null':\n"
+              "    os.makedirs(os.path.dirname(path), exist_ok=True)\n"
+              "    open(path, 'w').write(text)\n"
+              "print('Current session: 63% used')\n"
+              f"sys.exit({code})\n")
+    monkeypatch.setattr(usage_mod, "USAGE_COMMAND", [sys.executable, "-c", script])
+
+
+def fresh(ago=1.0):
+    now = time.time()
+    return saved(ago, now,
+                 five_hour={"utilization": 63, "utilization_precise": 62.2,
+                            "resets_at": iso(now + 3600)},
+                 seven_day={"utilization": 44, "utilization_precise": 43.1,
+                            "resets_at": iso(now + 86400)})
+
+
+def test_fetch_usage_reads_what_claude_code_saved(monkeypatch):
+    claude_saves(monkeypatch, fresh())
+    usage = usage_mod.fetch_usage(attempts=1)
+    assert (usage.five_hour_pct, usage.weekly_pct) == (62.2, 43.1)
+    assert usage.source == "claude /usage"
+
+
+def test_success_with_old_figures_is_no_answer(monkeypatch, capsys):
+    claude_saves(monkeypatch, fresh(ago=600))
     assert cli.main(["--usage-json"]) == 5
     data = json.loads(capsys.readouterr().out)
     assert "no answer" in data["error"] and "online" in data["error"]
     assert "weekly_pct" not in data
 
 
-# The access token: only Claude Code refreshes it, nightshift asks it to.
+def test_an_unknown_format_is_told(monkeypatch, capsys):
+    claude_saves(monkeypatch, {"cachedUsageUtilization": {"new": 1}})
+    assert cli.main(["--usage-json"]) == 5
+    assert "format" in json.loads(capsys.readouterr().out)["error"]
 
 
-def _write_token(path, expires_in):
-    import json as _json
-    import time as _time
-
-    path.write_text(_json.dumps({"claudeAiOauth": {
-        "accessToken": "t", "expiresAt": int((_time.time() + expires_in) * 1000)}}))
-
-
-def _fake_refresh(monkeypatch, path, calls, expires_in=8 * 3600):
-    def run(cmd, **kwargs):
-        calls.append(cmd)
-        _write_token(path, expires_in)
-    monkeypatch.setattr(usage_mod.subprocess, "run", run)
+def test_without_saved_figures_the_reason_is_told(monkeypatch):
+    claude_saves(monkeypatch, None, code=1)
+    assert usage_mod.fetch_usage(attempts=1) is None
+    assert "logged in" in usage_mod.usage_error()
+    assert not usage_mod.usage_unreachable()
 
 
-def test_token_expired_reads_the_credentials(tmp_path, monkeypatch):
-    path = tmp_path / "credentials.json"
-    monkeypatch.setattr(usage_mod, "CREDENTIALS_PATH", str(path))
-    assert not usage_mod.token_expired()  # no file: cannot tell
-    _write_token(path, -60)
-    assert usage_mod.token_expired()
-    _write_token(path, 3600)
-    assert not usage_mod.token_expired()
+def test_a_missing_claude_command_is_told(monkeypatch):
+    monkeypatch.setattr(usage_mod, "USAGE_COMMAND", ["no-such-claude-command"])
+    assert usage_mod.fetch_usage(attempts=1) is None
+    assert "not installed" in usage_mod.usage_error()
+    assert not usage_mod.usage_unreachable()
 
 
-def test_an_expired_token_is_refreshed_before_the_lookup(tmp_path, monkeypatch):
-    path = tmp_path / "credentials.json"
-    monkeypatch.setattr(usage_mod, "CREDENTIALS_PATH", str(path))
-    _write_token(path, -3600)
-    calls = []
-    _fake_refresh(monkeypatch, path, calls)
-    reading = Usage(weekly_pct=30.0, source="oauth/usage")
-    monkeypatch.setattr(usage_mod, "fetch_usage_native", lambda: reading)
+def test_a_claude_that_hangs_is_no_answer(monkeypatch):
+    monkeypatch.setattr(usage_mod, "USAGE_COMMAND", ["sleep", "30"])
+    with pytest.raises(ConnectionError):
+        usage_mod.fetch_usage_claude(timeout=0.2)
+
+
+def test_after_a_reset_it_waits_for_new_figures(monkeypatch):
+    now = time.time()
+    reading, waits = Usage(weekly_pct=1.0, source="claude /usage"), []
+    over = saved(10, now, five_hour={"utilization": 100, "resets_at": iso(now - 2)})
+
+    def fetch():
+        return reading if waits else parse_saved_usage(over)
+
+    monkeypatch.setattr(usage_mod, "fetch_usage_claude", fetch)
+    monkeypatch.setattr(usage_mod, "interruptible_sleep", lambda s: waits.append(s))
     assert usage_mod.fetch_usage() is reading
-    assert len(calls) == 1
+    assert len(waits) == 1 and 50 < waits[0] <= usage_mod.SAVED_REUSED_FOR
 
 
-def test_a_401_refreshes_the_token_and_asks_again(tmp_path, monkeypatch):
-    path = tmp_path / "credentials.json"
-    monkeypatch.setattr(usage_mod, "CREDENTIALS_PATH", str(path))
-    _write_token(path, 3600)  # looks valid, but the server says no
-    calls = []
-    _fake_refresh(monkeypatch, path, calls)
-    reading = Usage(weekly_pct=30.0, source="oauth/usage")
-    # With a body of its own and closed at the end: an HTTPError left to the
-    # garbage collector warns.
-    error = urllib.error.HTTPError(usage_mod.USAGE_ENDPOINT, 401, "no", {},
-                                   io.BytesIO(b""))
-    answers = [error, reading]
-
-    def native():
-        answer = answers.pop(0)
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-    monkeypatch.setattr(usage_mod, "fetch_usage_native", native)
-    monkeypatch.setattr(usage_mod, "interruptible_sleep", lambda _s: False)
-    try:
-        assert usage_mod.fetch_usage() is reading
-    finally:
-        error.close()
-    assert len(calls) == 1
-
-
-def test_refreshes_are_spaced_out(tmp_path, monkeypatch):
-    path = tmp_path / "credentials.json"
-    monkeypatch.setattr(usage_mod, "CREDENTIALS_PATH", str(path))
-    _write_token(path, -3600)
-    calls = []
-    monkeypatch.setattr(usage_mod.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
-    assert usage_mod.refresh_token() is False  # the token stayed expired
-    assert usage_mod.refresh_token() is False  # too soon: no second call
-    assert len(calls) == 1
-    assert usage_mod.refresh_token(force=True) is False
-    assert len(calls) == 2
-
-
-def test_a_refresh_while_the_clock_was_wrong_does_not_block_the_next(monkeypatch):
-    calls = []
-    monkeypatch.setattr(usage_mod.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
-    monkeypatch.setattr(usage_mod, "_last_refresh_at", time.time() + 3 * 86400)
-    usage_mod.refresh_token()
-    assert len(calls) == 1
-
-
-def test_without_a_network_no_refresh_is_tried_or_counted(monkeypatch):
-    calls = []
-    monkeypatch.setattr(usage_mod.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
-    monkeypatch.setattr(usage_mod, "_endpoint_reachable", lambda: False)
-    assert usage_mod.refresh_token() is False
-    assert calls == []
-    monkeypatch.setattr(usage_mod, "_endpoint_reachable", lambda: True)
-    usage_mod.refresh_token()  # at once when the network is back
-    assert len(calls) == 1
+def test_the_state_file_follows_claude_config_dir(monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/somewhere")
+    assert usage_mod.state_path() == "/somewhere/.claude.json"
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR")
+    monkeypatch.setenv("HOME", "/home/me")
+    assert usage_mod.state_path() == "/home/me/.claude.json"

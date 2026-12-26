@@ -1,94 +1,92 @@
 """Reading rate-limit usage without spending tokens.
 
-Three sources, in priority order:
+Two sources for Claude:
 
 1. ``rate_limit_event`` messages in Claude's own ``stream-json`` output - free,
    already part of the session, and carrying both windows plus the exact reset
-   time (see :mod:`claude_nightshift.session`).
-2. ``https://api.anthropic.com/api/oauth/usage`` - one HTTPS request authorised
-   with the OAuth token Claude Code maintains in ``~/.claude/.credentials.json``.
-   This is the endpoint ``/usage`` itself uses. Only Claude Code refreshes
-   that token, so after hours with no session running (a long wait for a
-   reset) it has expired and the endpoint answers 401 or 429; a short
-   ``claude -p`` call refreshes it (:func:`refresh_token`).
-3. ``cclimits --claude --json`` - fallback, only if the two above fail. When it
-   cannot get the usage either, it gives the last figures it has and marks them
-   (``stale_fallback``); those are not a reading (:func:`_refuse_old_figures`).
+   time (see :mod:`claude_nightshift.session`). They come only while a session
+   runs, and not at fixed times.
+2. ``claude -p "/usage"`` - Claude Code asks for its usage itself, with its own
+   login, which it also refreshes. The figures are not taken from the text that it
+   prints: without a network that shows old ones and still reports success. They
+   come from the entry that Claude Code saves in its state file
+   (``cachedUsageUtilization`` in ``~/.claude.json``), which says when they were
+   fetched. nightshift never reads or sends the login (:func:`fetch_usage_claude`).
 
 For Codex (``--agent codex``) the only source is ``cclimits --codex --json``,
 which asks the installed Codex itself (its read-only app-server) and falls
-back to the ChatGPT usage endpoint (:func:`fetch_usage_codex`).
+back to the ChatGPT usage endpoint (:func:`fetch_usage_codex`). When it cannot
+get the usage, it gives the last figures it has and marks them
+(``stale_fallback``); those are not a reading (:func:`_refuse_old_figures`).
 """
 
 from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import time
-import urllib.error
-import urllib.request
 
 from claude_nightshift.control import interruptible_sleep
 from claude_nightshift.logsetup import get_logger
 from claude_nightshift.timeutil import fmt_epoch, parse_iso_epoch
 
 __all__ = [
-    "CREDENTIALS_PATH",
-    "USAGE_ENDPOINT",
+    "USAGE_COMMAND",
     "Usage",
     "cclimits_command",
     "fetch_usage",
-    "fetch_usage_cclimits",
+    "fetch_usage_claude",
     "fetch_usage_codex",
-    "fetch_usage_native",
-    "parse_7day_usage",
     "parse_codex_json",
+    "parse_saved_usage",
     "rate_limited_retry_after",
-    "refresh_token",
-    "token_expired",
+    "state_path",
+    "usage_error",
     "usage_unreachable",
 ]
 
 logger = get_logger(__name__)
 
-CREDENTIALS_PATH = os.path.expanduser("~/.claude/.credentials.json")
-USAGE_ENDPOINT = "https://api.anthropic.com/api/oauth/usage"
+# Makes Claude Code fetch its usage: no model call, so no tokens. Without the
+# user's hooks, plugins and MCP servers, and without a saved session.
+USAGE_COMMAND = [
+    "claude", "-p", "/usage", "--output-format", "json",
+    "--safe-mode", "--strict-mcp-config", "--no-session-persistence",
+]
+USAGE_TIMEOUT = 45
+
+# Claude Code answers from its saved figures for about a minute before it fetches
+# new ones (seen with 2.1.358). Older ones than this mean that it got no answer.
+SAVED_MAX_AGE = 120
+SAVED_REUSED_FOR = 65
+# A fetch time this far ahead of the clock is the clock, not an old figure.
+CLOCK_SLACK = 5
 
 RATE_LIMITED_MARKERS = ("429", "Rate limit", "Too Many Requests")
 
-# Set by fetch_usage when its last lookup failed on HTTP 429: the seconds the
-# endpoint asked to wait (Retry-After), or 0 when it did not say. None after a
-# lookup that succeeded or failed for another reason.
+# Set by fetch_usage when its last lookup failed on HTTP 429 (only cclimits says
+# so): the seconds to wait, or 0 when that is not known. None after a lookup that
+# succeeded or failed for another reason.
 _rate_limited_retry_after = None
 
-# Set by fetch_usage when its last lookup failed because the endpoint could not
-# be reached (no DNS, no route, a timeout, HTTP 5xx): a passing network
-# problem, not a sign that the budget is spent.
+# Set by fetch_usage when its last lookup failed because there was no answer (no
+# network, the service is down or busy): a passing problem, not a sign that the
+# budget is spent.
 _usage_unreachable = False
 
-# How long to back off from an endpoint that answers HTTP 429: it does so when
-# asked more often than about every two minutes.
-RATE_LIMITED_BACKOFF = 120
+# Why the last lookup of fetch_usage failed, or None.
+_usage_error = None
 
-# A token older than this is refreshed before the endpoint is asked.
-TOKEN_MARGIN_SECONDS = 120
-# At most one refresh in this many seconds, so a refresh that does not help
-# does not run a claude call on every lookup.
-TOKEN_REFRESH_INTERVAL = 600
-TOKEN_REFRESH_TIMEOUT = 120
-# How long to look whether there is a network before that call.
-PROBE_TIMEOUT = 5
-# The cheapest call that makes Claude Code refresh its token: no tools, no
-# MCP servers, no saved session, the smallest model.
-TOKEN_REFRESH_COMMAND = [
-    "claude", "-p", "Reply with the single word OK.",
-    "--model", "haiku", "--tools", "", "--strict-mcp-config",
-    "--no-session-persistence", "--disable-slash-commands",
-]
-_last_refresh_at = 0.0
+
+class _WindowOver(ConnectionError):
+    """The saved figures are from before a reset; Claude Code fetches new ones in
+    ``wait`` seconds."""
+
+    def __init__(self, wait):
+        super().__init__("Claude Code still gives the figures from before the reset")
+        self.wait = wait
 
 
 class Usage:
@@ -141,125 +139,90 @@ def _as_float(value):
         return None
 
 
-def _read_oauth_token() -> str:
-    """Read the OAuth access token Claude Code keeps refreshed on disk."""
-    with open(CREDENTIALS_PATH) as f:
-        return json.load(f)["claudeAiOauth"]["accessToken"]
+def state_path() -> str:
+    """The state file of Claude Code: in ``$CLAUDE_CONFIG_DIR`` when that is set,
+    else ``~/.claude.json``."""
+    return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~"),
+                        ".claude.json")
 
 
-def token_expires_at():
-    """When the access token on disk expires (epoch seconds), or None when
-    that cannot be read."""
-    try:
-        with open(CREDENTIALS_PATH) as f:
-            value = json.load(f)["claudeAiOauth"]["expiresAt"]
-        return float(value) / 1000
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+def parse_saved_usage(state, now=None):
+    """The Usage in Claude Code's state (``cachedUsageUtilization``).
 
-
-def token_expired(margin=TOKEN_MARGIN_SECONDS) -> bool:
-    """Has the access token expired (or will it within ``margin`` seconds)?
-    False when that cannot be told."""
-    expires = token_expires_at()
-    return expires is not None and expires - margin <= time.time()
-
-
-def _endpoint_reachable() -> bool:
-    """Does the host of the usage endpoint answer at all? Any HTTP status will
-    do; no token is sent."""
-    try:
-        with urllib.request.urlopen(USAGE_ENDPOINT, timeout=PROBE_TIMEOUT):
-            return True
-    except urllib.error.HTTPError as e:
-        e.close()
-        return True
-    except OSError:  # URLError and timeouts too
-        return False
-
-
-def refresh_token(force=False) -> bool:
-    """Let Claude Code refresh the access token with one tiny ``claude -p``
-    call (a few tokens of the smallest model). nightshift never writes the
-    credentials itself: the refresh token rotates, and only Claude Code keeps
-    it right. At most once per ``TOKEN_REFRESH_INTERVAL`` unless ``force``.
-    Without a network there is no call: claude would try for minutes, and the
-    call would count as the one of the interval.
-    True when the token on disk is new afterwards."""
-    global _last_refresh_at
-    if not force and 0 <= time.time() - _last_refresh_at < TOKEN_REFRESH_INTERVAL:
-        return False
-    if not _endpoint_reachable():
-        return False
-    _last_refresh_at = time.time()
-    before = token_expires_at()
-    logger.info("[usage] the access token expired; refreshing it with a short "
-                "claude call")
-    try:
-        subprocess.run(TOKEN_REFRESH_COMMAND, capture_output=True, text=True,
-                       stdin=subprocess.DEVNULL, timeout=TOKEN_REFRESH_TIMEOUT,
-                       cwd=os.path.expanduser("~"))
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        logger.warning(f"[usage] could not refresh the access token: {exc}")
-        return False
-    after = token_expires_at()
-    refreshed = after is not None and after != before and not token_expired()
-    if refreshed:
-        logger.info(f"[usage] access token refreshed, valid until {fmt_epoch(after)}")
-    else:
-        logger.warning("[usage] the access token is still expired after the "
-                       "claude call")
-    return refreshed
-
-
-def fetch_usage_native(timeout=15):
-    """Query the same endpoint ``/usage`` and cclimits use. Returns Usage or None.
-
-    The endpoint reports ``utilization`` as a percentage (0-100).
+    Its format is not documented, so anything unexpected is a RuntimeError that
+    says so, never a guess. Raises ConnectionError when the figures are old:
+    Claude Code keeps the last ones when it gets no answer.
     """
-    token = _read_oauth_token()
-    req = urllib.request.Request(
-        USAGE_ENDPOINT,
-        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        data = json.load(resp)
+    now = time.time() if now is None else now
+    entry = state.get("cachedUsageUtilization") if isinstance(state, dict) else None
+    if entry is None:
+        raise RuntimeError("Claude Code saved no usage figures (is it up to date, and "
+                           "logged in with a subscription?)")
+    unknown = RuntimeError("Claude Code saves its usage in a format that this version "
+                           "of nightshift does not know")
+    fetched = _as_float(entry.get("fetchedAtMs")) if isinstance(entry, dict) else None
+    windows = entry.get("utilization") if isinstance(entry, dict) else None
+    if fetched is None or not isinstance(windows, dict):
+        raise unknown
+    fetched /= 1000
+    if not -CLOCK_SLACK <= now - fetched <= SAVED_MAX_AGE:
+        raise ConnectionError(f"Claude Code got no new usage figures; its last ones are "
+                              f"from {fmt_epoch(fetched)}")
 
     def window(name):
-        w = (data or {}).get(name) or {}
-        return _as_float(w.get("utilization")), parse_iso_epoch(w.get("resets_at"))
+        w = windows.get(name)
+        if w is None:
+            return None, None
+        if not isinstance(w, dict):
+            raise unknown
+        # The plain figure is rounded up to a whole percent.
+        pct = _as_float(w.get("utilization_precise"))
+        if pct is None:
+            pct = _as_float(w.get("utilization"))
+        resets = parse_iso_epoch(w.get("resets_at"))
+        if pct is None or not 0 <= pct < 1000 or (w.get("resets_at") and resets is None):
+            raise unknown
+        if resets is not None and fetched < resets <= now:
+            raise _WindowOver(max(1.0, fetched + SAVED_REUSED_FOR - now))
+        return pct, resets
 
     weekly_pct, weekly_resets = window("seven_day")
     five_pct, five_resets = window("five_hour")
-
     if weekly_pct is None and five_pct is None:
-        return None
-
+        raise unknown
     return Usage(
         weekly_pct=weekly_pct,
         weekly_resets=weekly_resets,
         five_hour_pct=five_pct,
         five_hour_resets=five_resets,
-        source="oauth/usage",
+        source="claude /usage",
+        observed_at=min(fetched, now),
     )
 
 
-def parse_7day_usage(cclimits_output: str):
-    """Extract the 7-day Used percentage from human-readable cclimits output.
+def fetch_usage_claude(timeout=USAGE_TIMEOUT):
+    """Let Claude Code fetch its usage, and read what it saved. Returns a Usage;
+    raises ConnectionError when there was no answer, RuntimeError with the reason
+    for anything else.
 
-    Looks for the block::
-
-        7-Day Window:
-          Used:      41.0%
-
-    Returns float or None.
-    """
-    match = re.search(
-        r"7-Day Window.*?Used:\s+([\d.]+)%",
-        cclimits_output,
-        re.DOTALL | re.IGNORECASE,
-    )
-    return _as_float(match.group(1)) if match else None
+    The exit code and the text of the command do not count: both look fine
+    without a network. Only the time of the saved figures tells."""
+    try:
+        subprocess.run(USAGE_COMMAND, capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL, timeout=timeout,
+                       cwd=os.path.expanduser("~"))
+    except FileNotFoundError:
+        raise RuntimeError("the claude command is not installed") from None
+    except subprocess.TimeoutExpired:
+        raise ConnectionError("Claude Code did not answer in time") from None
+    try:
+        with open(state_path(), encoding="utf-8") as f:
+            state = json.load(f)
+    except FileNotFoundError:
+        state = {}
+    except (OSError, ValueError) as e:
+        raise RuntimeError(f"the state file of Claude Code cannot be read: {e}") from None
+    return parse_saved_usage(state)
 
 
 def cclimits_command():
@@ -278,68 +241,9 @@ def _refuse_old_figures(entry) -> None:
         raise ConnectionError("cclimits has only old figures")
 
 
-def _parse_cclimits_json(output: str):
-    """Parse ``cclimits --claude --json``. Returns Usage or None."""
-    claude = (json.loads(output) or {}).get("claude") or {}
-    _refuse_old_figures(claude)
-    if claude.get("status") not in (None, "ok"):
-        raise RuntimeError(f"cclimits status: {claude.get('status')}")
-
-    def window(name):
-        w = claude.get(name) or {}
-        return _as_float(w.get("used")), parse_iso_epoch(w.get("resets_at"))
-
-    weekly_pct, weekly_resets = window("seven_day")
-    five_pct, five_resets = window("five_hour")
-
-    if weekly_pct is None and five_pct is None:
-        return None
-
-    return Usage(
-        weekly_pct=weekly_pct,
-        weekly_resets=weekly_resets,
-        five_hour_pct=five_pct,
-        five_hour_resets=five_resets,
-        source="cclimits",
-    )
-
-
 def _raise_if_rate_limited(output: str) -> None:
     if any(marker in output for marker in RATE_LIMITED_MARKERS):
         raise RuntimeError("cclimits: usage API rate limited")
-
-
-def fetch_usage_cclimits(timeout=60):
-    """Fallback: shell out to cclimits.
-
-    Prefers ``--json``, which carries reset times for both windows; falls back to
-    scraping the human-readable output for a cclimits too old to support it.
-    Returns Usage or None.
-    """
-    base = cclimits_command()
-
-    result = subprocess.run(
-        [*base, "--claude", "--json"], capture_output=True, text=True, timeout=timeout
-    )
-    _raise_if_rate_limited(result.stdout + result.stderr)
-
-    try:
-        usage = _parse_cclimits_json(result.stdout)
-        if usage:
-            return usage
-    except ValueError:
-        pass  # not JSON - old cclimits, fall through to text scraping
-
-    result = subprocess.run(
-        [*base, "--claude"], capture_output=True, text=True, timeout=timeout
-    )
-    output = result.stdout + result.stderr
-    _raise_if_rate_limited(output)
-
-    weekly = parse_7day_usage(output)
-    if weekly is None:
-        return None
-    return Usage(weekly_pct=weekly, source="cclimits")
 
 
 # A window of at most this many minutes is the short (5-hour) window; a
@@ -424,133 +328,62 @@ def fetch_usage_codex(timeout=60):
         raise RuntimeError(f"cclimits gave no JSON: {detail}") from None
 
 
-def _fetch_codex(attempts):
-    global _rate_limited_retry_after, _usage_unreachable
-    last_error = None
-    for attempt in range(1, attempts + 1):
-        rate_limited = unreachable = False
-        try:
-            usage = fetch_usage_codex()
-            if usage is not None and usage.weekly_pct is not None:
-                return usage
-            if usage is not None:
-                # Only a short window: still enough for the window gates, but
-                # the weekly gate needs a weekly figure.
-                last_error = "cclimits shows no weekly Codex window"
-                return usage
-            last_error = "cclimits shows no Codex usage windows"
-        except ConnectionError as e:
-            last_error = str(e)
-            unreachable = True
-        except (RuntimeError, OSError) as e:
-            last_error = str(e)
-            rate_limited = "rate limited" in last_error
-        if attempt < attempts:
-            logger.warning(f"[usage] Codex lookup failed ({last_error}) - "
-                           f"retry {attempt}/{attempts - 1}")
-            if interruptible_sleep(5 * attempt):
-                return None
-    logger.warning(f"[usage] could not determine Codex usage: {last_error}")
-    _rate_limited_retry_after = 0 if rate_limited else None
-    _usage_unreachable = unreachable
-    return None
+def _codex_usage():
+    usage = fetch_usage_codex()
+    if usage is None:
+        raise RuntimeError("cclimits shows no Codex usage windows")
+    # One with only a short window is still enough for the window gates; the
+    # weekly gate needs a weekly figure.
+    return usage
 
 
 def fetch_usage(attempts=3):
-    """Get a fresh usage snapshot of the current agent's pool.
-
-    Claude: the native endpoint, then cclimits. Codex: cclimits.
-    Returns Usage, or None if every source failed.
+    """Get a fresh usage snapshot of the current agent's pool: from Claude Code
+    itself, for Codex from cclimits.
+    Returns Usage, or None when it cannot be read; then :func:`usage_error`,
+    :func:`usage_unreachable` and :func:`rate_limited_retry_after` say why.
     """
-    global _rate_limited_retry_after, _usage_unreachable
+    global _rate_limited_retry_after, _usage_unreachable, _usage_error
     _rate_limited_retry_after = None
     _usage_unreachable = False
+    _usage_error = None
     from claude_nightshift import agents
 
-    if agents.current_name() == "codex":
-        return _fetch_codex(attempts)
-    last_error = None
-    retry_after = None
-    unreachable = False
+    codex = agents.current_name() == "codex"
+    error = None
     for attempt in range(1, attempts + 1):
-        retry_after = None
-        unreachable = False
-        if token_expired():
-            # An expired token gets 401 or 429, never a reading.
-            refresh_token()
+        wait = 5 * attempt
         try:
-            usage = fetch_usage_native()
-            if usage:
-                return usage
-        except FileNotFoundError:
-            last_error = f"no credentials at {CREDENTIALS_PATH}"
-        except urllib.error.HTTPError as e:
-            last_error = f"usage endpoint HTTP {e.code}"
-            if e.code == 401 and refresh_token():
-                continue
-            if e.code == 429:
-                retry_after = _retry_after_seconds(e.headers)
-                if attempt < attempts:
-                    logger.warning(f"[usage] endpoint rate limited - backing off "
-                                   f"{RATE_LIMITED_BACKOFF}s")
-                    if interruptible_sleep(RATE_LIMITED_BACKOFF):
-                        return None
-                continue
-            unreachable = e.code >= 500
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-            last_error = f"usage endpoint error: {e}"
-            unreachable = True
-        except Exception as e:  # any failure falls through to cclimits
-            last_error = f"usage endpoint error: {e}"
-
-        try:
-            usage = fetch_usage_cclimits()
-            if usage:
-                return usage
-        except Exception as e:  # report and retry
-            unreachable = unreachable or isinstance(e, ConnectionError)
-            detail = f"cclimits error: {e}"
-            last_error = f"{last_error}; {detail}" if last_error else detail
-
+            return _codex_usage() if codex else fetch_usage_claude()
+        except Exception as e:  # whatever it is, the usage is unknown
+            error = e
+            wait = getattr(e, "wait", wait)
         if attempt < attempts:
-            logger.warning(
-                f"[usage] lookup failed ({last_error}) - retry {attempt}/{attempts - 1}"
-            )
-            if interruptible_sleep(5 * attempt):
+            logger.warning(f"[usage] lookup failed ({error}) - "
+                           f"retry {attempt}/{attempts - 1}")
+            if interruptible_sleep(wait):
                 return None
 
-    logger.warning(f"[usage] could not determine usage: {last_error}")
-    _rate_limited_retry_after = retry_after
-    _usage_unreachable = unreachable
+    logger.warning(f"[usage] could not determine usage: {error}")
+    _usage_error = str(error)
+    _usage_unreachable = isinstance(error, ConnectionError)
+    _rate_limited_retry_after = 0 if "rate limited" in _usage_error else None
     return None
 
 
+def usage_error():
+    """Why the last :func:`fetch_usage` failed, or None."""
+    return _usage_error
+
+
 def rate_limited_retry_after():
-    """Did the last :func:`fetch_usage` fail because the endpoint rate limited
-    it (HTTP 429)? Then the seconds it asked to wait (``Retry-After``), or 0
-    when it did not say; None otherwise."""
+    """Did the last :func:`fetch_usage` fail because it was rate limited (HTTP
+    429, for Codex)? Then the seconds to wait, or 0 when that is not known; None
+    otherwise."""
     return _rate_limited_retry_after
 
 
 def usage_unreachable() -> bool:
-    """Did the last :func:`fetch_usage` fail because the usage endpoint could
-    not be reached (network down, DNS, timeout, HTTP 5xx)?"""
+    """Did the last :func:`fetch_usage` fail because there was no answer (network
+    down, a timeout, the service down or busy)?"""
     return _usage_unreachable
-
-
-def _retry_after_seconds(headers) -> float:
-    """``Retry-After`` in seconds: a number of seconds or an HTTP date. 0 when
-    missing or unreadable."""
-    value = (headers or {}).get("Retry-After")
-    if not value:
-        return 0.0
-    try:
-        return max(0.0, float(value))
-    except ValueError:
-        pass
-    try:
-        from email.utils import parsedate_to_datetime
-
-        return max(0.0, parsedate_to_datetime(value).timestamp() - time.time())
-    except (TypeError, ValueError):
-        return 0.0
