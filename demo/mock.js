@@ -85,6 +85,9 @@ function begin() {
   }
   for (const live of runner.tasks) {
     const t = tasks.get(live.task_id);
+    // The rows that it has already are not to come again.
+    const rows = t.runs.get(t.detail.runs[0].id).filter((row) => row.event !== "session");
+    t.at = Math.max(t.at, t.script[rows.length - 1][0]);
     t.run = { id: t.detail.runs[0].id, from: 0, worked: live.worked, began: live.started_at, waits: null, stops: null };
   }
   remembered.set("backlog.last-project", JSON.stringify(answers.start.paths["/api/projects"].recent[0]));
@@ -249,7 +252,7 @@ function finish(t) {
 
 function interrupt(t) {
   const paused = t.run.stops.how === "paused";
-  endRun(t, t.run.stops.how, paused ? 131 : 130);
+  endRun(t, t.run.stops.how, paused ? -130 : 130);
   t.detail.session_kept = true;
   t.task.status = "hold"; // only for move()
   if (!paused) move(t, "queued", null, 0);
@@ -430,8 +433,8 @@ function create(data) {
   const from = answers.fresh.detail.task;
   const renamed = (value) => JSON.parse(JSON.stringify(value).replaceAll(from.id, id).replaceAll(from.project_dir, project));
   const t = add(id, renamed(answers.fresh.detail), {}, { text: "", cut: false }, renamed(answers.finished[from.id]), answers.plays[from.id]);
-  const chosen = Object.fromEntries(["model", "effort", "max_windows", "agent", "decision_mode", "after_task", "base_branch"].map((key) => [key, data[key] || t.task[key]]));
-  Object.assign(t.task, chosen, { title, prompt, description: description || null, created_at: now(), updated_at: now(), priority: Number(data.priority) || 2,
+  const chosen = Object.fromEntries(["model", "effort", "max_windows", "agent", "decision_mode", "after_task", "base_branch", "resume_session"].map((key) => [key, data[key] ?? t.task[key]]));
+  Object.assign(t.task, chosen, { title, prompt, description: description || null, created_at: now(), updated_at: now(), priority: { high: 1, normal: 2, low: 3 }[data.priority] || Number(data.priority) || 2,
     budget: Number(data.budget) || null, use_leftover: Number(data.use_leftover !== false), written_by: null, written_effort: null });
   t.detail.starts_from = t.task.after_task ? find(t.task.after_task).task.branch || `backlog/${t.task.after_task}` : t.task.base_branch;
   t.detail.written = prompt ? "Written by you" : null;
