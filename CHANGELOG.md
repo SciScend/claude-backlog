@@ -30,6 +30,11 @@
 - Without an internet connection the board says that the usage cannot be read and from
   when its figures are. Before, it showed old figures as if they were new, because
   cclimits gives its last ones again.
+- "About the task" in the panel has a row "Starts from": the branch that the task starts
+  from, or started from. It is there before the task runs too, also for a task on hold.
+  Before, the panel showed it only after the start, under "Branch".
+- The board and the panel open also when the repository of a task is gone. Before, one
+  such task was enough for an error instead of the whole board.
 
 ## 0.1.0 - 2026-12-24
 

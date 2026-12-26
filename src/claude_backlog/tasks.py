@@ -31,6 +31,9 @@ __all__ = [
     "runnable",
     "next_queued",
     "waits_for",
+    "branch_name",
+    "start_point",
+    "starts_from",
     "run_now_problem",
     "update",
     "move",
@@ -268,6 +271,57 @@ def waits_for(conn, task) -> dict | None:
     if row is None or is_finished(row):
         return None
     return to_dict(row)
+
+
+def branch_name(task) -> str:
+    """The task's branch, also before its first attempt makes it."""
+    return task["branch"] or f"backlog/{task['id']}"
+
+
+def start_point(conn, task) -> tuple[str, str | None]:
+    """Where a new branch starts: the base branch, or the branch of the task
+    this one starts after, unless that is merged into the base branch already.
+
+    Returns the commit, and the other task's branch when it starts from
+    that (None when it starts from the base branch).
+    """
+    root = task["repo_root"]
+    base = gitops.resolve_commit(root, task["base_branch"] or "HEAD")
+    if not task["after_task"]:
+        return base, None
+    try:
+        before = get(conn, task["after_task"])
+    except TaskError:
+        return base, None
+    if not (before["branch"] and gitops.branch_exists(root, before["branch"])):
+        return base, None
+    tip = gitops.resolve_commit(root, before["branch"])
+    if gitops.is_ancestor(root, tip, base):
+        return base, None
+    return tip, before["branch"]
+
+
+def starts_from(conn, task) -> str | None:
+    """The name of the branch that the task's branch started from, or will start from
+    as things are now ("HEAD" for a detached one). None in a folder without git."""
+    root = task["repo_root"]
+    if not root:
+        return None
+    base = task["base_branch"] or "HEAD"
+    if task["base_commit"]:  # it has started
+        return task["base_ref"] or base
+    if not task["after_task"]:
+        return base
+    try:
+        before = waits_for(conn, task)
+        # The next attempt of the other task makes its branch, or its first commits.
+        if before and not (before["branch"] and gitops.branch_exists(root, before["branch"])
+                           and gitops.resolve_commit(root, before["branch"])
+                           != before["base_commit"]):
+            return branch_name(before)
+        return start_point(conn, task)[1] or base
+    except gitops.GitError:  # the repository or the base branch is gone
+        return base
 
 
 def resting(task, now=None) -> bool:

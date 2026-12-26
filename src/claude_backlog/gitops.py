@@ -206,6 +206,8 @@ def commit_changes(folder, message) -> str:
 
 
 def resolve_commit(repo_root, ref) -> str:
+    if not Path(repo_root).is_dir():
+        raise GitError(f"The repository {repo_root} does not exist any more.")
     return git("rev-parse", "--verify", f"{ref}^{{commit}}", cwd=repo_root)
 
 
@@ -217,7 +219,9 @@ def is_ancestor(repo_root, commit, other) -> bool:
 
 
 def branch_tips(repo_root) -> dict[str, str]:
-    """Every local branch and the commit it points to."""
+    """Every local branch and the commit it points to; none when the repository is gone."""
+    if not Path(repo_root).is_dir():
+        return {}
     out = git("for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads",
               cwd=repo_root, check=False)
     return dict(line.rsplit(" ", 1) for line in out.splitlines() if " " in line)
@@ -262,6 +266,8 @@ def tracked_files(repo_root, commit) -> list[str]:
 
 
 def branch_exists(repo_root, branch) -> bool:
+    if not Path(repo_root).is_dir():
+        return False
     result = subprocess.run(
         ["git", "show-ref", "--verify", "--quiet", f"refs/heads/{branch}"],
         cwd=repo_root,

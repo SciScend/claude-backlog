@@ -777,8 +777,11 @@ tab that needs a fact of another one links to it.
   - the notes the task got while it ran, and whether it has read them;
   - the files that the last attempt changed and read, from nightshift's events;
   - the first lines of the prompt, with a link to its tab;
-  - "About the task": the folder, priority, agent, what it starts after, its
-    files and when it was added;
+  - "About the task": the folder, priority, what it starts after, "Starts from",
+    agent, its files and when it was added. "Starts from" is the branch that the
+    task's branch starts from, or did (section 6, "Tasks on the same project"),
+    also before the task runs; "no branch (detached HEAD)" when the project had
+    none checked out. A folder without git has no such row;
   - the progress notes (`STATE.md`) without the steps, folded;
   - no usage figures. When a task waits, rests or stopped because of a limit, it
     shows the same text as the card and a link **Usage**, which opens that tab.
@@ -2560,6 +2563,12 @@ branches can conflict when both are merged. Five rules handle that:
    branch as usual. Deleting a task clears "start after" on the tasks that
    waited for it. Chains are allowed; a task cannot wait for itself, for a
    task of another repository, or in a circle.
+   "Starts from" in the panel names the branch by this same rule, for the
+   open task only. While the other task is not finished, it names that
+   task's branch also when the branch is not there or has no commits yet,
+   because the next attempt makes it. After the start it names the branch the
+   task really started from (`base_ref`, else `base_branch`), also when
+   that is merged or deleted later.
 3. **Merge check, with no model.** For every finished task whose branch is
    not merged yet, the board checks whether merging it would conflict with
    its base branch, and with the branches of the other finished tasks of

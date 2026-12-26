@@ -1,5 +1,6 @@
 """Tasks on the same project: "start after" and the merge check."""
 
+import shutil
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -774,3 +775,75 @@ def test_what_a_hook_leaves_running_does_not_hold_the_merge(client, conn, repo, 
     hook.write_text("#!/bin/sh\nsleep 3 &\n")
     hook.chmod(0o755)
     assert merge_action(client, one["id"]).status_code == 200
+
+
+# --- "Starts from" in the panel ---------------------------------------------------
+
+
+def starts_from(client, task):  # noqa: F811
+    answer = client.get(f"/api/tasks/{task['id']}")
+    assert answer.status_code == 200
+    return answer.json()["starts_from"]
+
+
+def test_starts_from_is_the_base_branch_chosen_when_it_was_added(client, conn, repo):  # noqa: F811
+    git(repo, "switch", "-q", "-c", "feature")
+    task = tasks.create(conn, "a", repo, status="hold")
+    git(repo, "switch", "-q", "main")
+    assert starts_from(client, task) == "feature"
+
+
+def test_starts_from_the_branch_of_a_task_that_has_not_started(client, conn, repo):  # noqa: F811
+    a = tasks.create(conn, "a", repo, status="hold")
+    b = tasks.create(conn, "b", repo, after_task=a["id"])
+    assert starts_from(client, b) == f"backlog/{a['id']}"
+    # It has started, but has no commits yet: that is not a merged branch.
+    git(repo, "branch", f"backlog/{a['id']}")
+    tasks.set_status(conn, a["id"], "attention", branch=f"backlog/{a['id']}",
+                     base_commit=git(repo, "rev-parse", "main"), attempts=1)
+    assert starts_from(client, b) == f"backlog/{a['id']}"
+
+
+def test_starts_from_the_branch_of_a_finished_task_until_it_is_merged(client, conn, repo):  # noqa: F811
+    a = finished(conn, repo, "a", {"a.txt": "a\n"})
+    b = tasks.create(conn, "b", repo, after_task=a["id"])
+    assert starts_from(client, b) == a["branch"]
+    git(repo, "merge", "-q", "--no-edit", a["branch"])
+    assert starts_from(client, b) == "main"
+
+
+def test_starts_from_the_base_branch_when_the_other_one_is_deleted(client, conn, repo):  # noqa: F811
+    a = finished(conn, repo, "a", {"a.txt": "a\n"})
+    b = tasks.create(conn, "b", repo, after_task=a["id"])
+    git(repo, "branch", "-D", a["branch"])
+    assert starts_from(client, b) == "main"
+
+
+def test_starts_from_what_it_really_started_from(client, conn, repo, plan):  # noqa: F811
+    a = tasks.create(conn, "a", repo)
+    b = tasks.create(conn, "b", repo, after_task=a["id"])
+    foreseen = starts_from(client, b)
+    plan({"exit": 0, "summary": True, "commit": True, "file": "a.txt"},
+         {"exit": 0, "summary": True, "commit": True, "file": "b.txt"})
+    run_queue(make_runner())
+    assert starts_from(client, a) == "main"
+    assert starts_from(client, b) == foreseen == f"backlog/{a['id']}"
+    git(repo, "merge", "-q", "--no-edit", f"backlog/{a['id']}")
+    assert starts_from(client, b) == f"backlog/{a['id']}"
+
+
+def test_starts_from_nothing_without_git_and_from_a_detached_head(client, conn, repo,  # noqa: F811
+                                                                  plain_dir):
+    assert starts_from(client, tasks.create(conn, "a", plain_dir)) is None
+    git(repo, "switch", "-q", "--detach")
+    assert starts_from(client, tasks.create(conn, "b", repo)) == "HEAD"
+
+
+def test_the_panel_opens_when_the_repository_or_the_base_branch_is_gone(client, conn, repo):  # noqa: F811
+    a = finished(conn, repo, "a", {"a.txt": "a\n"})
+    b = tasks.create(conn, "b", repo, after_task=a["id"])
+    git(repo, "branch", "-m", "main", "trunk")
+    assert [starts_from(client, t) for t in (a, b)] == ["main", "main"]
+    shutil.rmtree(repo)
+    assert [starts_from(client, t) for t in (a, b)] == ["main", "main"]
+    assert client.get("/api/state").status_code == 200

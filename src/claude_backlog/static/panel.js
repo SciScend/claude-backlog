@@ -530,6 +530,7 @@ function factsHtml(detail) {
   const { task } = detail;
   const rows = [["Project folder", `<span class="mono">${esc(task.project_dir)}</span>`], ["Priority", PRIORITY_NAMES[task.priority]]];
   if (task.after_title) rows.push(["Starts after", esc(numbered(task.after_task, task.after_title))]);
+  if (detail.starts_from) rows.push(["Starts from", `<span class="mono">${esc(detail.starts_from === "HEAD" ? "no branch (detached HEAD)" : detail.starts_from)}</span>`]);
   rows.push(["Agent", `${esc(AGENT_NAMES[agentOf(task)])}${agentOf(task) === "either" && task.current_agent ? `, now ${AGENT_NAMES[task.current_agent]}` : ""}`]);
   rows.push(["Decisions", DECISION_NAMES[task.decision_mode || state.settings.decision_mode]]);
   if (task.worktree) rows.push(["Worktree", `<span class="mono">${esc(task.worktree)}</span>`]);

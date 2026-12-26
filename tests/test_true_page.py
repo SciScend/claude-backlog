@@ -365,3 +365,31 @@ const how = [];
 Object.getPrototypeOf($("#panel")).scrollIntoView = (o) => how.push(o.behavior);
 await doAction(one, "conflict");
 return how.filter(Boolean);""") == [behavior]
+
+
+# --- "Starts from" in the tab Overview ------------------------------------------------
+
+
+def test_starts_from_is_right_after_starts_after_or_priority(board):  # noqa: F811
+    after, alone, detached, no_git = page(board, """
+const facts = async (more, from) => {
+  change(one, more);
+  board.details[one].starts_from = from;
+  await update(); await open(one, "overview");
+  const names = $$(".facts dt").map((el) => el.textContent);
+  const at = names.indexOf("Starts from");
+  const value = at < 0 ? null : $$(".facts dd")[at];
+  return { names: names.slice(1, 4), value: value && value.textContent,
+    mono: Boolean(value && $(".mono", value)) };
+};
+return [
+  await facts({ after_task: two, after_title: "Task 2" }, `backlog/${two}`),
+  await facts({ after_task: null, after_title: null }, "main"),
+  await facts({}, "HEAD"),
+  await facts({}, null)];""")
+    assert after == {"names": ["Priority", "Starts after", "Starts from"],
+                     "value": f"backlog/{board['ids'][1]}", "mono": True}
+    assert alone == {"names": ["Priority", "Starts from", "Agent"], "value": "main",
+                     "mono": True}
+    assert detached["value"] == "no branch (detached HEAD)"
+    assert no_git["names"] == ["Priority", "Agent", "Decisions"]

@@ -1368,10 +1368,10 @@ class Runner:
         fields = {}
         base_commit = task["base_commit"]
         if not base_commit:
-            base_commit, base_ref = self._base_commit(conn, task)
+            base_commit, base_ref = tasks.start_point(conn, task)
             fields["base_commit"] = base_commit
             fields["base_ref"] = base_ref
-        branch = task["branch"] or f"backlog/{task['id']}"
+        branch = tasks.branch_name(task)
         worktree = task["worktree"] or str(paths.worktree_dir(task["id"]))
         gitops.ensure_worktree(task["repo_root"], branch, worktree, base_commit)
         if branch != task["branch"]:
@@ -1386,29 +1386,6 @@ class Runner:
         cwd = Path(worktree) / (task["subdir"] or "")
         cwd.mkdir(parents=True, exist_ok=True)
         return cwd
-
-    @staticmethod
-    def _base_commit(conn, task) -> tuple[str, str | None]:
-        """Where a new branch starts: the base branch, or the branch of the task
-        this one starts after, unless that is merged into the base branch already.
-
-        Returns the commit, and the other task's branch when it starts from
-        that (None when it starts from the base branch).
-        """
-        root = task["repo_root"]
-        base = gitops.resolve_commit(root, task["base_branch"] or "HEAD")
-        if not task["after_task"]:
-            return base, None
-        try:
-            before = tasks.get(conn, task["after_task"])
-        except tasks.TaskError:
-            return base, None
-        if not (before["branch"] and gitops.branch_exists(root, before["branch"])):
-            return base, None
-        tip = gitops.resolve_commit(root, before["branch"])
-        if gitops.is_ancestor(root, tip, base):
-            return base, None
-        return tip, before["branch"]
 
     def _run_nightshift(self, task_id, cmd, cwd, env, console_log) -> int:
         with open(console_log, "ab") as out:
