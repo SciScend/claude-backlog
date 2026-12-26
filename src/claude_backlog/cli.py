@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -32,6 +33,9 @@ EPILOG = """Examples:
   claude-backlog go --until 07:30
   claude-backlog open
 """
+
+
+TASK_ID_HELP = "the task's id or only its number, for example 141"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -107,13 +111,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--now", action="store_true",
                    help="stop the running tasks too (they go back to the queue)")
     p = sub.add_parser("pause", help="stop one running task now and put it on hold")
-    p.add_argument("task_id")
+    p.add_argument("task_id", metavar="ID", help=TASK_ID_HELP)
     p = sub.add_parser("resume", help="put a paused task back at the top of its priority "
                        "and start the queue if it is idle")
-    p.add_argument("task_id")
+    p.add_argument("task_id", metavar="ID", help=TASK_ID_HELP)
 
     p = sub.add_parser("export", help="print a task as a task file")
-    p.add_argument("task_id")
+    p.add_argument("task_id", metavar="ID", help=TASK_ID_HELP)
     sub.add_parser("report", help="print the latest run report")
     sub.add_parser("template", help="print the prompt template for new tasks")
     return parser
@@ -157,6 +161,17 @@ def _api(method, path, data=None) -> dict:
             f"claude-backlog: the service does not answer on port {port}; it may be "
             "starting or stopping. Try again in a moment."
         ) from None
+
+
+def _task_id(conn, given) -> str:
+    """The id of the task the user named: a number, as the board shows it, becomes
+    the id that ends with it. Anything else is an id already."""
+    if not re.fullmatch("[0-9]+", given):
+        return given
+    row = conn.execute("SELECT id FROM tasks WHERE id LIKE '%-' || ?", (given,)).fetchone()
+    if row is None:
+        raise tasks.NoTask(f"no task with number {given}")
+    return row["id"]
 
 
 # --- commands ----------------------------------------------------------------------
@@ -270,7 +285,7 @@ def cmd_list(args, conn) -> int:
 
 
 def cmd_export(args, conn) -> int:
-    print(tasks.format_task_file(tasks.get(conn, args.task_id)), end="")
+    print(tasks.format_task_file(tasks.get(conn, _task_id(conn, args.task_id))), end="")
     return 0
 
 
@@ -308,13 +323,15 @@ def cmd_stop(args, conn) -> int:
 
 
 def cmd_pause(args, conn) -> int:
-    _api("POST", f"/api/tasks/{args.task_id}/action", {"action": "pause"})
+    task_id = _task_id(conn, args.task_id)
+    _api("POST", f"/api/tasks/{task_id}/action", {"action": "pause"})
     print("Pausing: the task goes on hold in a few seconds.")
     return 0
 
 
 def cmd_resume(args, conn) -> int:
-    result = _api("POST", f"/api/tasks/{args.task_id}/action", {"action": "resume"})
+    task_id = _task_id(conn, args.task_id)
+    result = _api("POST", f"/api/tasks/{task_id}/action", {"action": "resume"})
     print("Resumed: the queue started." if result.get("started")
           else "Back at the top of its priority.")
     return 0

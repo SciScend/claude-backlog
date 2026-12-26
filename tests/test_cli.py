@@ -67,6 +67,52 @@ def test_list_and_export(conn, plain_dir, capsys):
     assert out.startswith("---\ntitle: First\n")
 
 
+def test_export_by_number(conn, plain_dir, capsys):
+    tasks.create(conn, "First", plain_dir)
+    assert cli.main(["export", "first-1"]) == 0
+    by_id = capsys.readouterr().out
+    assert cli.main(["export", "1"]) == 0
+    assert capsys.readouterr().out == by_id
+
+
+@pytest.fixture
+def api_calls(monkeypatch):
+    calls = []
+
+    def api(*args):
+        calls.append(args)
+        return {}
+
+    monkeypatch.setattr(cli, "_api", api)
+    return calls
+
+
+@pytest.mark.parametrize("command", ["pause", "resume"])
+@pytest.mark.parametrize("given", ["first-1", "1"])
+def test_pause_and_resume_by_id_or_number(conn, plain_dir, api_calls, command, given):
+    tasks.create(conn, "First", plain_dir)
+    assert cli.main([command, given]) == 0
+    assert api_calls == [("POST", "/api/tasks/first-1/action", {"action": command})]
+
+
+@pytest.mark.parametrize("command", ["pause", "resume", "export"])
+def test_a_number_matches_only_as_a_whole(conn, plain_dir, api_calls, capsys, command):
+    conn.execute("UPDATE meta SET next_task_number = 11")
+    assert tasks.create(conn, "Step 1", plain_dir)["id"] == "step-1-11"
+    assert cli.main([command, "1"]) == 2
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert err == "claude-backlog: no task with number 1\n"
+    assert api_calls == []
+
+
+@pytest.mark.parametrize("command", ["pause", "resume", "export"])
+def test_help_says_id_or_number(capsys, command):
+    with pytest.raises(SystemExit):
+        cli.main([command, "--help"])
+    assert "the task's id or only its number" in capsys.readouterr().out
+
+
 def test_go_without_the_service(conn, monkeypatch):
     import pytest
 

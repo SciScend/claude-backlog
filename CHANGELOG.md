@@ -22,6 +22,8 @@
   asked for it when a limit was near, which Claude cannot see.
 - That rule is in the prompt of every task, so an unfinished task that was started with the
   old text goes on with a new session once.
+- `claude-backlog pause`, `resume` and `export` also take only the number of the task, as
+  the board shows it: `claude-backlog pause 141`.
 
 ## 0.1.0 - 2026-12-24
 

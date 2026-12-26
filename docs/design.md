@@ -1520,7 +1520,7 @@ start with a different task instead.
 ### Pausing one task
 
 **Pause** on a running card (or in its panel, or `claude-backlog pause
-<id>`) stops that task only, also while nightshift waits out a limit:
+ID`) stops that task only, also while nightshift waits out a limit:
 SIGINT to its nightshift, killed after 30 seconds like Stop now. The
 task goes On hold, marked "Paused by you"; the attempt is not counted, and
 its branch and `STATE.md` keep its progress, as with Stop now. The run goes on with the other tasks, and
@@ -1528,7 +1528,7 @@ ends as usual when nothing is left. The next attempt continues the paused
 session (section 6, "Continuing the session").
 
 **Resume** on the paused card (also on the desktop, or in its panel, or
-`claude-backlog resume <id>`) puts the task at the top of its priority
+`claude-backlog resume ID`) puts the task at the top of its priority
 group in the queue and, when the queue is idle, starts it as Run now
 does. When the queue runs and every slot is taken, the task starts at
 the next free slot. "Add to the queue" puts a paused task back without starting
@@ -2968,6 +2968,11 @@ claude-backlog export ID             write the task as a task file
 claude-backlog report                print the latest run report
 claude-backlog template              print the prompt template (the /backlog skill follows it)
 ```
+
+`pause`, `resume` and `export` take the task's id or only its number, which is unique
+over all projects (`claude-backlog pause 141`). The command line looks up the id in the
+database before it asks the service; the API takes only ids. A number has to match as a
+whole, and with an unknown one the command says so and ends with 2.
 
 `go`, `stop`, `pause` and `resume` use the API of the service that runs on the same
 data folder, and `open` opens its page (section 2, "One service for each data

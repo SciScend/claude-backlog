@@ -588,6 +588,9 @@ claude-backlog template              print the prompt template
 claude-backlog serve [--port N]      run the service in the foreground
 ```
 
+`pause`, `resume` and `export` take the task's id or only its number, the one the
+board shows: `claude-backlog pause 141`.
+
 ### Task files
 
 A task can also be written as a Markdown file with front matter:

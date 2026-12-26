@@ -647,6 +647,9 @@ claude-backlog resume ID         # връща я най-горе в queue и п�
 claude-backlog report            # последния отчет
 ```
 
+На `pause`, `resume` и `export` може да дадеш целия идентификатор на задачата или само
+номера ѝ, който се вижда на дъската: `claude-backlog pause 141`.
+
 Командите `go`, `stop`, `pause`, `resume` и `open` говорят със service-а; ако той не
 работи, получаваш съобщение, че service-ът не работи.
 
