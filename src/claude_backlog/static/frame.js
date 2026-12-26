@@ -116,6 +116,116 @@ function renderMenu() {
   setHtml($("#spend"), `<span>Cost today <strong>${money(state.spend.today)}</strong></span><span>7 days <strong>${money(state.spend.week)}</strong></span>`);
 }
 
+// --- what a control of the menu says next to itself ---------------------------------------
+
+// A change in the menu is confirmed in a balloon at its control, and so is an error
+// (design section 3, "The menu"). One for each control, by its key: the name of the
+// setting, or "away".
+const CONTROLS = { window_limit: "5 hours", keep: "Keep for me", parallel: "Parallel tasks", away: "Start when away" };
+const balloons = {}; // {el, at, error, timer}
+const held = {}; // what a save said while its control was being changed again
+const sentLast = {}; // the number of the last change that was sent
+
+// What is told of a change: the lines, for how many milliseconds, and the reason of an error.
+const saidFor = (ms, ...lines) => ({ lines: lines.filter(Boolean), ms });
+const notSaved = (reason) => ({ lines: ["Not saved", reason], ms: 6000, error: reason });
+
+// Can it be seen: not in the closed menu of the phone, nor behind a dialog.
+function onScreen(el) {
+  if ($("dialog[open]") || !el.getClientRects().length) return false;
+  if (el.closest("#side") && isPhone() && !$("#app").classList.contains("side-open")) return false;
+  const { top, bottom } = el.getBoundingClientRect();
+  const scrolled = el.closest(".side-top");
+  const box = scrolled ? scrolled.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+  return bottom >= box.top && top <= box.bottom;
+}
+
+// Over the control, or under it without room there, inside the menu or the window.
+function placeBalloon({ el, at }) {
+  const gap = 6;
+  const control = at.getBoundingClientRect();
+  const side = at.closest("#side");
+  const { left, right } = side ? side.getBoundingClientRect() : { left: 0, right: innerWidth };
+  el.style.maxWidth = `${Math.min(300, right - left - 2 * gap)}px`;
+  const { offsetWidth: width, offsetHeight: height } = el;
+  const middle = (control.left + control.right) / 2;
+  const over = control.top - gap - height;
+  el.style.left = `${Math.max(left + gap, Math.min(right - gap - width, middle - width / 2))}px`;
+  el.style.top = `${over >= gap ? over : Math.min(control.bottom + gap, innerHeight - gap - height)}px`;
+}
+
+function dropBalloon(key) {
+  if (!balloons[key]) return;
+  clearTimeout(balloons[key].timer);
+  balloons[key].el.remove();
+  delete balloons[key];
+}
+
+const errorAway = (key, reason) => toast(`${CONTROLS[key]}: not saved. ${reason}`, { error: true });
+
+// `at` gives the element that the balloon belongs to.
+function showBalloon(key, at, { lines, ms, error }) {
+  dropBalloon(key);
+  const place = at();
+  if (!onScreen(place)) {
+    if (error) errorAway(key, error);
+    return;
+  }
+  const el = element(`<div class="balloon${error ? " error" : ""}">${icon(error ? "cross" : "tick-circle")}<div>${lines.map((line) => `<p>${esc(line)}</p>`).join("")}</div></div>`);
+  $("#balloons").append(el);
+  balloons[key] = { el, at: place, error, timer: setTimeout(() => dropBalloon(key), ms) };
+  placeBalloon(balloons[key]);
+}
+
+// Keeps the balloons at their controls, after a drawing, a scroll or a new size. One whose
+// control is gone goes too; an error must not get lost.
+function placeBalloons() {
+  for (const [key, balloon] of Object.entries(balloons)) {
+    if (onScreen(balloon.at)) {
+      placeBalloon(balloon);
+      continue;
+    }
+    dropBalloon(key);
+    if (balloon.error) errorAway(key, balloon.error);
+  }
+}
+
+const beingChanged = (key) => key in proposed || Boolean(drag && drag.key === key);
+
+function showHeld(key) {
+  if (!held[key] || beingChanged(key)) return;
+  const { at, told } = held[key];
+  delete held[key];
+  showBalloon(key, at, told);
+}
+
+// Waits for a save and tells at the control how it went; gives whether it worked.
+// `told` makes what is said when it did. Only the last change of a control has a word.
+async function tellAt(key, at, saved, told) {
+  const mine = sentLast[key] = (sentLast[key] || 0) + 1;
+  delete held[key];
+  dropBalloon(key);
+  let result;
+  let worked = true;
+  try {
+    await saved;
+    result = told();
+  } catch (err) {
+    worked = false;
+    result = notSaved(err.message);
+  }
+  if (sentLast[key] === mine) {
+    held[key] = { at, told: result };
+    showHeld(key);
+  }
+  return worked;
+}
+
+function setupBalloons() {
+  addEventListener("resize", placeBalloons);
+  document.addEventListener("scroll", placeBalloons, true);
+}
+
 // --- usage: the two bars and "keep for me" ----------------------------------------------
 
 // When a "keep for me" set by hand leaves less than this many points of the week, the
@@ -217,10 +327,10 @@ function renderKept() {
   $(".kept-sign").hidden = zone.hidden;
   $('[data-mark="keep"]').classList.toggle("manual", kept.manual);
   renderHandle("keep", keepHow(kept));
-  const open = $('[data-limit-open="keep"]');
-  $("strong", open).textContent = keepPct(kept);
-  open.title = keepHow(kept);
-  $("#keep-auto").hidden = !kept.manual || open.hidden;
+  const now = $("#keep-now");
+  $("strong", now).textContent = keepPct(kept);
+  now.title = keepHow(kept);
+  $("#keep-auto").hidden = !kept.manual;
 }
 
 function windowLimitText() {
@@ -268,47 +378,35 @@ let keepMoved = null; // the last value that the handle saved
 
 function renderLimitWarning() {
   if (drag) return; // nothing moves during a drag
-  const form = $('form[data-limit="keep"]');
   const moved = state.settings.keep === keepMoved ? keepMoved : null;
-  const value = proposed.keep ?? saving.keep?.value ?? (form.hidden ? moved : form.value.value || null);
+  const value = proposed.keep ?? saving.keep?.value ?? moved;
   $("#limit-warning").hidden = value == null || !littleRoom(value);
 }
 
-function editLimit(key, open, focus = true) {
-  const form = $(`form[data-limit="${key}"]`);
-  const button = $(`[data-limit-open="${key}"]`);
-  form.hidden = !open;
-  button.hidden = open;
-  renderKept();
-  if (open) {
-    const value = limitSet(key);
-    form.value.value = value == null ? "" : key === "keep" && !keepNow().manual ? Math.round(value) : value;
-    form.value.select();
-  } else if (focus) {
-    button.focus();
-  }
-  renderLimitWarning();
-}
-
-// What the board says after a limit is saved. Call it before saving: it
+// What the balloon says after a limit is saved from the menu. Call it before saving: it
 // compares the new value with the old one.
 function limitSaved(key, value) {
-  if (key === "parallel") return value === 1 ? "One task runs at a time." : `Up to ${value} tasks run at once.`;
-  if (key === "keep") return value == null ? "Keep for me is automatic again." : `${pct1(value)} of the week is kept for you until the weekly reset.`;
-  return value >= 100 ? "The 5 hours have no ceiling." : `No task works with the 5 hours above ${pct1(value)}.`;
+  const text = key === "parallel" ? (value === 1 ? "One at a time" : `Up to ${value} at once`) : MARKS[key].text(value);
+  const more = givesRoom({ [key]: value });
+  if (key === "keep") return saidFor(more ? 4000 : 3000, text, more ? RUN_NOW : keepHow({ manual: true }));
+  return saidFor(more ? 4000 : 1000, text, more && RUN_NOW);
 }
 
 // The settings that give the tasks more room, by the direction in which they do.
 const ROOM_UP = ["window_limit", "budget", "max_windows", "parallel"];
 const ROOM_DOWN = ["keep", "window_margin", "week_margin", "codex_reserve"];
 
-// More room does not start a queue that has stopped.
-function runNowHint(changes) {
+const RUN_NOW = "Press Run now to go on with the queue";
+
+// Do these changes give the tasks more room while the queue has stopped with tasks in it?
+// More room does not start it.
+function givesRoom(changes) {
   const room = Object.entries(changes).some(([key, value]) => value != null
     && ((ROOM_UP.includes(key) && value > limitNow(key)) || (ROOM_DOWN.includes(key) && value < limitNow(key))));
-  const waits = state.runner.state === "idle" && state.tasks.some((t) => t.status === "queued");
-  return room && waits ? " Press Run now to go on with the queue." : "";
+  return room && state.runner.state === "idle" && state.tasks.some((t) => t.status === "queued");
 }
+
+const runNowHint = (changes) => (givesRoom(changes) ? ` ${RUN_NOW}.` : "");
 
 // The saves of the menu go one after the other: the last change is the one that holds.
 let lastSave = Promise.resolve();
@@ -319,38 +417,25 @@ function putLimits(changes) {
   return save;
 }
 
-async function saveLimit(key) {
-  const form = $(`form[data-limit="${key}"]`);
-  if (!form.reportValidity()) return;
-  const value = Number(form.value.value);
-  // Saving the automatic value sets it by hand: from then on it stays.
-  if (value !== state.settings[key]) {
-    const changes = { [key]: value };
-    if (!(await act(putLimits(changes), limitSaved(key, value) + runNowHint(changes)))) return;
-  }
-  editLimit(key, false);
-}
+// Where the balloon of "keep for me" belongs. Without a known value there is no handle.
+const keepPlace = () => [$('[data-mark="keep"]'), $("#keep-auto"), $("#keep-now")].find((el) => !el.hidden);
 
-// "Back to automatic", in the menu.
+// "Back to automatic", in the menu. The new value comes with the state of the board.
 async function keepAutomatic() {
-  if (await act(putLimits({ keep: null }), limitSaved("keep", null))) $('[data-limit-open="keep"]').focus();
+  const saved = putLimits({ keep: null }).then(async () => {
+    const before = state;
+    await refresh();
+    if (state === before) await refresh(); // another reading came in between
+    if (state === before) state.settings.keep = null; // the service does not answer now
+    renderUsage();
+    // The button is gone; the focus stays next to it, when it is not elsewhere by now.
+    if ([document.body, $("#keep-auto")].includes(document.activeElement)) $("#keep-now").focus();
+  });
+  await tellAt("keep", keepPlace, saved, () => saidFor(3000, `Keep for me ${keepPct(keepNow())}`, keepHow(keepNow())));
 }
 
 function setupLimits() {
   $("#keep-auto").addEventListener("click", keepAutomatic);
-  for (const button of $$("[data-limit-open]")) {
-    button.addEventListener("click", () => { if (state) editLimit(button.dataset.limitOpen, true); });
-  }
-  for (const form of $$("form[data-limit]")) {
-    const key = form.dataset.limit;
-    form.addEventListener("submit", (e) => { e.preventDefault(); saveLimit(key); });
-    form.addEventListener("input", renderLimitWarning);
-    form.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation(); // the task's panel stays open
-      editLimit(key, false);
-    });
-  }
 }
 
 // --- the handles on the bars: a move saves by itself ---
@@ -363,10 +448,12 @@ const restTimers = {}; // by the name of the setting
 function renderProposed() {
   renderParallel();
   renderUsage();
+  placeBalloons(); // the warning under the bars moves them
 }
 
 function propose(key, value) {
   proposed[key] = value;
+  dropBalloon(key); // the new value takes its place
   renderProposed();
 }
 
@@ -381,36 +468,40 @@ function cancelMark(key) {
   if (drag && drag.key === key) drag = null;
   delete proposed[key];
   renderProposed();
+  showHeld(key);
 }
 
-// Saves where the handle, or the number of parallel tasks, was left. The same place is no change: saving the automatic
-// value would set it by hand.
+const placeOf = (key) => () => (key === "parallel" ? $("#parallel-step") : key === "keep" ? keepPlace() : $(`[data-mark="${key}"]`));
+
+// Saves where the handle, or the number of parallel tasks, was left. The same place is no
+// change: saving the automatic value would set it by hand.
 async function saveMark(key) {
-  if (!(key in proposed) || (drag && drag.key === key)) return;
+  if (drag && drag.key === key) return;
+  if (!(key in proposed)) {
+    showHeld(key);
+    return;
+  }
   clearTimeout(restTimers[key]);
   const value = proposed[key];
   delete proposed[key];
   if (value === limitSet(key)) {
     renderProposed();
+    showHeld(key);
     return;
   }
-  const changes = { [key]: value };
-  const done = limitSaved(key, value) + runNowHint(changes);
+  const done = limitSaved(key, value);
   const mine = { value };
   saving[key] = mine;
-  const form = $(`form[data-limit="${key}"]`);
-  if (form && !form.hidden) editLimit(key, false, false); // it has the old value
   renderProposed();
-  const saved = putLimits(changes).then((result) => {
+  const saved = putLimits({ [key]: value }).then(() => {
     // Before the board is read again: the handle must not go back until then.
     state.settings[key] = value;
     if (key === "keep") keepMoved = value;
-    return result;
   }).finally(() => {
     if (saving[key] === mine) delete saving[key];
     renderProposed();
   });
-  await act(saved, done);
+  if (await tellAt(key, placeOf(key), saved, () => done)) await refresh();
 }
 
 const inRange = (key, value) => Math.min(100, Math.max(MARKS[key].min, value));
@@ -431,6 +522,7 @@ function setupMark(mark, key) {
       key, x: e.clientX, width: mark.parentElement.getBoundingClientRect().width,
       from: limitShown(key), before: proposed[key],
     };
+    dropBalloon(key);
     renderUsage(); // shows the value
   });
   mark.addEventListener("pointermove", (e) => {
@@ -736,14 +828,25 @@ function setupHeader() {
     e.preventDefault();
     goToQueue();
   });
-  for (const button of $$("[data-away]")) button.addEventListener("click", () => { if (state) toggleAway(); });
+  for (const button of $$("[data-away]")) button.addEventListener("click", () => { if (state) toggleAway(button); });
   setupRunControls();
 }
 
-function toggleAway() {
+// `button`: the one that was pressed, which has the balloon. Without it, from Cmd/Ctrl+K,
+// the answer is a message.
+async function toggleAway(button = null) {
   const on = !state.settings.away_enabled;
-  return act(api("PUT", "/api/settings", { away_enabled: on }), on ? "The queue will start when you are away."
-    : "The queue will not start by itself.");
+  const saved = api("PUT", "/api/settings", { away_enabled: on });
+  if (!button) {
+    dropBalloon("away"); // it may say the opposite
+    await act(saved, on ? "The queue will start when you are away." : "The queue will not start by itself.");
+    return;
+  }
+  const shown = saved.then(() => {
+    state.settings.away_enabled = on; // before the board is read again
+    renderHeader();
+  });
+  if (await tellAt("away", () => button, shown, () => saidFor(1000, on ? "On" : "Off"))) await refresh();
 }
 
 // --- run controls ----------------------------------------------------------------------------
@@ -806,6 +909,7 @@ function renderFrame() {
   renderHeader();
   renderNotices();
   renderStrip();
+  placeBalloons();
 }
 
 // The menu on the phone.
@@ -814,10 +918,12 @@ function openSide(open) {
   $("#side-back").hidden = !open;
   if (open) $(".side-close").focus();
   else if ($("#side").contains(document.activeElement)) $(".menu-open").focus();
+  placeBalloons();
 }
 
 function setupFrame() {
   setupTheme();
+  setupBalloons();
   setupLimits();
   setupParallel();
   for (const mark of $$("[data-mark]")) setupMark(mark, mark.dataset.mark);

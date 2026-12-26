@@ -6,6 +6,8 @@ task), "error" (an error result), "limit" (Claude's usage limit message,
 FAKE_CLAUDE_LIMIT, as the error result), "garbage" (output that is not JSON),
 "old" (an answer to "initialize" without models), "hang" (no answer at all).
 FAKE_CLAUDE_MODELS: a JSON list of models for that answer, instead of MODELS.
+FAKE_CLAUDE_USAGE: the "modelUsage" of an "ok" answer as JSON, instead of USAGE;
+"none" leaves it out.
 FAKE_CLAUDE_PID: a file to write the process id to.
 FAKE_CLAUDE_ARGS: a file to write the arguments, the working folder and
 the request (standard input) to, as JSON.
@@ -27,6 +29,8 @@ MODELS = [
     {"value": "claude-opus-5-5", "resolvedModel": "claude-opus-5-5",
      "displayName": "Opus 5.5", "description": "For complex work", "overflow": True},
 ]
+
+USAGE = {"claude-sonnet-5-6": {"outputTokens": 900}}
 
 args = sys.argv[1:]
 if os.environ.get("FAKE_CLAUDE_PID"):
@@ -79,7 +83,9 @@ if "<description>" in request:
 if mode == "blocking":
     questions = [{"question": "Which database?", "assumption": "SQLite.",
                   "blocking": True}]
+usage = os.environ.get("FAKE_CLAUDE_USAGE")
 print(json.dumps({
+    **({} if usage == "none" else {"modelUsage": json.loads(usage) if usage else USAGE}),
     "is_error": False,
     "subtype": "success",
     "structured_output": {

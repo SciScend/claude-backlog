@@ -460,7 +460,7 @@ Which cards belong together must be visible at a look, across the columns.
     itself one second after the last click, so several clicks are one save; until
     then the number is in the brand color, and Escape puts the saved one back.
   - A higher number lets a running queue start the next task at once; an idle queue
-    stays idle, and the message says to press Run now. A lower one stops no task.
+    stays idle, and the balloon says to press Run now. A lower one stops no task.
 - **Two usage bars**, "5 hours" and "Week": the used percentage right after the
   name, above the filled part ("Week 41%"), when the window resets at the right,
   and the bar with a handle for its common limit. Hovering "Week 41%" says "Used
@@ -489,7 +489,7 @@ Which cards belong together must be visible at a look, across the columns.
   Enter or when the handle loses the focus. Escape during a drag, or before the
   keys are saved, puts it back to the saved value and saves nothing. A handle
   left at the old value saves nothing either. When saving fails, the handle goes
-  back and the board shows the error. A drawing of the board after a server event
+  back and the balloon over it says why. A drawing of the board after a server event
   does not move a handle that is dragged, or whose value is not saved yet. At 100
   (no ceiling) it stays visible at the end of the bar, so it can be dragged back.
   On the phone the rows are higher, so a finger can take it.
@@ -506,15 +506,14 @@ Which cards belong together must be visible at a look, across the columns.
   them can be seen, and have two colours, one of which stands out from the empty
   track and from every colour of the filled part.
 - **Keep for me 43%**, one number, at the right under the stripes, with a small
-  striped square before it as their legend. A click opens an input in place (Enter
-  saves, Esc leaves it); saving sets the value by hand. Hovering it (or the
-  handle) says "Automatic, goes down about 14% a day" or "Set by you until the
+  striped square before it as their legend. It is only a text: the handle or
+  Settings changes the value. Hovering it (or the handle) says "Automatic, goes down about 14% a day" or "Set by you until the
   weekly reset". While it is set by hand, a small button with only an icon (a
   round arrow, "Back to automatic") stands left of the square; the text does not
   move when it appears. With 0% kept there are no stripes and no square, and the
   handle is at the right end. Without a reading of the usage an automatic value is
-  not known: "-", and no handle. While the value is changed, here or in Settings,
-  a warning appears under the field when it leaves the tasks under 10 points of the
+  not known: "-", and no handle. While the value is changed, with the handle or in
+  Settings, a warning appears under it when it leaves the tasks under 10 points of the
   week: "Tasks get almost no room until the weekly reset." It does not block
   saving. After a move of the handle, which saves at once, it stays for as long as
   that value holds.
@@ -523,6 +522,36 @@ Which cards belong together must be visible at a look, across the columns.
 - **Cost of the tasks**, under the limits and quieter: today and in the last 7
   days. It is no limit; a click opens Statistics, which says what it is.
 - The theme, and the button for Cmd/Ctrl+K.
+
+**What a change in the menu says** is in a balloon next to the control, not in a
+message at the bottom right, which is at the other end of the screen. It looks like
+the value over a handle, moves nothing, and lets clicks through. It is over the
+control, or under it where there is no room, and never outside the menu or the
+window; a long text goes on to the next line.
+
+| Control | Saved, with the icon of a tick | For |
+|---|---|---|
+| The handle on "5 hours" | "Never above 80%" | 1 s |
+| The handle on "Week", "Back to automatic" | "Keep for me 30%" and under it "Set by you until the weekly reset" or "Automatic, goes down about 14% a day" | 3 s |
+| Parallel tasks | "Up to 3 at once" or "One at a time" | 1 s |
+| Start when away, also in the header | "On" or "Off" | 1 s |
+
+- When the change gives the tasks more room, the queue is idle and tasks wait in it,
+  the second line is "Press Run now to go on with the queue", and it stays for 4 s.
+- When saving fails, the balloon is red, says "Not saved" and the reason, and stays
+  for 6 s. The control shows the saved value again.
+- When the control cannot be seen (the menu on the phone was closed, or a dialog is
+  open), an error is a message at the bottom right, with the name of the control; a
+  success says nothing. The same goes for a balloon whose control disappears.
+- The next change of the same control takes the old balloon away at once. When a save
+  ends while its control is being changed again, its balloon waits: a new save makes
+  it out of date, and it is shown when the change is taken back.
+- "Back to automatic" waits for the new automatic value. When that is not known, there
+  is no handle and the balloon is at "Keep for me -".
+- A drawing of the board neither hides a balloon nor shows it again; it only keeps it
+  at its control. Screen readers are told what it says (`aria-live`).
+- Messages at the bottom right stay for everything else: the board, the List, a task,
+  Settings, Run now and Stop, and "Start when I am away" from Cmd/Ctrl+K.
 
 A percentage that comes from splitting the usage between me and the tasks is an
 estimate and has a tilde directly before it, here and everywhere else ("~4% of
@@ -537,7 +566,8 @@ and have none.
   List, the Inbox and Live runs. "/" goes to it, Escape empties it.
 - **Start when away**, on or off with one click: start the queue when I am away. Its
   tooltip says after how many minutes, or that this desktop does not tell when I
-  am away. Off is for days when I want to keep the week for myself.
+  am away. Off is for days when I want to keep the week for myself. A balloon at the
+  button confirms it (see "The menu").
 - **Run now**, with a small menu: until the queue is empty or a limit is reached
   (default), or "until HH:MM" (no new task starts after that time). This is the
   "I am leaving" button.
@@ -610,7 +640,8 @@ The page never shows something old, or a part, as if it were new and whole.
 - **The usage** that cannot be read again keeps its last figures, and an amber line
   under the bars says from when they are and why they cannot be read now
   (`value_at` in `/api/state` is the time of the last good reading, `read_at` that of
-  the last attempt). The line on the phone has the word "old"; Codex's line says the
+  the last attempt). Without a network the reason is "no answer from the usage
+  service (is this computer online?)". The line on the phone has the word "old"; Codex's line says the
   same as the amber one. A window whose reset has passed says "reset was 14:05".
 - **Statistics** that cannot be read show the error in place of the figures of another
   period or project, and above those of the chosen one.
@@ -729,7 +760,8 @@ tab that needs a fact of another one links to it.
   - for a task that has not started, the files it shares with other unmerged
     tasks, with "Start after it";
   - `SUMMARY.md` rendered, when there is one, without what the Choices tab shows.
-    What only I can do ("## Only you can do") stays here. A report, here and in
+    What only I can do ("## Only you can do") and what is left open ("## Left
+    open") stay here. A report, here and in
     the other places, neither leads away from the board nor loads anything: a web
     link opens in a new tab, a link to a file is text with its path, and an image
     is a link (one that is in the report itself, as `data:`, is shown);
@@ -741,18 +773,28 @@ tab that needs a fact of another one links to it.
   - the branch: name, base commit, number of commits, the merge check (which
     branches it conflicts with, and in which files) with "Update with Claude" or
     "Combine with Claude", and the command to merge by hand (section 6, "After a
-    task");
+    task"). When the branch is deleted, one line says so and what became of its
+    commits ("The branch is deleted; its commits are in main."), and the commits are
+    still listed (section 6, "A deleted branch");
   - the notes the task got while it ran, and whether it has read them;
   - the files that the last attempt changed and read, from nightshift's events;
   - the first lines of the prompt, with a link to its tab;
-  - "About the task": the folder, priority, agent, what it starts after, its
-    files and when it was added;
+  - "About the task": the folder, priority, what it starts after, "Starts from",
+    agent, its files and when it was added. "Starts from" is the branch that the
+    task's branch starts from, or did (section 6, "Tasks on the same project"),
+    also before the task runs; "no branch (detached HEAD)" when the project had
+    none checked out. A folder without git has no such row;
   - the progress notes (`STATE.md`) without the steps, folded;
   - no usage figures. When a task waits, rests or stopped because of a limit, it
     shows the same text as the card and a link **Usage**, which opens that tab.
     When its own limits stopped it, the link is to **Settings**, where they can be
     raised.
-- **Prompt**: the title and the prompt, editable while the task is not running.
+- **Prompt**: the title and the prompt, editable while the task is not running. Right
+  under the prompt one line says who wrote it: "Written by Opus 5.6, medium effort",
+  the same with ", edited by you" once I changed its text, or "Written by you"
+  (section 5, "Who wrote the prompt"). It is there in every state, but not while Claude
+  writes the prompt or while there is none after a failed draft. The cards, List and
+  Overview do not show it.
 - **Settings**: everything else that can be set for the task, in two groups:
   - **Task**: folder, "start after"; agent, model and effort on one line; priority,
     decisions ("Decide itself" or "Stop and ask me") and "Continue the previous
@@ -773,7 +815,8 @@ tab that needs a fact of another one links to it.
   - **Note to the task**, while it runs (section 6, "Notes to a running task");
     Send does nothing while a note is on its way.
 - **Changes**: the number of lines added and removed, the changed files, and the
-  diff of the chosen one with its line numbers.
+  diff of the chosen one with its line numbers. It shows the same after the branch is
+  deleted; when the commits are not in git any more, it says that in words.
 
 ### Model and effort
 
@@ -1136,6 +1179,13 @@ and its reset time, come from nightshift's limit helpers
 own. A task left drafting when the service stopped is drafted again when
 it starts.
 
+The draft also records its author (section 5, "Who wrote the prompt"). The setting may
+be only an alias or empty, so the model comes from `modelUsage` in Claude's JSON answer,
+whose keys are full names. If it has several, it is the one of the family that was asked
+for, else the one with the most `outputTokens`; if it is missing or not as expected, the
+setting, and with an empty setting only "Claude". That never fails a draft. The effort is
+the setting `draft_effort`; an empty one is left out.
+
 The card says how many questions there are; the panel's Overview and the Inbox
 list them, each with its assumption and an answer field. Answering is optional and needs no new call to Claude: the
 answered questions are added to the end of the prompt in a short
@@ -1490,7 +1540,7 @@ start with a different task instead.
 ### Pausing one task
 
 **Pause** on a running card (or in its panel, or `claude-backlog pause
-<id>`) stops that task only, also while nightshift waits out a limit:
+ID`) stops that task only, also while nightshift waits out a limit:
 SIGINT to its nightshift, killed after 30 seconds like Stop now. The
 task goes On hold, marked "Paused by you"; the attempt is not counted, and
 its branch and `STATE.md` keep its progress, as with Stop now. The run goes on with the other tasks, and
@@ -1498,7 +1548,7 @@ ends as usual when nothing is left. The next attempt continues the paused
 session (section 6, "Continuing the session").
 
 **Resume** on the paused card (also on the desktop, or in its panel, or
-`claude-backlog resume <id>`) puts the task at the top of its priority
+`claude-backlog resume ID`) puts the task at the top of its priority
 group in the queue and, when the queue is idle, starts it as Run now
 does. When the queue runs and every slot is taken, the task starts at
 the next free slot. "Add to the queue" puts a paused task back without starting
@@ -1888,6 +1938,7 @@ tasks began.
 | `after_task` | the task this one starts after, or empty (section 6, "Tasks on the same project"); fixed as `base_branch` is |
 | `base_ref` | the branch `base_commit` was taken from when it is not the base branch: the branch of the task this one starts after; empty otherwise |
 | `merge_ref` | for a task made by "Update with Claude" or "Combine with Claude": the branch it merges into its own branch (the base branch, or the other task's branch); empty otherwise |
+| `kept_base`, `kept_tip` | the first and the last commit of the task's branch (full hashes), for when the branch is deleted (section 6, "A deleted branch"); written together, empty when nothing is recorded |
 | `branch`, `worktree` | `backlog/<id>` and `~/.local/share/claude-backlog/worktrees/<id>`, once created |
 | `status` | `drafting`, `hold`, `queued`, `running`, `done`, `attention`, `archived` |
 | `archived_from` | the status the task had when it was archived (schema 28): only one that was `done` lets the tasks after it start |
@@ -1908,6 +1959,8 @@ tasks began.
 | `rest_until` | when a task whose weekly budget is spent, or whose model is at its weekly limit, may try again, or empty |
 | `paused` | 1 when I paused the task (section 4, "Pausing one task"). The runner sets it, and a move to the queue clears it |
 | `attempts` | attempts counted in this round (section 6, "A new round"); not a limit |
+| `written_by`, `written_effort` | the model that wrote the prompt and its effort ("Who wrote the prompt", below); without a model I wrote it |
+| `prompt_edited` | 1 when I changed the prompt after `written_by` wrote it |
 | `created_at`, `updated_at`, `finished_at`, `seen_at` | `seen_at` drives the "new" mark |
 
 Schema 27 (2026-12-24) dropped the columns that nothing used any more: `spend`,
@@ -1920,6 +1973,15 @@ Schema 28 (2026-12-24) added `archived_from`; for a task archived before that, i
 `done` when its last attempt was. It also fills `paused` once more from the notes,
 since nothing kept that column up to date in schema 27, and begins a new round for the
 tasks on hold or in the queue that still had the round of a finished one.
+
+Schema 29 (2026-12-26) added `written_by`, `written_effort` and `prompt_edited`. An older
+prompt that a draft wrote (the task has a `description`, a prompt and `questions`, which a
+finished draft always sets) is by `claude`, a task with `merge_ref` by `claude-backlog`,
+and the others by me. Whether they were edited is not known.
+
+Schema 30 (2026-12-26) added `kept_base` and `kept_tip`. The migration leaves them empty,
+because it must not depend on git or on whether the repositories are there. The service
+fills them when it starts (section 6, "A deleted branch").
 
 **runs**: one row per attempt; a task has at most one that is open (without
 `ended_at`), which a unique index ensures: `task_id`, `started_at`, `ended_at`,
@@ -1965,6 +2027,29 @@ unfinished task keeps its place, so a high-priority one is picked up again
 first, in the same run too (when its rest is over, for example). There are
 no turns: a task works until it is done or its windows are used up (section
 4, "How long a task may work").
+
+### Who wrote the prompt
+
+A weak result can come from a prompt that a weak model wrote, or one at a low effort. So a
+task keeps the author of its prompt, which has nothing to do with the model and effort that
+do the task:
+
+- a draft records its own (section 3, "New task form"), and is not edited;
+- `claude-backlog add` records what `--written-by` and `--written-effort` say. Without
+  `--written-by` the prompt is mine: the command does not guess from its environment. An
+  effort without a model is not kept;
+- a task of "Update with Claude" or "Combine with Claude" has a ready prompt, by
+  `claude-backlog`;
+- everything else, also the prompt I write after a failed draft, is mine.
+
+`prompt_edited` is set when I save a prompt that differs from the one before in more than
+the ends of the lines and the space around the text, if the prompt has another author.
+A new title or setting does not count, nor do the answers to the questions of the draft,
+which the board adds to the prompt.
+
+The service puts the line of the panel together: "claude-opus-5-6" is "Opus 5.6",
+"claude-sonnet-5" "Sonnet 5" and "sonnet" "Sonnet", without "[1m]" and a date at the end.
+A name it does not know is shown as it is.
 
 ### The list of steps
 
@@ -2293,6 +2378,10 @@ Migrate every call in src/api/ from the v1 client to the v2 client. ...
 
 `decisions` is `auto` or `ask`; without it the setting holds.
 
+`written-by`, `written-effort` and `prompt-edited: yes` say who wrote the prompt ("Who
+wrote the prompt", above), so that it is still known after an export and an import. A file
+without them has a prompt of mine.
+
 Fields of older task files (`window-budget`, `window-limit`, `spend`,
 `threshold`, `next-threshold`) are read and ignored. In a file with
 `max-attempts`, `max-windows` is per attempt (2 when it is missing), and
@@ -2442,7 +2531,9 @@ A new round keeps the branch and the worktree. So **the project, the base
 branch and "start after" are fixed as long as the task has a branch** (or a counted
 attempt, outside git), not only while `attempts` is above 0: otherwise the next merge
 would bring other work into the new base branch, or the task would go on in the old
-repository. Delete the branch is the way to begin anew. The API gives this as `fixed`,
+repository. Delete the branch is the way to begin anew: it empties `branch`,
+`base_commit` and `base_ref`, but of a merged task not what is recorded of its work ("A
+deleted branch", below). The API gives this as `fixed`,
 and the page offers the fields and "Start after it" by it. The one exception is a
 "start after" that waits in vain (below), which can be taken out.
 
@@ -2528,6 +2619,12 @@ branches can conflict when both are merged. Five rules handle that:
    branch as usual. Deleting a task clears "start after" on the tasks that
    waited for it. Chains are allowed; a task cannot wait for itself, for a
    task of another repository, or in a circle.
+   "Starts from" in the panel names the branch by this same rule, for the
+   open task only. While the other task is not finished, it names that
+   task's branch also when the branch is not there or has no commits yet,
+   because the next attempt makes it. After the start it names the branch the
+   task really started from (`base_ref`, else `base_branch`), also when
+   that is merged or deleted later.
 3. **Merge check, with no model.** For every finished task whose branch is
    not merged yet, the board checks whether merging it would conflict with
    its base branch, and with the branches of the other finished tasks of
@@ -2644,6 +2741,43 @@ that text as `unsaved`, and does it only for a request that has the same text as
 `discard`: when something else is there by then, it asks again. The check is
 `gitops.unsaved`, the same as for the commit at the end of an attempt.
 
+### A deleted branch
+
+A merged branch can be deleted, with `git branch -d` or with Delete the branch, and the
+task still shows its commits, files and diff, and that it is merged. For this the task
+keeps the commit its branch started from and the last one (`kept_base`, `kept_tip`).
+Backlog keeps no refs or tags for them: the commits of a merged branch are in the base
+branch.
+
+- **As long as the branch exists, it is the truth**, and the recorded pair is not looked
+  at. `conflicts.work` is the one place that chooses between the two.
+- **It is recorded** after every attempt; before a merge from the board; before Delete
+  the branch; and when the service reads the tips of the branches for an answer and one
+  is not at the recorded commit (a commit or a merge by hand). It writes only what
+  differs, and changes neither `updated_at` nor `revision`, so reading the board twice
+  writes nothing and the page does not refresh because of it. A commit made by hand is
+  not known when the branch is deleted before the board was read again.
+- **When the service starts** it records the pair for every task whose branch still
+  exists, also the finished and archived ones, in all projects. A repository that is
+  missing or broken is left out. The log says how many tasks have their commits recorded,
+  and how many have a branch that was not found.
+- **Delete the branch** keeps the pair of a merged task and empties that of one that is
+  not merged: the question before it says that those commits are lost. The project can be
+  changed after it, and another repository empties the pair too.
+- **Whether it is merged** is asked in the same way as with a branch: is the last commit
+  in the base branch? `base_branch` stays after Delete the branch.
+- **A new branch** begins with an empty history: the runner overwrites the pair when it
+  makes the branch, so the old work is never shown as a part of the new one.
+- **What needs a real branch** does not use the pair: Merge and its command, "Update with
+  Claude", "Combine with Claude", the check for conflicts, "start after" and the files in
+  `claude-backlog list -C`. A deleted branch is not "Not merged" on the board.
+
+The panel says what became of the commits: they are in the base branch; they are not in
+it; there were none; they were not recorded, because the branch was deleted before the
+service saw it; or they are not in git any more (after a squash or rebase merge git
+removes them some time after the branch). When the repository cannot be read, it says
+that instead.
+
 ### Deciding or asking
 
 Every task has a mode for its decisions (`tasks.decision_mode`; empty: the setting of
@@ -2733,9 +2867,13 @@ This is an unattended run. Nobody will answer questions or approve anything.
 - The work may take several sessions: your context is compacted when it
   fills up, and the task is resumed after usage limits. Do not stop early
   or cut corners to finish within one session.
-- Keep {task-dir}/STATE.md current as you work. If you hit a session or
-  usage limit, or are about to, first record the exact progress there: what
-  is done, what is half done, and the next step, so the work can be resumed.
+- Keep {task-dir}/STATE.md current: this session can be stopped at any time
+  without warning, and the next one may know only what is written there.
+  After each step and before every long operation (a build, a long test run,
+  agents), record the exact progress: what is done, what is half done, and
+  the next step. Chain this to a command of the step, such as its check or
+  commit, or write it together with the start of the long operation; do not
+  use a turn only for it.
 - Near the top of {task-dir}/STATE.md keep the list of your steps; the board
   shows it to the user. Write it before you change anything else:
 
@@ -2786,14 +2924,23 @@ This is an unattended run. Nobody will answer questions or approve anything.
   and counts more. Say in STATE.md what you did about it.
 - Before you finish, check every completion criterion of the task (its
   "Done when" section, if it has one) and run the checks one last time.
-- When the task is done, write {task-dir}/SUMMARY.md: what was done, the
-  checks you ran and their results, and problems left open. Do not write a
+- When the task is done, write {task-dir}/SUMMARY.md: what was done, and
+  the checks you ran with their results. Do not write a
   section "Decisions for me". Only if something is left that the user alone
   can do (a password, a login, a service that is down), begin with a short
   section with exactly this heading:
 
   ## Only you can do
   One list item each: what to do, and what of the task waits for it.
+
+  After what was done and the checks, always write a section with exactly
+  this heading, in English also in a report in another language:
+
+  ## Left open
+  One list item each: what of the task is unfinished or not checked, and
+  problems you found but did not fix that need action. If they are many and
+  in a document, the most important ones and a link to it. Do not repeat
+  what is under "Only you can do". "None" if there is nothing.
 
   End with a section with exactly this heading; the board shows it apart:
 
@@ -2843,6 +2990,13 @@ answers questions only in the way described here.
 
 - `STATE.md` carries progress across attempts; nightshift's status file
   carries it across 5-hour windows within one attempt.
+  It is written after each step and before a long operation, not when a limit
+  is near: Claude does not see a limit coming, and Pause and Stop now end the
+  session at once. So a stop loses at most the step it interrupts, also when
+  the session cannot be continued.
+- "Left open" is always there, so I know where to look for what is unfinished,
+  not checked, or found and not fixed. The board does not read it: it is a part
+  of the report in Overview, like "Only you can do".
 - "Choices made" is how the board finds what goes to the Choices tab (section 3, "The
   task's Choices tab").
 - A task that decides itself and has answers of mine, from when it could still ask,
@@ -2886,7 +3040,10 @@ three ways, from most to least help:
    repository has uncommitted changes, the proposal says so and offers to
    commit them first, with the list of files and a proposed message. It
    commits only after my OK, and never as part of the task's prompt. The
-   skill ships with the tool and is installed by `claude-backlog install`.
+   skill ships with the tool and is installed by `claude-backlog install`. It names
+   the author of the prompt: `--written-by` with the exact model ID of the agent, or
+   "claude" or "codex" when the agent does not know it, and `--written-effort` with
+   `$CLAUDE_EFFORT`, which Claude Code sets.
 2. **The board's form** (section 3): a description in my own words, and
    Claude writes the prompt in the background.
 3. **CLI**: `claude-backlog add -C ~/projects/acme-app -p high "prompt"`,
@@ -2917,7 +3074,7 @@ claude-backlog open                  open the board in the browser
 claude-backlog add [-C DIR] [-p high|normal|low] [-t TITLE] [--hold] [--after ID]
                    [-m MODEL] [-e EFFORT] [-w N] [-b PCT] [--agent claude|codex|either]
                    [--use-leftover | --no-use-leftover] [--resume-session yes|no]
-                   [--decisions auto|ask]
+                   [--decisions auto|ask] [--written-by MODEL] [--written-effort LEVEL]
                    PROMPT | FILE | -
 claude-backlog list [-a] [-C DIR]    the queue in run order, plus running and attention;
                                      -a adds done and archived; -C DIR shows the tasks of
@@ -2930,6 +3087,14 @@ claude-backlog export ID             write the task as a task file
 claude-backlog report                print the latest run report
 claude-backlog template              print the prompt template (the /backlog skill follows it)
 ```
+
+`--written-by` and `--written-effort` say which model wrote the prompt (section 5, "Who
+wrote the prompt"). Both are optional, and an empty value is like none.
+
+`pause`, `resume` and `export` take the task's id or only its number, which is unique
+over all projects (`claude-backlog pause 141`). The command line looks up the id in the
+database before it asks the service; the API takes only ids. A number has to match as a
+whole, and with an unknown one the command says so and ends with 2.
 
 `go`, `stop`, `pause` and `resume` use the API of the service that runs on the same
 data folder, and `open` opens its page (section 2, "One service for each data
@@ -3351,6 +3516,18 @@ Decided in review (2026-10-18):
     the number could be changed only in Settings. A row of buttons 1, 2, 3, 4 would need
     one click for every change, but it has a fixed top and looks like the segments. The
     save waits for a second, because a higher number starts a task at once.
+38. **A change in the menu is confirmed next to its control** (2026-12-26), in a
+    balloon, for successes and errors. The messages at the bottom right are at the
+    other end of the screen from the menu, so I had to look away from what I had just
+    changed. A permanent line for it would crowd the menu. The field that "Keep for me"
+    opened is gone: the handle and Settings change the same value, and a third way
+    needed a Save button that nothing else in the menu has (item 35).
+39. **One heading for what is left open** (2026-12-26). The preamble asked only for
+    "problems left open", so every task made up its own heading ("Problems left open",
+    "Not checked", "Open") or none, and I did not know where to look. Now every report
+    has "## Left open", with "None" when there is nothing. Problems that a task found
+    but did not fix belong there too: under the findings they did not look like work
+    that is left. Older reports stay as they are.
 
 ## 15. Other agents (Codex)
 
@@ -3477,14 +3654,23 @@ README). For Codex, [cclimits](https://github.com/cruzanstx/cclimits)
 script) is the source:
 
 ```
-cclimits --codex --json --cached --cache-ttl 60
+cclimits --codex --json
 ```
 
 cclimits asks the installed Codex itself (`codex app-server`, the
 read-only `account/rateLimits/read` call) and falls back to the ChatGPT
 usage endpoint with `~/.codex/auth.json`. Nothing is spent and no
-credentials pass through nightshift. The cache keeps parallel tasks and
-the board's usage bar from starting an app-server every few seconds.
+credentials pass through nightshift. Parallel tasks and the board share
+their readings in the ledger, so an app-server is not started every few
+seconds. The cache of cclimits (`--cached`) is not used: each call of
+cclimits, also one for another agent, renews the time of the whole cache, so
+a figure in it can be hours old and look new.
+
+For the same reason nightshift refuses the old figures that cclimits gives,
+for Claude and for Codex, when it gets no answer itself (`status` is `ok`, with
+`stale_fallback`). Without a network the usage is then unreadable, which the
+board says (section 3, "What is old, cut or failed"), and a run waits as for
+an endpoint that cannot be reached.
 
 What nightshift reads from the `codex` object of the output (cclimits
 1.7.4, 2026-12-10; the output has no documented schema, so a recorded
@@ -3492,7 +3678,7 @@ sample is part of nightshift's tests):
 
 | Field | Use |
 |---|---|
-| `status` = `ok`, or `error` | readable or not |
+| `status` = `ok`, or `error`; `stale_fallback` | readable or not |
 | `primary_window`, `secondary_window`: `used_percent`, `resets_at`, `window_duration_minutes` | the two windows |
 | `limit_reached`, `rate_limit_reached_type` | a limit is reached now |
 

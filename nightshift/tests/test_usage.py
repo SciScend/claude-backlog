@@ -4,6 +4,9 @@ import subprocess
 import time
 import urllib.error
 
+import pytest
+
+from claude_nightshift import cli
 from claude_nightshift import usage as usage_mod
 from claude_nightshift.usage import Usage, parse_7day_usage
 
@@ -93,6 +96,49 @@ def test_fetch_usage_gives_up_with_none(monkeypatch):
     assert usage_mod.fetch_usage(attempts=2) is None
 
 
+# What cclimits 1.7.0 prints for `--claude --json` without a network: the last figures of
+# its cache, with "ok". "resets_in" is a text from when they were read, hours ago; the
+# age counts from the last call of cclimits, whatever it asked for.
+OLD_FIGURES = {"claude": {
+    "status": "ok",
+    "source": "claude_code_oauth",
+    "five_hour": {"used": "10.0%", "remaining": "90.0%",
+                  "resets_at": "2099-12-26T01:40:00+00:00", "resets_in": "3h 56m"},
+    "seven_day": {"used": "17.0%", "remaining": "83.0%",
+                  "resets_at": "2099-12-29T06:00:00+00:00", "resets_in": "3d 8h"},
+    "stale_age_seconds": 14,
+    "stale_fallback": True,
+}}
+
+
+def _only_old_figures(monkeypatch, native_error):
+    def native():
+        raise native_error
+
+    monkeypatch.setattr(usage_mod, "fetch_usage_native", native)
+    monkeypatch.setattr(usage_mod, "cclimits_command", lambda: ["cclimits"])
+    monkeypatch.setattr(usage_mod.subprocess, "run", lambda cmd, **_kwargs:
+                        subprocess.CompletedProcess(cmd, 0, json.dumps(OLD_FIGURES), ""))
+
+
+@pytest.mark.parametrize("native_error", [
+    urllib.error.URLError("Temporary failure in name resolution"),
+    FileNotFoundError(),  # the token is not in a file, so only cclimits asked
+])
+def test_old_figures_of_cclimits_are_not_a_reading(monkeypatch, native_error):
+    _only_old_figures(monkeypatch, native_error)
+    assert usage_mod.fetch_usage(attempts=1) is None
+    assert usage_mod.usage_unreachable()
+
+
+def test_usage_json_says_that_there_is_no_answer(monkeypatch, capsys):
+    _only_old_figures(monkeypatch, urllib.error.URLError("no route"))
+    assert cli.main(["--usage-json"]) == 5
+    data = json.loads(capsys.readouterr().out)
+    assert "no answer" in data["error"] and "online" in data["error"]
+    assert "weekly_pct" not in data
+
+
 # The access token: only Claude Code refreshes it, nightshift asks it to.
 
 
@@ -178,4 +224,15 @@ def test_a_refresh_while_the_clock_was_wrong_does_not_block_the_next(monkeypatch
     monkeypatch.setattr(usage_mod.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
     monkeypatch.setattr(usage_mod, "_last_refresh_at", time.time() + 3 * 86400)
     usage_mod.refresh_token()
+    assert len(calls) == 1
+
+
+def test_without_a_network_no_refresh_is_tried_or_counted(monkeypatch):
+    calls = []
+    monkeypatch.setattr(usage_mod.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    monkeypatch.setattr(usage_mod, "_endpoint_reachable", lambda: False)
+    assert usage_mod.refresh_token() is False
+    assert calls == []
+    monkeypatch.setattr(usage_mod, "_endpoint_reachable", lambda: True)
+    usage_mod.refresh_token()  # at once when the network is back
     assert len(calls) == 1

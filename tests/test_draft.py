@@ -141,3 +141,26 @@ def test_other_failures_are_not_drafted_again(plain_dir, monkeypatch):
     with pytest.raises(draft.DraftError) as caught:
         draft.draft("x", str(plain_dir), "")
     assert caught.value.retry_at is None
+
+
+SONNET, HAIKU = "claude-sonnet-5-6", "claude-haiku-5-5"
+
+
+@pytest.mark.parametrize("usage, asked, writer", [
+    ({SONNET: {"outputTokens": 9}}, "", SONNET),
+    ({HAIKU: {"outputTokens": 900}, SONNET: {"outputTokens": 9}}, "sonnet", SONNET),
+    ({SONNET: {"outputTokens": 9}, HAIKU: {"outputTokens": 900}}, "", HAIKU),
+    ({SONNET: {"outputTokens": 9}, HAIKU: {"outputTokens": 900}}, "opus", HAIKU),
+    ("none", "sonnet", "sonnet"),
+    ("none", "", "claude"),
+    # Not as expected: no reason for the draft to fail.
+    ({}, "sonnet", "sonnet"),
+    ([SONNET], "sonnet", "sonnet"),
+    ({SONNET: None, HAIKU: {"outputTokens": "many"}}, "sonnet", SONNET),
+])
+def test_the_draft_names_the_model_that_wrote_it(plain_dir, monkeypatch, usage, asked,
+                                                 writer):
+    monkeypatch.setenv("FAKE_CLAUDE_USAGE",
+                       usage if usage == "none" else json.dumps(usage))
+    result = draft.draft("x", str(plain_dir), "", asked, "low")
+    assert (result["written_by"], result["written_effort"]) == (writer, "low")

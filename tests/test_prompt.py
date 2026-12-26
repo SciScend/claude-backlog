@@ -85,6 +85,18 @@ def test_every_task_keeps_a_list_of_its_steps():
         assert "Mark everything done" not in text
 
 
+def test_every_task_records_its_progress_before_it_can_be_stopped():
+    for t in (task(), task(worktree="/w/x", branch="backlog/x-1", base_branch="main")):
+        text = build_prompt(t, "/data/tasks/x-1")
+        start = text.index("- Keep /data/tasks/x-1/STATE.md current")
+        rule = " ".join(text[start:text.index("\n- ", start)].split())
+        assert "can be stopped at any time without warning" in rule
+        assert "After each step and before every long operation" in rule
+        assert "what is done, what is half done, and the next step" in rule
+        assert "do not use a turn only for it" in rule
+        assert "or are about to" not in text
+
+
 def test_the_example_in_the_rule_is_read_as_a_list():
     from textwrap import dedent
 
@@ -115,6 +127,25 @@ def test_every_task_reports_its_choices_and_what_only_i_can_do(mode):
         # The board recognizes the choices by their heading, and leaves the rest whole.
         report = decisions.split(dedent(rule[rule.index("  ## Only you can do"):]), False)
         assert "Only you can do" in report.rest and "What you decided" in report.choices
+
+
+@BOTH
+def test_every_task_reports_what_is_left_open_under_one_heading(mode):
+    for t in (task(), task(worktree="/w/x", branch="backlog/x-1", base_branch="main")):
+        text = build_prompt(t, "/data/tasks/x-1", mode=mode)
+        assert text.count("\n  ## Left open\n") == 1
+        assert (text.index("  ## Only you can do\n") < text.index("  ## Left open\n")
+                < text.index("  ## Choices made\n"))
+        assert "problems left open" not in text
+        before, section = text.split("  ## Left open\n")
+        before = " ".join(before[before.index("  ## Only you can do\n"):].split())
+        section = " ".join(section[:section.index("  ## Choices made\n")].split())
+        assert "always write a section with exactly this heading" in before
+        assert "in English also in a report in another language" in before
+        assert "what of the task is unfinished or not checked" in section
+        assert "problems you found but did not fix that need action" in section
+        assert "Do not repeat what is under \"Only you can do\"" in section
+        assert "\"None\" if there is nothing" in section
 
 
 def test_a_task_that_decides_itself_leaves_nothing_to_me():

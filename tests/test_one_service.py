@@ -16,6 +16,7 @@ import urllib.request
 import pytest
 
 from claude_backlog import cli, db, owner, paths, settings, tasks
+from conftest import git
 
 
 def free_port():
@@ -96,6 +97,17 @@ def everything(conn):
     """What a service may not change behind the back of another one."""
     return [tuple(row) for table in ("tasks", "runs", "settings", "forecasts")
             for row in conn.execute(f"SELECT * FROM {table} ORDER BY 1")]
+
+
+def test_the_start_records_the_commits_of_the_older_tasks(serve, conn, repo):
+    task = tasks.create(conn, "x", repo)
+    base = git(repo, "rev-parse", "main")
+    git(repo, "branch", "b")
+    tasks.set_status(conn, task["id"], "archived", branch="b", base_commit=base)
+    service = serve.ready(free_port())
+    now = tasks.get(conn, task["id"])
+    assert (now["kept_base"], now["kept_tip"]) == (base, base)
+    assert "the commits of 1 tasks are recorded, 1 of them now" in service.log.read_text()
 
 
 def test_a_second_service_refuses_and_changes_nothing(serve, conn, repo, plan, calls):

@@ -96,10 +96,16 @@ next agent session will know, so it must stand on its own.
 8. **Add it** after the OK:
 
    ```bash
-   claude-backlog add -C "<project folder>" -t "<title>" -p <priority> - <<'PROMPT'
+   claude-backlog add -C "<project folder>" -t "<title>" -p <priority> \
+     --written-by "<your model ID>" --written-effort "$CLAUDE_EFFORT" - <<'PROMPT'
    <the prompt>
    PROMPT
    ```
+
+   The board shows who wrote the prompt. `--written-by` is your own exact model
+   ID, for example `claude-opus-5-6`; if you do not know it, give `claude` (or
+   `codex` if you are Codex) instead of guessing a version. Leave
+   `"$CLAUDE_EFFORT"` as it is, also when that variable is empty.
 
    Add `--hold` if the user wants it on hold rather than in the queue, and
    `--agent claude|codex|either` if the user chose an agent.

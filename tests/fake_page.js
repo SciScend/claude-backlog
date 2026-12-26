@@ -222,6 +222,8 @@ class Element extends Target {
   showModal() { this.open = true; }
   close(value) { if (value !== undefined) this.returnValue = value; this.open = false; this.dispatchEvent(new Event("close")); }
   getBoundingClientRect() { return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }; }
+  // None for what is not drawn, as in a browser; the style sheets are not read.
+  getClientRects() { return this.isConnected && !this.closest("[hidden]") ? [this.getBoundingClientRect()] : []; }
   getAnimations() { return []; }
   scrollIntoView() {}
   scrollTo() {}

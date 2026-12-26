@@ -365,3 +365,149 @@ const how = [];
 Object.getPrototypeOf($("#panel")).scrollIntoView = (o) => how.push(o.behavior);
 await doAction(one, "conflict");
 return how.filter(Boolean);""") == [behavior]
+
+
+# --- "Starts from" in the tab Overview ------------------------------------------------
+
+
+def test_starts_from_is_right_after_starts_after_or_priority(board):  # noqa: F811
+    after, alone, detached, no_git = page(board, """
+const facts = async (more, from) => {
+  change(one, more);
+  board.details[one].starts_from = from;
+  await update(); await open(one, "overview");
+  const names = $$(".facts dt").map((el) => el.textContent);
+  const at = names.indexOf("Starts from");
+  const value = at < 0 ? null : $$(".facts dd")[at];
+  return { names: names.slice(1, 4), value: value && value.textContent,
+    mono: Boolean(value && $(".mono", value)) };
+};
+return [
+  await facts({ after_task: two, after_title: "Task 2" }, `backlog/${two}`),
+  await facts({ after_task: null, after_title: null }, "main"),
+  await facts({}, "HEAD"),
+  await facts({}, null)];""")
+    assert after == {"names": ["Priority", "Starts after", "Starts from"],
+                     "value": f"backlog/{board['ids'][1]}", "mono": True}
+    assert alone == {"names": ["Priority", "Starts from", "Agent"], "value": "main",
+                     "mono": True}
+    assert detached["value"] == "no branch (detached HEAD)"
+    assert no_git["names"] == ["Priority", "Agent", "Decisions"]
+
+
+# --- who wrote the prompt, in the tab Prompt ------------------------------------------
+
+
+def test_the_line_under_the_prompt_says_who_wrote_it(board):  # noqa: F811
+    by_opus = "Written by Opus 5.6, medium effort"
+    got = page(board, f"""
+const line = async (written, more = {{}}) => {{
+  change(one, more);
+  board.details[one].written = written;
+  await update(); await open(one, "edit");
+  const el = $(".written");
+  const label = $("#edit-form").prompt.parentElement;
+  return el && [el.textContent, el.previousElementSibling === label,
+    el.classList.contains("hint")];
+}};
+return [
+  await line("{by_opus}"),
+  await line("{by_opus}, edited by you"),
+  await line("Written by you"),
+  await line("Written by you", {{ status: "running" }}),
+  await line("<b>x</b>"),
+  await line(null, {{ status: "drafting", prompt: "" }}),
+  await line(null, {{ status: "hold", prompt: "", description: "d",
+    draft_error: "no" }})];""")
+    assert got == [[text, True, False] for text in (
+        by_opus, f"{by_opus}, edited by you", "Written by you", "Written by you",
+        "<b>x</b>")] + [None, None]
+
+
+def test_edited_by_you_is_there_after_save(board):  # noqa: F811
+    assert page(board, """
+board.details[one].written = "Written by Sonnet";
+await update(); await open(one, "edit");
+reply = (method, path, data) => {
+  if (method !== "PATCH") return undefined;
+  change(one, data);
+  board.details[one].written = "Written by Sonnet, edited by you";
+  return {};
+};
+const before = $(".written").textContent;
+type($("#edit-form").prompt, "## Goal\\nAnother one");
+await saveEdit(); await settle();
+return [before, $(".written").textContent];""") == [
+        "Written by Sonnet", "Written by Sonnet, edited by you"]
+
+
+# --- a deleted branch -----------------------------------------------------------------
+
+DELETED = """
+const kept = "a".repeat(40);
+const commit = { sha: "b".repeat(40), subject: "the work", short: "bbb", time: 1 };
+const diff = `diff --git a/a.txt b/a.txt
+--- a/a.txt
++++ b/a.txt
+@@ -1 +1,2 @@
+ x
++y
+`;
+reply = (method, path) => (path.endsWith("/diff") ? { text: diff, cut: false } : undefined);
+const show = async (what, commits, more = {}) => {
+  change(one, { status: "done", merged: what === "merged", commits: commits.length,
+    branch: null, base_commit: null, base_branch: "trunk", kept_base: kept, ...more });
+  Object.assign(board.details[one], { deleted_branch: what, commits, merge: null,
+    files: commits.length ? [{ file: "a.txt", added: 1, removed: 0 }] : [] });
+  await update(); await open(one, "overview");
+  const overview = text("#panel-body");
+  await open(one, "changes");
+  return [overview, text("#panel-body")];
+};
+"""
+
+
+@pytest.mark.parametrize("branch", ["null", '"backlog/x"'])
+def test_the_work_of_a_deleted_branch_is_shown(board, branch):  # noqa: F811
+    (overview, changes), actions = page(board, DELETED + f"""
+const got = await show("merged", [commit], {{ branch: {branch},
+  branch_deleted: Boolean({branch}) }});
+return [got, $$("#panel-actions button").map((b) => b.dataset.action)];""")
+    assert "The branch is deleted; its commits are in trunk." in overview
+    assert "1 commit since aaaaaaaaaa" in overview and "the work" in overview
+    assert "Merged into" not in overview and "git -C" not in overview
+    assert "1 file changed" in changes and "a.txt" in changes and "+y" in changes
+    assert actions[0] == "archive"
+
+
+@pytest.mark.parametrize("what, words", [
+    ("lost", "its commits are not in git any more"),
+    ("unknown", "its commits were not recorded"),
+    ("empty", "it had no commits"),
+    ("no-repository", "cannot be read"),
+])
+def test_what_cannot_be_shown_of_a_deleted_branch_is_said(board, what, words):  # noqa: F811
+    for shown in page(board, DELETED + f'return show("{what}", []);'):
+        assert words in shown
+        assert "No commits yet" not in shown and "No changes yet" not in shown
+        assert "No branch yet" not in shown
+
+
+def test_a_deleted_branch_is_not_offered_for_a_merge(board):  # noqa: F811
+    here, gone, overview = page(board, DELETED + """
+const more = { branch: "b", branch_deleted: false, attempts: 1 };
+await show("unmerged", [commit], more);
+const count = () => state.tasks.filter(isUnmerged).length;
+const here = count();
+const [overview] = await show("unmerged", [commit], { ...more, branch_deleted: true });
+return [here, count(), overview];""")
+    assert (here, gone) == (1, 0)
+    assert "its commits are not in trunk" in overview
+
+
+def test_new_work_replaces_that_of_the_deleted_branch(board):  # noqa: F811
+    _, changes = page(board, DELETED + """
+await show("merged", [commit]);
+reply = (method, path) => (path.endsWith("/diff") ? { text: "", cut: false } : undefined);
+return show(null, [], { branch: "b", base_commit: kept });""")
+    assert "No changes yet." in changes

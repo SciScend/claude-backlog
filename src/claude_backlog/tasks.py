@@ -31,6 +31,10 @@ __all__ = [
     "runnable",
     "next_queued",
     "waits_for",
+    "branch_name",
+    "start_point",
+    "starts_from",
+    "written_line",
     "run_now_problem",
     "update",
     "move",
@@ -80,6 +84,8 @@ PAUSED_NOTE = "paused by you"
 RUNNING = "the task is running; stop it first"
 # For _write: a task that runs is not changed.
 NOT_RUNNING = "AND status != 'running'"
+# The author of a prompt that the board made itself (create's merge_ref).
+OWN_PROMPT = "claude-backlog"
 # Where the user's answers to Claude's questions go in the prompt.
 ANSWERS_HEADING = "## Answers from the user"
 
@@ -270,6 +276,86 @@ def waits_for(conn, task) -> dict | None:
     return to_dict(row)
 
 
+def branch_name(task) -> str:
+    """The task's branch, also before its first attempt makes it."""
+    return task["branch"] or f"backlog/{task['id']}"
+
+
+def start_point(conn, task) -> tuple[str, str | None]:
+    """Where a new branch starts: the base branch, or the branch of the task
+    this one starts after, unless that is merged into the base branch already.
+
+    Returns the commit, and the other task's branch when it starts from
+    that (None when it starts from the base branch).
+    """
+    root = task["repo_root"]
+    base = gitops.resolve_commit(root, task["base_branch"] or "HEAD")
+    if not task["after_task"]:
+        return base, None
+    try:
+        before = get(conn, task["after_task"])
+    except TaskError:
+        return base, None
+    if not (before["branch"] and gitops.branch_exists(root, before["branch"])):
+        return base, None
+    tip = gitops.resolve_commit(root, before["branch"])
+    if gitops.is_ancestor(root, tip, base):
+        return base, None
+    return tip, before["branch"]
+
+
+def starts_from(conn, task) -> str | None:
+    """The name of the branch that the task's branch started from, or will start from
+    as things are now ("HEAD" for a detached one). None in a folder without git."""
+    root = task["repo_root"]
+    if not root:
+        return None
+    base = task["base_branch"] or "HEAD"
+    if task["base_commit"]:  # it has started
+        return task["base_ref"] or base
+    if not task["after_task"]:
+        return base
+    try:
+        before = waits_for(conn, task)
+        # The next attempt of the other task makes its branch, or its first commits.
+        if before and not (before["branch"] and gitops.branch_exists(root, before["branch"])
+                           and gitops.resolve_commit(root, before["branch"])
+                           != before["base_commit"]):
+            return branch_name(before)
+        return start_point(conn, task)[1] or base
+    except gitops.GitError:  # the repository or the base branch is gone
+        return base
+
+
+def _author(written_by, effort=None, edited=False) -> dict:
+    """The columns that say who wrote a prompt. Without a model it is the user, and
+    then there is no effort and nothing to edit."""
+    name = " ".join(str(written_by or "").split()) or None
+    return {"written_by": name,
+            "written_effort": " ".join(str(effort or "").split()) or None
+            if name else None,
+            "prompt_edited": int(bool(name and edited))}
+
+
+def written_line(task) -> str | None:
+    """Who wrote the prompt, in words for the panel; None while there is none."""
+    if task["status"] == "drafting" or not task["prompt"].strip():
+        return None
+    if not task["written_by"]:
+        return "Written by you"
+    line = f"Written by {models.display_name(task['written_by'])}"
+    if task["written_effort"]:
+        line += f", {task['written_effort']} effort"
+    return line + (", edited by you" if task["prompt_edited"] else "")
+
+
+def _same_text(one: str, other: str) -> bool:
+    """Do the texts differ at most in the ends of the lines and the space around?"""
+    def lines(text):
+        return [line.rstrip() for line in text.strip().splitlines()]
+    return lines(one) == lines(other)
+
+
 def resting(task, now=None) -> bool:
     """Does the task rest until its weekly budget, or the weekly limit of its
     model, allows it again?"""
@@ -397,11 +483,13 @@ def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
            status="queued", model=None, effort=None, max_windows=None, budget=None,
            use_leftover=True, base_branch=None, after_task=None,
            description=None, merge_ref=None,
-           resume_session=None, agent=None, decision_mode=None) -> dict:
+           resume_session=None, agent=None, decision_mode=None,
+           written_by=None, written_effort=None, prompt_edited=False) -> dict:
     """A new task. Without a prompt but with a description, the task is
     "drafting" until Claude has written its prompt (see start_draft), and
     ``status`` is where it goes then. ``merge_ref`` is set for a task that
-    resolves a merge conflict: the branch it merges into its own."""
+    resolves a merge conflict: the branch it merges into its own. ``written_by``:
+    the model that wrote the prompt, None for the user."""
     prompt = (prompt or "").strip()
     description = (description or "").strip() or None
     if not prompt and not description:
@@ -422,6 +510,9 @@ def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
         base_branch = info.branch or "HEAD"
     after_task = _clean_after(conn, after_task, None, info.root if info else None,
                               str(project))
+    # The draft names its own author.
+    author = _author((written_by or (OWN_PROMPT if merge_ref else None))
+                     if prompt else None, written_effort, prompt_edited)
     now = db.now()
     with db.transaction(conn):
         task_id = _new_id(conn, title)
@@ -430,9 +521,10 @@ def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
                    base_branch, after_task, status, priority, position, model, effort,
                    max_windows, budget, use_leftover,
                    resume_session, description, draft_target, merge_ref, created_at,
-                   updated_at, agent, decision_mode)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   updated_at, agent, decision_mode, written_by, written_effort,
+                   prompt_edited)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (task_id, title, prompt, str(project),
              info.root if info else None, info.subdir if info else None,
              base_branch if info else None, after_task, status, prio,
@@ -440,7 +532,8 @@ def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
              _clean_max_windows(max_windows), _clean_budget(budget), _flag(use_leftover),
              _choice(resume_session), description, draft_target,
              merge_ref if info else None, now, now, _clean_agent(agent),
-             _clean_decision_mode(decision_mode)),
+             _clean_decision_mode(decision_mode), author["written_by"],
+             author["written_effort"], author["prompt_edited"]),
         )
     return get(conn, task_id)
 
@@ -516,6 +609,8 @@ def _update(conn, task, changes, project) -> None:
             clean.update({column: found for column, found in project.items()
                           if column not in changes})
             value = project["project_dir"]
+            if project["repo_root"] != task["repo_root"]:
+                clean.update(kept_base=None, kept_tip=None)  # they are not in this one
         elif key == "after_task":
             continue  # checked below, once the project is known
         elif value == "":
@@ -528,6 +623,9 @@ def _update(conn, task, changes, project) -> None:
             clean.get("project_dir", task["project_dir"]))
     if "priority" in clean and clean["priority"] != task["priority"]:
         clean["position"] = end_position(conn, task["status"], clean["priority"])
+    if task["written_by"] and "prompt" in clean \
+            and not _same_text(clean["prompt"], task["prompt"]):
+        clean["prompt_edited"] = 1
     if task["draft_error"] and clean.get("prompt"):
         clean["draft_error"] = None  # written by hand instead
         clean["draft_retry_at"] = None
@@ -629,6 +727,23 @@ def _set(conn, task_id, fields, where="") -> bool:
     return cur.rowcount > 0
 
 
+def keep_work(conn, task, base, tip) -> bool:
+    """Record the first and the last commit of the task's branch (design section 6, "A
+    deleted branch"). Only when they differ from those in ``task``, which gets them too,
+    and when the task is still as it was read. The board does not refresh for it: neither
+    ``revision`` nor ``updated_at`` changes. Returns whether it was written."""
+    if (task["kept_base"], task["kept_tip"]) == (base, tip):
+        return False
+    cur = conn.execute(
+        "UPDATE tasks SET kept_base = ?, kept_tip = ? WHERE id = ? AND branch IS ? "
+        "AND base_commit IS ? AND kept_base IS ? AND kept_tip IS ?",
+        (base, tip, task["id"], task["branch"], task["base_commit"], task["kept_base"],
+         task["kept_tip"]))
+    if cur.rowcount:
+        task.update(kept_base=base, kept_tip=tip)
+    return bool(cur.rowcount)
+
+
 def start_draft(conn, task_id) -> dict:
     """Have Claude write the prompt again after a draft failed."""
     task = get(conn, task_id)
@@ -658,7 +773,9 @@ def finish_draft(conn, task_id, result: dict) -> dict | None:
         status = "hold"
     fields = {"prompt": result["prompt"].strip(), "questions": json.dumps(questions),
               "status": status, "draft_error": None,
-              "position": end_position(conn, status, task["priority"])}
+              "position": end_position(conn, status, task["priority"]),
+              **_author(result.get("written_by") or "claude",
+                        result.get("written_effort"))}
     if (result.get("title") or "").strip():
         fields["title"] = result["title"].strip()[:80]
     if not _write(conn, task_id, fields, "AND status = 'drafting'"):
@@ -782,7 +899,8 @@ def delete(conn, task_id) -> None:
 
 FILE_FIELDS = ("title", "project", "priority", "status", "model", "effort",
                "max-windows", "budget", "use-leftover", "resume-session",
-               "base-branch", "after", "agent", "decisions")
+               "base-branch", "after", "agent", "decisions", "written-by",
+               "written-effort", "prompt-edited")
 # Of older task files, when max-windows was per attempt: see _total_windows.
 ATTEMPTS_FIELD = "max-attempts"
 # Fields of older task files: read and ignored.
@@ -841,11 +959,15 @@ def parse_task_file(text: str, default_project=None) -> dict:
         kwargs["status"] = "hold"
     for src, dst in (("model", "model"), ("effort", "effort"),
                      ("budget", "budget"),
-                     ("base-branch", "base_branch"), ("after", "after_task")):
+                     ("base-branch", "base_branch"), ("after", "after_task"),
+                     ("written-by", "written_by"),
+                     ("written-effort", "written_effort")):
         if meta.get(src):
             kwargs[dst] = meta[src]
     if meta.get("use-leftover"):
         kwargs["use_leftover"] = _flag(meta["use-leftover"])
+    if meta.get("prompt-edited"):
+        kwargs["prompt_edited"] = _flag(meta["prompt-edited"])
     windows = _total_windows(meta.get("max-windows"), meta.get(ATTEMPTS_FIELD))
     if windows:
         kwargs["max_windows"] = windows
@@ -870,7 +992,8 @@ def format_task_file(task: dict) -> str:
     for key, field in (("agent", "agent"), ("model", "model"), ("effort", "effort"),
                        ("max-windows", "max_windows"), ("budget", "budget"),
                        ("decisions", "decision_mode"), ("base-branch", "base_branch"),
-                       ("after", "after_task")):
+                       ("after", "after_task"), ("written-by", "written_by"),
+                       ("written-effort", "written_effort")):
         if task.get(field) not in (None, ""):
             value = task[field]
             lines.append(f"{key}: {value:g}" if isinstance(value, float) else
@@ -878,5 +1001,7 @@ def format_task_file(task: dict) -> str:
     lines.append(f"use-leftover: {'yes' if task.get('use_leftover') else 'no'}")
     if task.get("resume_session") is not None:
         lines.append(f"resume-session: {'yes' if task['resume_session'] else 'no'}")
+    if task.get("prompt_edited"):
+        lines.append("prompt-edited: yes")
     lines += ["---", task["prompt"], ""]
     return "\n".join(lines)

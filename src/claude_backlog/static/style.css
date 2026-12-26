@@ -422,6 +422,17 @@ kbd {
   padding: 3px 7px; border-radius: 6px; background: var(--text); color: var(--canvas);
   font-size: var(--t0); font-weight: 500; white-space: nowrap; pointer-events: none;
 }
+/* What a control of the menu says after a change: like the value over a handle, but over
+   the whole page, so that nothing cuts it. frame.js gives it its place. */
+.balloon {
+  position: fixed; z-index: 70; left: 0; top: 0; display: flex; align-items: flex-start; gap: 5px; width: max-content;
+  padding: 4px 8px; border: 1px solid var(--canvas); border-radius: 6px; background: var(--text); color: var(--canvas);
+  box-shadow: var(--shadow-high); font-size: var(--t0); font-weight: 500; line-height: 1.4; overflow-wrap: anywhere;
+  pointer-events: none; animation: arrive 0.12s ease-out;
+}
+.balloon .icon { flex: none; width: 13px; height: 13px; margin-top: 1px; }
+.balloon p + p { font-weight: 400; }
+.balloon.error { border-color: var(--rose-line); background: var(--rose-soft); color: var(--rose); }
 .meter-problem { color: var(--amber); font-size: var(--t1); overflow-wrap: anywhere; }
 
 /* At the right, under the stripes: the button before it appears without moving it. */
@@ -429,14 +440,8 @@ kbd {
 .keep-auto { display: inline-flex; align-items: center; justify-content: center; width: 24px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--brand); }
 .keep-auto:hover { background: var(--hover); }
 .keep-auto svg { width: 13px; height: 13px; }
-.limit-open { padding: 2px 4px; border: 0; border-radius: 5px; background: none;
-  color: var(--text-2); font-size: var(--t1); text-align: right; white-space: nowrap;
-}
-.limit-open:hover { background: var(--hover); color: var(--text); }
-.limit-open strong { color: var(--text); font-weight: 600; }
-.limit-form { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--text); font-size: var(--t1); }
-.limit-form label { flex-direction: row; align-items: center; gap: 6px; flex: 1; white-space: nowrap; }
-.limit-form input { width: 58px; min-height: 26px; padding: 2px 6px; }
+.keep-now { padding: 2px 4px; border-radius: 5px; color: var(--text-2); font-size: var(--t1); white-space: nowrap; }
+.keep-now strong { color: var(--text); font-weight: 600; }
 .limit-warning { color: var(--amber); font-size: var(--t1); line-height: 1.45; }
 
 .codex-line { color: var(--text-2); font-size: var(--t1); overflow-wrap: anywhere; }
@@ -635,8 +640,7 @@ dialog::backdrop { background: var(--backdrop); }
   .select-row { min-height: 44px; font-size: 16px; }
   .select-name small { font-size: var(--t2); }
   .search input { min-height: 38px; }
-  .limit-form input { width: 76px; min-height: 34px; }
-  .limit-open { min-height: 30px; }
+  .keep-now { line-height: 26px; }
   .keep-auto { width: 38px; }
   .keep-auto svg { width: 15px; height: 15px; }
   .link { position: relative; }

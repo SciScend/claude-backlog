@@ -10,6 +10,42 @@
 - "Parallel tasks" in the menu is a number that you change there with - and +, with a
   line under it that says what runs and what waits for a limit. Before, it was a row of
   segments that looked like one more usage bar.
+- A change in the menu ("5 hours", "Keep for me", "Parallel tasks", "Start when away") is
+  confirmed in a balloon next to the control, and an error is told there too, with its
+  reason. Before, both were messages at the other end of the screen. When you give the
+  tasks more room while the queue is stopped, the balloon says to press Run now.
+- "Keep for me" under the bars is a text now. The field that it opened is gone: use the
+  handle on "Week" or Settings.
+- Every task is told to record its progress in `STATE.md` after each step and before every
+  long operation, because it can be stopped at any time without warning. So Pause, Stop now
+  or a limit loses little, also when the next attempt starts a new session. Before, the rule
+  asked for it when a limit was near, which Claude cannot see.
+- The report of every task has a section "Left open", always with this heading: what is
+  unfinished or not checked, and problems that the task found but did not fix. It says
+  "None" if there is nothing. Before, every task chose its own heading, or had none.
+- These two rules are in the prompt of every task, so an unfinished task that was started
+  with the old text goes on with a new session once.
+- `claude-backlog pause`, `resume` and `export` also take only the number of the task, as
+  the board shows it: `claude-backlog pause 141`.
+- Without an internet connection the board says that the usage cannot be read and from
+  when its figures are. Before, it showed old figures as if they were new, because
+  cclimits gives its last ones again.
+- "About the task" in the panel has a row "Starts from": the branch that the task starts
+  from, or started from. It is there before the task runs too, also for a task on hold.
+  Before, the panel showed it only after the start, under "Branch".
+- The board and the panel open also when the repository of a task is gone. Before, one
+  such task was enough for an error instead of the whole board.
+- The tab **Prompt** of a task says who wrote its prompt: "Written by Opus 5.6, medium
+  effort", with ", edited by you" after you change it, or "Written by you".
+  `claude-backlog add` has `--written-by` and `--written-effort` for it, which the
+  `/backlog` skill gives, and task files keep it. Run `claude-backlog install` for the new
+  skill, and restart the service: the database has a new schema.
+- The branch of a merged task can be deleted, with `git branch -d` or "Delete the branch":
+  the task still shows its commits, files and diff, and that it is merged. "Delete the
+  branch" of a task that is not merged forgets them, as before. When git has removed the
+  commits (after a squash or rebase merge), the panel says so. For the older tasks the
+  commits are recorded when the service starts, so restart it before you delete branches:
+  its log then says "the commits of N tasks are recorded".
 
 ## 0.1.0 - 2026-12-24
 

@@ -1,4 +1,5 @@
 import io
+from pathlib import Path
 
 import pytest
 
@@ -65,6 +66,52 @@ def test_list_and_export(conn, plain_dir, capsys):
     cli.main(["export", "first-1"])
     out = capsys.readouterr().out
     assert out.startswith("---\ntitle: First\n")
+
+
+def test_export_by_number(conn, plain_dir, capsys):
+    tasks.create(conn, "First", plain_dir)
+    assert cli.main(["export", "first-1"]) == 0
+    by_id = capsys.readouterr().out
+    assert cli.main(["export", "1"]) == 0
+    assert capsys.readouterr().out == by_id
+
+
+@pytest.fixture
+def api_calls(monkeypatch):
+    calls = []
+
+    def api(*args):
+        calls.append(args)
+        return {}
+
+    monkeypatch.setattr(cli, "_api", api)
+    return calls
+
+
+@pytest.mark.parametrize("command", ["pause", "resume"])
+@pytest.mark.parametrize("given", ["first-1", "1"])
+def test_pause_and_resume_by_id_or_number(conn, plain_dir, api_calls, command, given):
+    tasks.create(conn, "First", plain_dir)
+    assert cli.main([command, given]) == 0
+    assert api_calls == [("POST", "/api/tasks/first-1/action", {"action": command})]
+
+
+@pytest.mark.parametrize("command", ["pause", "resume", "export"])
+def test_a_number_matches_only_as_a_whole(conn, plain_dir, api_calls, capsys, command):
+    conn.execute("UPDATE meta SET next_task_number = 11")
+    assert tasks.create(conn, "Step 1", plain_dir)["id"] == "step-1-11"
+    assert cli.main([command, "1"]) == 2
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert err == "claude-backlog: no task with number 1\n"
+    assert api_calls == []
+
+
+@pytest.mark.parametrize("command", ["pause", "resume", "export"])
+def test_help_says_id_or_number(capsys, command):
+    with pytest.raises(SystemExit):
+        cli.main([command, "--help"])
+    assert "the task's id or only its number" in capsys.readouterr().out
 
 
 def test_go_without_the_service(conn, monkeypatch):
@@ -220,3 +267,39 @@ def test_add_says_when_git_cannot_tell_about_changes(conn, repo, capsys):
     (repo / ".git" / "index").write_bytes(b"broken")
     assert cli.main(["add", "-C", str(repo), "A task"]) == 0
     assert "cannot tell whether" in capsys.readouterr().err
+
+
+def test_add_with_the_author_of_the_prompt(conn, plain_dir, tmp_path, capsys):
+    def added(*options, source="Do it"):
+        assert cli.main(["add", "-C", str(plain_dir), *options, source]) == 0
+        task_id = capsys.readouterr().out.split()[1].rstrip(":")
+        return tasks.written_line(tasks.get(conn, task_id))
+
+    opus = ("--written-by", "claude-opus-5-6")
+    assert added(*opus, "--written-effort", "medium") == \
+        "Written by Opus 5.6, medium effort"
+    assert added(*opus, "--written-effort", "") == "Written by Opus 5.6"
+    assert added() == "Written by you"
+    assert added("--written-by", "", "--written-effort", "high") == "Written by you"
+    # A task file names its author; the options name another one.
+    path = tmp_path / "task.md"
+    path.write_text("---\nwritten-by: sonnet\nwritten-effort: low\nprompt-edited: yes\n"
+                    "---\nDo it\n")
+    assert added(source=str(path)) == "Written by Sonnet, low effort, edited by you"
+    assert added(*opus, source=str(path)) == "Written by Opus 5.6"
+
+
+def test_add_does_not_guess_the_author(conn, plain_dir, monkeypatch):
+    monkeypatch.setenv("CLAUDE_EFFORT", "high")
+    assert cli.main(["add", "-C", str(plain_dir), "Do it"]) == 0
+    assert tasks.written_line(tasks.list_tasks(conn)[0]) == "Written by you"
+
+
+def test_the_skill_names_the_author_with_options_that_add_has(capsys):
+    skill = Path(tasks.__file__).with_name("skill").joinpath("SKILL.md").read_text()
+    assert '--written-effort "$CLAUDE_EFFORT"' in skill
+    with pytest.raises(SystemExit):
+        cli.main(["add", "--help"])
+    shown = capsys.readouterr().out
+    for option in ("--written-by", "--written-effort"):
+        assert option in shown and option in skill

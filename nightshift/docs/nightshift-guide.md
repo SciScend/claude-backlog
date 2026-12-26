@@ -602,7 +602,8 @@ In priority order, none of which cost tokens:
 2. **`https://api.anthropic.com/api/oauth/usage`** - one ~0.5s request, using the
    OAuth token Claude Code keeps in `~/.claude/.credentials.json`. Same endpoint
    `/usage` uses.
-3. **`cclimits --claude --json`** - fallback only, if both above fail.
+3. **`cclimits --claude --json`** - fallback only, if both above fail. Old figures
+   that it gives without a network (`stale_fallback`) are not taken for a reading.
 
 A typical overnight run makes one request at startup and one after each 5-hour
 wait. Everything else is read out of the stream.

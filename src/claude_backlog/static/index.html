@@ -76,12 +76,8 @@
       <div class="limits">
         <div class="keep-line">
           <button class="keep-auto" id="keep-auto" type="button" title="Back to automatic" aria-label="Back to automatic" hidden><span data-icon="retry"></span></button>
-          <button class="limit-open" type="button" data-limit-open="keep"><i class="kept-sign" aria-hidden="true" hidden></i>Keep for me <strong></strong></button>
+          <span class="keep-now" id="keep-now" tabindex="-1"><i class="kept-sign" aria-hidden="true" hidden></i>Keep for me <strong></strong></span>
         </div>
-        <form class="limit-form" data-limit="keep" novalidate hidden>
-          <label>Keep for me <input name="value" type="number" inputmode="decimal" min="0" max="100" step="any" required> %</label>
-          <button class="btn small primary" type="submit">Save</button>
-        </form>
       </div>
       <p class="limit-warning" id="limit-warning" role="status" hidden>Tasks get almost no room until the weekly reset.</p>
       <p class="codex-line" id="codex-line" hidden></p>
@@ -452,6 +448,7 @@
 
 <button class="btn primary fab" type="button" data-new="queued"><span data-icon="plus"></span>New task</button>
 
+<div class="balloons" id="balloons" role="status" aria-live="polite" aria-atomic="false"></div>
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 <noscript>The board needs JavaScript.</noscript>
 <script src="/static/core.js"></script>

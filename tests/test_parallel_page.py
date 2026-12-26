@@ -48,8 +48,8 @@ def test_several_clicks_are_one_save(board):
 more(); more(); await update(); // an update of the board leaves the number
 const before = [saves(), shown()];
 await rest(); await update();
-return [before, saves(), shown(), said];""")
-    assert got == [[[], "4"], [{"parallel": 4}], "4", ["Up to 4 tasks run at once."]]
+return [before, saves(), shown(), balloonsNow(), said];""")
+    assert got == [[[], "4"], [{"parallel": 4}], "4", [["Up to 4 at once"]], []]
 
 
 @pytest.mark.parametrize("what", [
@@ -73,8 +73,10 @@ return [off, shown(), saves()];""")
 
 
 def test_a_failed_save_puts_the_number_back(board):
-    got = page(board, "fails = true; more(); await rest(); return [shown(), said];")
-    assert got == ["2", ["HTTP 500"]]
+    got = page(board, """
+fails = true; more(); await rest();
+return [shown(), balloonsNow(), said];""")
+    assert got == ["2", [["Not saved", "HTTP 500"]], []]
 
 
 def test_a_handle_and_the_number_do_not_drop_each_others_save(board):

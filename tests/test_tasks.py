@@ -470,3 +470,95 @@ def test_task_files_carry_resume_session(conn, plain_dir):
     t = tasks.create(conn, **kwargs)
     assert t["resume_session"] == 0
     assert "resume-session: no\n" in tasks.format_task_file(t)
+
+
+# --- who wrote the prompt -------------------------------------------------------------
+
+
+OPUS = {"written_by": "claude-opus-5-6", "written_effort": "medium"}
+BY_OPUS = "Written by Opus 5.6, medium effort"
+
+
+def line(conn, task):
+    return tasks.written_line(tasks.get(conn, task["id"]))
+
+
+def test_the_author_of_a_prompt(conn, plain_dir):
+    def written(**author):
+        return line(conn, tasks.create(conn, "x", plain_dir, **author))
+
+    assert written(**OPUS) == BY_OPUS
+    assert written(written_by="claude-opus-5-6", written_effort="") == "Written by Opus 5.6"
+    assert written() == "Written by you"
+    assert written(written_by=" ", written_effort="high") == "Written by you"
+
+
+def test_a_changed_prompt_is_edited_by_the_user(conn, plain_dir):
+    task = tasks.create(conn, "## Goal\nDo it.", plain_dir, **OPUS)
+    for same in ({"title": "Another"}, {"model": "haiku", "effort": "low"},
+                 {"prompt": "## Goal\nDo it."}, {"prompt": "\n## Goal\r\nDo it. \r\n"}):
+        tasks.update(conn, task["id"], same)
+        assert line(conn, task) == BY_OPUS, same
+    tasks.update(conn, task["id"], {"prompt": "## Goal\nDo it well."})
+    assert line(conn, task) == f"{BY_OPUS}, edited by you"
+    tasks.update(conn, task["id"], {"title": "A third one"})
+    assert line(conn, task) == f"{BY_OPUS}, edited by you"
+
+
+def test_the_users_own_prompt_is_not_edited(conn, plain_dir):
+    task = tasks.create(conn, "x", plain_dir)
+    tasks.update(conn, task["id"], {"prompt": "y"})
+    assert line(conn, task) == "Written by you"
+
+
+def test_a_draft_records_its_author(conn, plain_dir):
+    task = tasks.create(conn, project_dir=plain_dir, description="d")
+    assert line(conn, task) is None  # Claude is writing
+    tasks.fail_draft(conn, task["id"], "no")
+    assert line(conn, task) is None  # there is no prompt
+    tasks.start_draft(conn, task["id"])
+    question = {"question": "Q", "assumption": "A", "blocking": False}
+    tasks.finish_draft(conn, task["id"], {"prompt": "x", "questions": [question], **OPUS})
+    assert line(conn, task) == BY_OPUS
+    # The answer goes into the prompt, which is no edit of the user.
+    assert "Yes." in tasks.answer(conn, task["id"], {"0": "Yes."})["prompt"]
+    assert line(conn, task) == BY_OPUS
+    tasks.update(conn, task["id"], {"prompt": "y"})
+    assert line(conn, task) == f"{BY_OPUS}, edited by you"
+
+
+def test_a_new_draft_is_not_edited(conn, plain_dir):
+    task = tasks.create(conn, "x", plain_dir, description="d", prompt_edited=True, **OPUS)
+    tasks.set_status(conn, task["id"], "drafting")
+    tasks.finish_draft(conn, task["id"], {"prompt": "y", "written_by": "haiku"})
+    assert line(conn, task) == "Written by Haiku"
+
+
+def test_a_prompt_by_hand_after_a_failed_draft(conn, plain_dir):
+    task = tasks.create(conn, project_dir=plain_dir, description="d")
+    tasks.fail_draft(conn, task["id"], "no")
+    tasks.update(conn, task["id"], {"prompt": "x"})
+    assert line(conn, task) == "Written by you"
+    tasks.update(conn, task["id"], {"prompt": "y"})
+    assert line(conn, task) == "Written by you"
+
+
+def test_the_prompt_of_a_task_that_merges(conn, repo):
+    task = tasks.create(conn, "x", repo, merge_ref="main")
+    assert line(conn, task) == "Written by claude-backlog"
+    tasks.update(conn, task["id"], {"prompt": "y"})
+    assert line(conn, task) == "Written by claude-backlog, edited by you"
+
+
+@pytest.mark.parametrize("author, edit", [
+    (OPUS, False), (OPUS, True), ({"written_by": "codex"}, True),
+    ({"merge_ref": "main"}, True), ({}, True)])
+def test_task_files_carry_the_author(conn, repo, author, edit):
+    task = tasks.create(conn, "x", repo, **author)
+    if edit:
+        task = tasks.update(conn, task["id"], {"prompt": "y"})
+    text = tasks.format_task_file(task)
+    again = tasks.create(conn, **tasks.parse_task_file(text))
+    assert line(conn, again) == line(conn, task)
+    assert ("written-by" in text, "prompt-edited" in text) == \
+        (bool(author), bool(author and edit))

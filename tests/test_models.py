@@ -248,3 +248,20 @@ def test_a_task_without_a_choice_stores_none(client, conn, user, plain_dir):
         "/api/tasks", json={"prompt": "x", "project_dir": str(plain_dir)}
     ).json()
     assert (made["task"]["model"], made["task"]["effort"]) == (None, None)
+
+
+@pytest.mark.parametrize("name, shown", [
+    ("claude-opus-5-6", "Opus 5.6"),
+    ("claude-sonnet-5", "Sonnet 5"),
+    ("claude-haiku-4-5-20251001", "Haiku 4.5"),
+    ("claude-sonnet-4-20250514", "Sonnet 4"),
+    ("claude-opus-5-6[1m]", "Opus 5.6"),
+    ("sonnet", "Sonnet"),
+    ("opus[1m]", "Opus"),
+    ("claude", "Claude"),
+    ("codex", "Codex"),
+    ("gpt-6-Codex", "gpt-6-Codex"),
+    ("claude-backlog", "claude-backlog"),
+])
+def test_the_name_of_a_model_as_it_is_read(name, shown):
+    assert models.display_name(name) == shown

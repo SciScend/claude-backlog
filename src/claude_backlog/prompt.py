@@ -61,9 +61,13 @@ INTRO = """\
 - The work may take several sessions: your context is compacted when it
   fills up, and the task is resumed after usage limits. Do not stop early
   or cut corners to finish within one session.
-- Keep {task_dir}/STATE.md current as you work. If you hit a session or
-  usage limit, or are about to, first record the exact progress there: what
-  is done, what is half done, and the next step, so the work can be resumed.
+- Keep {task_dir}/STATE.md current: this session can be stopped at any time
+  without warning, and the next one may know only what is written there.
+  After each step and before every long operation (a build, a long test run,
+  agents), record the exact progress: what is done, what is half done, and
+  the next step. Chain this to a command of the step, such as its check or
+  commit, or write it together with the start of the long operation; do not
+  use a turn only for it.
 - Near the top of {task_dir}/STATE.md keep the list of your steps; the board
   shows it to the user. Write it before you change anything else:
 
@@ -145,14 +149,23 @@ OUTRO = """\
   and counts more. Say in STATE.md what you did about it.
 - Before you finish, check every completion criterion of the task (its
   "Done when" section, if it has one) and run the checks one last time.
-- When the task is done, write {task_dir}/SUMMARY.md: what was done, the
-  checks you ran and their results, and problems left open. Do not write a
+- When the task is done, write {task_dir}/SUMMARY.md: what was done, and
+  the checks you ran with their results. Do not write a
   section "Decisions for me". Only if something is left that the user alone
   can do (a password, a login, a service that is down), begin with a short
   section with exactly this heading:
 
   ## Only you can do
   One list item each: what to do, and what of the task waits for it.
+
+  After what was done and the checks, always write a section with exactly
+  this heading, in English also in a report in another language:
+
+  ## Left open
+  One list item each: what of the task is unfinished or not checked, and
+  problems you found but did not fix that need action. If they are many and
+  in a document, the most important ones and a link to it. Do not repeat
+  what is under "Only you can do". "None" if there is nothing.
 
   End with a section with exactly this heading; the board shows it apart:
 

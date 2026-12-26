@@ -369,7 +369,13 @@ def _card(conn, task, spent, tips) -> dict:
                 card["decisions"] = len(left)
                 card["decisions_tab"] = True
                 card["decision"] = left[0].text[:DECISION_LENGTH] if left else None
+    # After Delete the branch the attempts are counted anew.
+    if task["status"] in ("done", "attention", "queued") and (task["attempts"]
+                                                              or not task["branch"]):
         card["commits"] = conflicts.commit_count(task, tips)
+    # The branch was there, and is not any more.
+    card["branch_deleted"] = bool(task["branch"] and task["repo_root"]
+                                  and task["branch"] not in tips[task["repo_root"]])
     card["new"] = bool(task["finished_at"] and (task["seen_at"] or 0) < task["finished_at"])
     card["blocking"] = len(tasks.open_blocking(task))
     card["paused"] = tasks.is_paused(task)
@@ -396,7 +402,9 @@ def _start_after(conn, card, by_id) -> None:
 def _cards(conn, spent) -> list[dict]:
     """All cards, with "start after" and the merge check filled in."""
     tips = conflicts.Tips()
-    cards = [_card(conn, t, spent, tips) for t in tasks.list_tasks(conn)]
+    all_tasks = tasks.list_tasks(conn)
+    conflicts.keep_work(conn, all_tasks, tips)
+    cards = [_card(conn, t, spent, tips) for t in all_tasks]
     by_id = {c["id"]: c for c in cards}
     for card in cards:
         _start_after(conn, card, by_id)
@@ -416,8 +424,11 @@ def _one_card(conn, task_id, spent) -> dict:
     tips = conflicts.Tips()
     all_tasks = tasks.list_tasks(conn)
     task = next((t for t in all_tasks if t["id"] == task_id), None)
-    if task is None:  # archived
-        card = _card(conn, tasks.get(conn, task_id), spent, tips)
+    archived = task is None
+    task = task or tasks.get(conn, task_id)
+    conflicts.keep_work(conn, [task], tips)
+    if archived:
+        card = _card(conn, task, spent, tips)
         card.update(after_title=None, waiting=False, waits_in_vain=False,
                     merged=conflicts.is_merged(card, tips), conflicts=[],
                     included_in=None, overlaps=[], followers=[])
@@ -657,7 +668,10 @@ def _detail(svc: Service, task_id) -> dict:
         "usage": _usage(svc, task, runs),
         "commits": [],
         "files": [],
+        "deleted_branch": None,  # what became of the commits (conflicts.deleted_branch)
         "task_dir": str(paths.task_dir(task_id)),
+        "starts_from": tasks.starts_from(conn, task),
+        "written": tasks.written_line(task),  # who wrote the prompt
         "merge_command": None,
         "merge": None,
         "waiting": None,
@@ -678,11 +692,13 @@ def _detail(svc: Service, task_id) -> dict:
         detail["worked"] = worked_seconds(runs[0]["log_path"], runs[0]["started_at"],
                                           detail["worked_at"])
     detail.update(_steps(svc, task, rows[0] if rows else None, detail["worked"]))
-    if task["branch"] and task["repo_root"]:
-        detail["commits"] = gitops.commits(task["repo_root"], task["base_commit"],
-                                           task["branch"])
-        detail["files"] = gitops.diff_stat(task["repo_root"], task["base_commit"],
-                                           task["branch"])
+    tips = conflicts.Tips()
+    detail["deleted_branch"] = conflicts.deleted_branch(task, tips)
+    found = conflicts.work(task, tips[task["repo_root"]]) if task["repo_root"] else None
+    if found:
+        detail["commits"] = gitops.commits(task["repo_root"], found.base, found.tip)
+        detail["files"] = gitops.diff_stat(task["repo_root"], found.base, found.tip)
+    if task["branch"] and task["repo_root"] and not detail["deleted_branch"]:
         detail["merge_command"] = f"git -C {task['repo_root']} merge {task['branch']}"
         try:
             detail["merge"] = merging.check(task)
@@ -743,8 +759,9 @@ def archived_tasks(request, _):
     rows = conn.execute("SELECT * FROM tasks WHERE status = 'archived' "
                         "ORDER BY updated_at DESC").fetchall()
     tips = conflicts.Tips()
-    return {"tasks": _without_texts(
-        [_card(conn, tasks.to_dict(r), spent, tips) for r in rows])}
+    archived = [tasks.to_dict(r) for r in rows]
+    conflicts.keep_work(conn, archived, tips)
+    return {"tasks": _without_texts([_card(conn, t, spent, tips) for t in archived])}
 
 
 def settled_decisions(request, _):
@@ -870,11 +887,18 @@ def _remove(svc: Service, task, action, agreed) -> dict:
         _remove_folder(paths.task_dir(task_id))
         return {"deleted": task_id}
     if action == "delete-branch":
-        if task["branch"] and task["repo_root"]:
-            gitops.delete_branch(task["repo_root"], task["branch"])
+        kept = {"kept_base": None, "kept_tip": None}
+        if task["repo_root"]:
+            tips = conflicts.Tips()
+            conflicts.keep_work(conn, [task], tips)
+            if conflicts.is_merged(task, tips):
+                found = conflicts.work(task, tips[task["repo_root"]])
+                kept = {"kept_base": found.base, "kept_tip": found.tip}
+            if task["branch"]:
+                gitops.delete_branch(task["repo_root"], task["branch"])
         tasks.set_status(conn, task_id, task["status"], worktree=None, branch=None,
                          base_commit=None, base_ref=None, attempts=0,
-                         windows_used=None)
+                         windows_used=None, **kept)
     return {"task": tasks.get(conn, task_id)}
 
 
@@ -957,8 +981,10 @@ def answer_questions(request, data):
 def task_diff(request, _):
     task = tasks.get(_svc(request).conn(), request.path_params["task_id"])
     text, cut = "", False
-    if task["branch"] and task["repo_root"]:
-        text, cut = gitops.diff(task["repo_root"], task["base_commit"], task["branch"])
+    root = task["repo_root"]
+    found = conflicts.work(task, gitops.branch_tips(root)) if root else None
+    if found:
+        text, cut = gitops.diff(root, found.base, found.tip)
     return {"text": text, "cut": cut}
 
 
@@ -1417,6 +1443,7 @@ def serve(port=None, db_path=None) -> None:
     recovered = runner.recover(conn)
     if recovered:
         logger.info("put back in the queue after a crash: %s", ", ".join(recovered))
+    conflicts.keep_all(conn)
     conn.close()
 
     service = Service(db_path=db_path, port=port)

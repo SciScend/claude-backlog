@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_backlog import db
+from claude_backlog import db, tasks
 
 # Its own process for each attempt at a migration; fork, so that it starts fast.
 fork = multiprocessing.get_context("fork")
@@ -346,4 +346,45 @@ def test_an_older_sqlite_keeps_the_columns(tmp_path, monkeypatch):
     assert columns(conn, "tasks") >= DEAD
     assert "paused" in columns(conn, "tasks")
     assert conn.execute("SELECT schema_version FROM meta").fetchone()[0] >= 27
+    conn.close()
+
+
+def test_schema_29_says_who_wrote_the_older_prompts(tmp_path):
+    path = tmp_path / "backlog.db"
+    old_database(path, 28)
+    old = sqlite3.connect(path)
+    for name, prompt, description, questions, merge_ref in (
+            ("drafted", "p", "d", "[]", None),
+            ("by-hand", "p", None, None, None),
+            ("asked", "p", None, '[{"question": "Q", "asked": 1}]', None),
+            ("failed", "", "d", None, None),
+            ("failed-by-hand", "p", "d", None, None),
+            ("update", "p", None, None, "main")):
+        old.execute("INSERT INTO tasks (id, title, prompt, project_dir, created_at, "
+                    "updated_at, description, questions, merge_ref) "
+                    "VALUES (?, ?, ?, '/', 1, 1, ?, ?, ?)",
+                    (name, name, prompt, description, questions, merge_ref))
+    old.commit()
+    old.close()
+    conn = db.connect(path)
+    got = {row["id"]: row["written_by"] for row in conn.execute("SELECT * FROM tasks")}
+    assert got == {"t": None, "drafted": "claude", "by-hand": None, "asked": None,
+                   "failed": None, "failed-by-hand": None, "update": "claude-backlog"}
+    assert {tuple(row) for row in conn.execute(
+        "SELECT written_effort, prompt_edited FROM tasks")} == {(None, 0)}
+    assert tasks.written_line(tasks.get(conn, "drafted")) == "Written by Claude"
+    assert tasks.written_line(tasks.get(conn, "by-hand")) == "Written by you"
+    conn.close()
+
+
+def test_schema_30_adds_the_commits_of_a_task_without_asking_git(tmp_path):
+    path = tmp_path / "backlog.db"
+    old_database(path, 29)
+    old = sqlite3.connect(path)
+    old.execute("UPDATE tasks SET repo_root = '/gone', branch = 'b', base_commit = 'c'")
+    old.commit()
+    old.close()
+    conn = db.connect(path)
+    task = tasks.get(conn, "t")
+    assert (task["kept_base"], task["kept_tip"], task["branch"]) == (None, None, "b")
     conn.close()

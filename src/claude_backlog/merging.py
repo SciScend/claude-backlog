@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import threading
 
-from claude_backlog import gitops, tasks
+from claude_backlog import conflicts, gitops, tasks
 
 __all__ = ["check", "merge"]
 
@@ -102,6 +102,7 @@ def merge(conn, task_id, tip=None) -> dict:
                                   "look at it again")
         if not state["ok"]:
             raise tasks.TaskError(state["reason"])
+        conflicts.keep_work(conn, [task], conflicts.Tips())
         message = f"Merge {task['branch']}\n\n{task['title']}"
         commit = gitops.merge_into_head(task["repo_root"], task["branch"], message)
         return {"commit": commit, "base": state["base"]}

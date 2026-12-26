@@ -64,6 +64,9 @@ const type = (field, text) => {
   field.value = text;
   field.dispatchEvent(new Event("input", { bubbles: true }));
 };
+// What the balloons at the controls of the menu say, each as its lines.
+const balloonsNow = () => $$("#balloons .balloon")
+  .map((el) => $$("p", el).map((p) => p.textContent));
 const press = async (selector) => {
   const button = $(selector);
   if (!button) throw new Error(`there is no ${selector}`);

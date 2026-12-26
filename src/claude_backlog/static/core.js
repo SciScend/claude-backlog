@@ -486,7 +486,8 @@ const waitsFor = (t) => `waits for ${numbered(t.after_task, t.after_title)}${t.w
 const isBlocked = (t) => Boolean(t.waiting || heldBy(t).length || (t.status === "hold" && t.blocking));
 
 // Finished work that is still only on its own branch, not even in that of another task.
-const isUnmerged = (t) => t.status === "done" && Boolean(t.branch && t.commits && !t.merged && !t.included_in);
+// A deleted branch cannot be merged any more.
+const isUnmerged = (t) => t.status === "done" && Boolean(t.branch && !t.branch_deleted && t.commits && !t.merged && !t.included_in);
 
 const FILTERS = {
   all: ["All", () => true],
