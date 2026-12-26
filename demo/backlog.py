@@ -348,7 +348,8 @@ A file without points opens without a crash: `middle` gives `null` for it.
             "The project uses version 4 of `map-kit`, which draws long routes much faster.",
             "The version is in `package.json`. The change list of version 4 says that "
             "`drawLine` has a new name.",
-            "- `npm test` passes.\n- A route of 20 000 points can be moved without a delay."),
+            "- `npm test` passes.\n- A route of 20 000 points can be moved without a "
+            "delay."),
         "steps": ["Read what version 4 changes", "Upgrade the package",
                   "Use the new names", "Measure a long route",
                   "Final checks and the summary"],
@@ -404,7 +405,8 @@ None
             "+", "> I write the tests first.", "Edit tests/test_search.py",
             "!Bash uv run pytest", "Edit recipes/search.py", "Bash uv run pytest",
             'Bash git commit -am "Search also in the ingredients"', "+",
-            "Edit recipes/search.py", "Edit tests/test_search.py", "Bash uv run pytest", "+",
+            "Edit recipes/search.py", "Edit tests/test_search.py", "Bash uv run pytest",
+            "+",
             "> A recipe with the word in its title comes first.",
             "Edit recipes/search.py", "Edit tests/test_search.py", "Bash uv run pytest",
             'Bash git commit -am "Every word must match; titles come first"', "+",
@@ -425,7 +427,8 @@ None
                     "import Recipe\n", "import Ingredient, Recipe\n"), (
                     "== [soup]\n",
                     "== [soup]\n\n\ndef test_an_ingredient():\n"
-                    '    salad = Recipe("Salad", 2, [Ingredient("white beans", 200, "g")])\n'
+                    '    salad = Recipe("Salad", 2, [Ingredient("white beans", 200, '
+                    '"g")])\n'
                     '    assert search([salad, Recipe("Apple pie", 8)], "beans") == '
                     "[salad]\n")]}),
             ("Every word must match; titles come first", {
@@ -433,7 +436,8 @@ None
                     "    text = text.lower()\n"
                     "    return [r for r in recipes if text in _words(r)]\n",
                     "    words = text.lower().split()\n"
-                    "    found = [r for r in recipes if all(w in _words(r) for w in words)]\n"
+                    "    found = [r for r in recipes if all(w in _words(r) for w in "
+                    "words)]\n"
                     "    return sorted(found, key=lambda r: not _in_title(r, words))\n\n\n"
                     "def _in_title(recipe, words):\n"
                     "    return any(w in recipe.title.lower() for w in words)\n"), (
@@ -493,9 +497,11 @@ order, and recipes with a word in the title come first.
             "happens to the old one changes files of the user, so I ask.",
             "Write QUESTIONS.json", "@",
             "Read ANSWERS.md", "> The answers are clear. I go on with the file.", "+",
-            "Write invoices/config.py", "Edit invoices/settings.py", "Write tests/test_config.py",
+            "Write invoices/config.py", "Edit invoices/settings.py",
+            "Write tests/test_config.py",
             "Bash uv run pytest", 'Bash git commit -am "One file with all settings"', "+",
-            "Edit invoices/config.py", "Edit tests/test_config.py", "Bash uv run pytest", "+",
+            "Edit invoices/config.py", "Edit tests/test_config.py", "Bash uv run pytest",
+            "+",
             "Bash uv run pytest", "Write SUMMARY.md", "+"],
         "questions": [
             {"question": "Where should the settings file be?",
@@ -584,7 +590,8 @@ None
             "library is enough for it.",
             "Write recipes/importer.py", "Bash uv run python -m recipes.importer page.html",
             'Bash git commit -am "Find the recipe in a web page"', "+",
-            "Edit recipes/importer.py", "Write tests/test_importer.py", "!Bash uv run pytest",
+            "Edit recipes/importer.py", "Write tests/test_importer.py",
+            "!Bash uv run pytest",
             "> \"1/2 cup\" is read as 1. I add fractions.", "Edit recipes/importer.py",
             "Bash uv run pytest", "+",
             "Write tests/pages/soup.html", "Write tests/pages/bread.html",
@@ -697,7 +704,8 @@ filled in.
                   "Final checks and the summary"],
         "script": [
             "Read index.html", "Read src/map.js", "Grep <ele>", "Write src/profile.js", "+",
-            "> The distance needs the curve of the earth; the short formula is exact enough.",
+            "> The distance needs the curve of the earth; the short formula is exact "
+            "enough.",
             "Edit src/profile.js", "Write tests/profile.test.js", "Bash npm test",
             'Bash git commit -am "Distances and heights along a route"', "+", "@",
             "Edit src/profile.js", "Edit index.html", "!Bash npm test",
@@ -775,13 +783,15 @@ None
         "prompt": prompt(
             "Changing the number of servings on a recipe changes the amounts.",
             "`templates/recipe.html` shows the amounts; `recipes/models.py` has them.",
-            "- `uv run pytest` passes.\n- 3 eggs for 4 servings are 2 eggs for 2, not 1.5."),
+            "- `uv run pytest` passes.\n- 3 eggs for 4 servings are 2 eggs for 2, not "
+            "1.5."),
         "steps": ["Read the recipe page", "Scale the amounts", "Round what is counted",
                   "Final checks and the summary"],
         "script": [
             "Read recipes/models.py", "Read templates/recipe.html", "+",
             "> Eggs are counted and flour is weighed, so they round differently.",
-            "Edit recipes/models.py", "Write tests/test_scaling.py", "Bash uv run pytest", "+",
+            "Edit recipes/models.py", "Write tests/test_scaling.py", "Bash uv run pytest",
+            "+",
             "!Bash uv run pytest -k eggs", "Edit recipes/models.py", "Bash uv run pytest",
             "Edit templates/recipe.html",
             'Bash git commit -am "Scale a recipe to the servings"', "+",
@@ -965,7 +975,8 @@ None
 """,
     },
     {
-        "key": "share-route", "project": "trail-map", "state": "queued", "after": "elevation",
+        "key": "share-route", "project": "trail-map", "state": "queued",
+        "after": "elevation",
         "title": "Share a route as a link",
         "hours": 19, "minutes": 28, "seconds": 120, "weight": 3.4,
         "prompt": prompt(
@@ -980,7 +991,8 @@ None
             "Read src/profile.js", "Write src/share.js", "+",
             "Edit src/share.js", "Write tests/share.test.js", "Bash npm test",
             'Bash git commit -am "A route in a link"', "+",
-            "> The link of a day's walk has about 900 characters.", "Edit src/share.js", "+",
+            "> The link of a day's walk has about 900 characters.", "Edit src/share.js",
+            "+",
             "Bash npm test", "Write SUMMARY.md", "+"],
         "commits": [("A route in a link", {
             "src/share.js": '''\
@@ -1133,7 +1145,7 @@ that looks.
 """,
 }
 
-# --- finished before, for List and Statistics ----------------------------------------------
+# --- finished before, for List and Statistics -----------------------------------------
 
 # (project, title, how many days ago, minutes, cost, model), the oldest first.
 ARCHIVED = [

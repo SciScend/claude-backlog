@@ -349,6 +349,12 @@ function card(t) {
   return rest;
 }
 
+// The list of the archived ones is told less.
+function archivedCard(t) {
+  const { after_title, waiting, waits_in_vain, merged, conflicts, included_in, overlaps, followers, ...rest } = card(t);
+  return rest;
+}
+
 function live(t) {
   const { task, run } = t;
   const rows = t.runs.get(run.id);
@@ -651,7 +657,7 @@ const ROUTES = {
   "GET /api/live": () => ({ runner: runnerNow(), now: now() }),
   "GET /api/stats": ({ query }) => stats(query),
   "GET /api/settled": () => answers.start.paths["/api/settled"],
-  "GET /api/archived": () => ({ tasks: all().filter((t) => t.task.status === "archived").sort((a, b) => b.task.updated_at - a.task.updated_at).map(card) }),
+  "GET /api/archived": () => ({ tasks: all().filter((t) => t.task.status === "archived").sort((a, b) => b.task.updated_at - a.task.updated_at).map(archivedCard) }),
   "POST /api/tasks": ({ data }) => ({ task: full(create(data)) }),
   "GET /api/tasks/{task_id}": ({ t }) => wholeTask(t),
   "PATCH /api/tasks/{task_id}": ({ t, data }) => { change(t, data); return { task: full(t) }; },

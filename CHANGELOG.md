@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A live demo of the board in the browser, with sample tasks and nothing to install:
+  https://sciscend.github.io/claude-backlog/ . It is the real page on a stand-in for the
+  service, and it sends nothing anywhere.
 - After an early reset of the usage the board shows the new figure and the tasks go on,
   once Anthropic has given it twice, at least 5 minutes apart. Before, both kept the old
   figure until the weekly reset.

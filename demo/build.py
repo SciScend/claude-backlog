@@ -29,7 +29,8 @@ INSTALL = "https://github.com/SciScend/claude-backlog#install"
 NOTE = f"""
 <aside class="demo-note" id="demo-note" aria-label="About this demo">
   <p><strong>Demo</strong> with sample tasks, faster than in life. No agent runs, and a
-    reload starts again. <a href="{INSTALL}" target="_blank" rel="noopener">Install it</a></p>
+    reload starts again. <a href="{INSTALL}" target="_blank"
+    rel="noopener">Install it</a></p>
   <button type="button" id="demo-note-close" aria-label="Hide this note">&times;</button>
 </aside>
 """

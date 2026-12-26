@@ -19,7 +19,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
       # claude-nightshift is the package in nightshift/ of this repository.
       - run: pip install -e ./nightshift -e ".[dev]"
-      - run: ruff check src tests nightshift
+      - run: ruff check src tests nightshift demo
       # Both packages' tests (pyproject.toml, testpaths).
       - run: pytest
 

@@ -5,7 +5,10 @@ own into a queue, each with a prompt and a priority. When you leave, Claude
 works through them one by one, each on its own git branch, and leaves you
 the share of your weekly limit that you choose.
 
-![The board: tasks on hold, the queue in three priority groups, two running tasks, and what needs attention or is done; the head of each card has the color of its project](docs/images/board.png)
+[![The board: tasks on hold, the queue in three priority groups, two running tasks, and what needs attention or is done; the head of each card has the color of its project](docs/images/board.png)](https://sciscend.github.io/claude-backlog/)
+
+**[Live demo](https://sciscend.github.io/claude-backlog/)** - the real board with sample
+tasks, in your browser, with nothing to install.
 
 > claude-backlog is an independent open-source tool. It is not made or
 > endorsed by Anthropic. It runs Claude Code with your own login and
@@ -736,7 +739,7 @@ git clone https://github.com/SciScend/claude-backlog
 cd claude-backlog
 uv sync --extra dev
 uv run pytest                               # the tests of both packages
-uv run ruff check src tests nightshift
+uv run ruff check src tests nightshift demo
 
 # Try it without installing: with a data folder of its own, next to an installed board
 CLAUDE_BACKLOG_HOME=$(mktemp -d) uv run claude-backlog serve --port 18765

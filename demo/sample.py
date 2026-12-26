@@ -22,11 +22,11 @@ from types import SimpleNamespace
 NOW = 1781103600.0  # Wed 10 Jun 2026, 15:00 UTC; the page moves all times to the visit
 time.time = lambda: NOW  # before the modules of the board are used
 
-import backlog as sample  # noqa: E402 (demo/backlog.py)
 from claude_nightshift.cli import usage_as_json  # noqa: E402
 from claude_nightshift.share import Keep, compute_keep  # noqa: E402
 from claude_nightshift.usage import Usage  # noqa: E402
 
+import backlog as sample  # noqa: E402 (demo/backlog.py)
 from claude_backlog import (  # noqa: E402
     db,
     forecast,
@@ -84,7 +84,7 @@ def make_projects(folder: Path) -> None:
         git(root, "commit", "-q", "-m", f"{name} so far", at=NOW - 60 * DAY)
 
 
-# --- one task ---------------------------------------------------------------------------
+# --- one task -------------------------------------------------------------------------
 
 
 class Play:
@@ -231,7 +231,7 @@ class Play:
         self.done(NOW)
 
 
-# --- the backlog ---------------------------------------------------------------------------
+# --- the backlog ----------------------------------------------------------------------
 
 
 def make_archived(conn, folder: Path) -> None:
@@ -287,11 +287,12 @@ def make_windows(conn) -> None:
                 continue  # it goes on, or only I used it
             worked = round(dice.uniform(60, 230), 1)
             conn.execute(
-                "INSERT INTO windows (agent, resets_at, five_hour_pct, read_at, weekly_pct, "
-                "weekly_read_at, weekly_resets, window_cost, window_limit, window_margin, "
+                "INSERT INTO windows (agent, resets_at, five_hour_pct, read_at, "
+                "weekly_pct, weekly_read_at, weekly_resets, window_cost, "
+                "window_limit, window_margin, "
                 "could_start, could_start_code, minutes_worked, minutes_waited, "
-                "minutes_idle, minutes_unknown, closed_at) VALUES ('claude', ?, ?, ?, ?, ?, "
-                "?, ?, 80, 3, 0, 'queue-empty', ?, 0, ?, 0, ?)",
+                "minutes_idle, minutes_unknown, closed_at) VALUES ('claude', ?, ?, ?, ?, "
+                "?, ?, ?, 80, 3, 0, 'queue-empty', ?, 0, ?, 0, ?)",
                 (at, round(pct, 1), at - 60, round(weekly, 1), at - 60, resets, WINDOW_COST,
                  worked, round(300 - worked, 1), at))
     conn.execute("UPDATE meta SET extra_since = ?", (NOW - 28 * DAY,))
@@ -323,7 +324,7 @@ def make_board(conn, folder: Path) -> dict[str, Play]:
     return plays
 
 
-# --- the service -----------------------------------------------------------------------------
+# --- the service ----------------------------------------------------------------------
 
 
 def make_service(conn, plays, running) -> server.Service:
@@ -394,7 +395,8 @@ def scene(svc, ids, also=()) -> dict:
         detail = get(own)
         runs = {r["id"]: {"activity": get(f"{own}/activity?run={r['id']}&offset=-1"),
                           "log": get(f"{own}/log?run={r['id']}")} for r in detail["runs"]}
-        found["tasks"][task_id] = {"detail": detail, "runs": runs, "diff": get(f"{own}/diff")}
+        found["tasks"][task_id] = {"detail": detail, "runs": runs,
+                                   "diff": get(f"{own}/diff")}
     svc.close()
     return found
 
