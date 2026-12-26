@@ -15,12 +15,18 @@ the same project"). The same files decide which tasks run at the same time
 
 from __future__ import annotations
 
+import logging
 import os
+import sqlite3
 import threading
+from typing import NamedTuple
 
 from claude_backlog import catalog, gitops, pack, paths, settings, tasks
 
-__all__ = ["Running", "Tips", "annotate", "commit_count", "follow_up", "is_merged"]
+__all__ = ["Running", "Tips", "Work", "annotate", "commit_count", "deleted_branch",
+           "follow_up", "is_merged", "keep_all", "keep_work", "work"]
+
+logger = logging.getLogger(__name__)
 
 CHECKED = ("done", "attention")
 # A task that has not started yet is compared with tasks in these states.
@@ -54,14 +60,91 @@ class Tips(dict):
         return found
 
 
+class Work(NamedTuple):
+    """What a task did: from which commit to which one. ``deleted``: its branch is not
+    there any more, and this is what was recorded of it."""
+
+    base: str | None
+    tip: str
+    deleted: bool
+
+
+def work(task, tips) -> Work | None:
+    """The work of a task: its branch as long as that exists, else what is recorded
+    (design section 6, "A deleted branch"). ``tips``: the branches of its repository.
+    None when there is nothing, or when the repository cannot be read."""
+    tip = tips.get(task.get("branch") or "")
+    if tip:
+        return Work(task.get("base_commit"), tip, False)
+    if tips and task.get("kept_base") and task.get("kept_tip"):
+        return Work(task["kept_base"], task["kept_tip"], True)
+    return None
+
+
+def keep_work(conn, some_tasks, tips) -> int:
+    """Record the commits of the tasks whose branch is not where it was recorded. Returns
+    of how many. What was read is shown also when it cannot be recorded."""
+    written = 0
+    for task in some_tasks:
+        found = work(task, tips[task["repo_root"]]) if task["repo_root"] else None
+        if found is None or found.deleted or not found.base:
+            continue
+        try:
+            written += tasks.keep_work(conn, task, found.base, found.tip)
+        except sqlite3.Error:
+            logger.exception("could not record the commits of %s", task["id"])
+            break
+    return written
+
+
+def keep_all(conn) -> None:
+    """Record the commits of all tasks that have a branch, when the service starts. A
+    repository that is missing or broken does not stop the others."""
+    tips, kept, new, missing = Tips(), 0, 0, 0
+    for task in tasks.list_tasks(conn, include_archived=True):
+        if not (task["repo_root"] and task["branch"]):
+            continue
+        try:
+            new += keep_work(conn, [task], tips)
+            kept += bool(task["kept_tip"])
+            missing += task["branch"] not in tips[task["repo_root"]]
+        except Exception:
+            logger.exception("could not read the branch of %s", task["id"])
+            tips[task["repo_root"]] = {}
+            missing += 1
+    logger.info("the commits of %d tasks are recorded, %d of them now; the branches of %d "
+                "tasks were not found", kept, new, missing)
+
+
+def deleted_branch(task, tips) -> str | None:
+    """What became of the commits of a task whose branch is deleted: "merged" (into its
+    base branch), "unmerged", "empty" (it had none), "unknown" (not recorded) or "lost"
+    (not in git any more); "no-repository" when that cannot be read. None while the task
+    has a branch, and when it never had one or began anew without its old work."""
+    root = task["repo_root"]
+    if not (root and (task["branch"] or task["kept_tip"])):
+        return None
+    if not tips[root]:
+        return "no-repository"
+    if task["branch"] in tips[root]:
+        return None
+    found = work(task, tips[root])
+    if found is None:
+        return "unknown"
+    if not (gitops.has_commit(root, found.base) and gitops.has_commit(root, found.tip)):
+        return "lost"
+    if found.base == found.tip:
+        return "empty"
+    return "merged" if is_merged(task, tips) else "unmerged"
+
+
 def commit_count(task, tips) -> int:
-    """How many commits a task's branch has since it began."""
-    root, base = task["repo_root"], task["base_commit"]
-    if not (root and base and task["branch"]):
+    """How many commits a task has made since its branch began."""
+    root = task["repo_root"]
+    found = work(task, tips[root]) if root else None
+    if found is None or not found.base or found.tip == found.base:
         return 0
-    tip = tips[root].get(task["branch"])
-    if tip is None or tip == base:
-        return 0
+    base, tip, _ = found
     try:
         return _cached(("count", root, base, tip), lambda: gitops.count(root, base, tip))
     except gitops.GitError:  # not kept: the next look asks again
@@ -153,11 +236,11 @@ class Running:
 def annotate(cards: list[dict], tips=None) -> None:
     """Add the merge check and the overlap hint to the cards.
 
-    ``merged``: the branch is in its base branch. ``included_in``: the branch
-    is contained in another finished task's branch ({"task_id", "with"}), so
-    it is not checked on its own. ``conflicts``: a list of {"with", "task_id",
-    "files"}, the base branch (task_id None) or another task, and the files
-    that would conflict. ``overlaps``: for a task that has not started, the
+    ``merged``: the branch is in its base branch, also when it is deleted.
+    ``included_in``: the branch is contained in another finished task's branch
+    ({"task_id", "with"}), so it is not checked on its own. ``conflicts``: a list of
+    {"with", "task_id", "files"}, the base branch (task_id None) or another task,
+    and the files that would conflict. ``overlaps``: for a task that has not started, the
     unmerged tasks before it that change files its prompt names, in the same
     form. ``followers``: the tasks that start after this one.
     """
@@ -183,11 +266,12 @@ def annotate(cards: list[dict], tips=None) -> None:
 
 
 def _tip_and_base(root, card, tips) -> tuple[str, str, str] | None:
-    """The commits of a card's branch and of its base branch, and the name of that one.
-    None without a branch, or while it has no commits of its own."""
-    tip = tips.get(card.get("branch") or "")
-    if tip is None or tip == card.get("base_commit"):
+    """The last commit of a card's work and that of its base branch, and the name of that
+    one. None without work, or while it has no commits of its own."""
+    found = work(card, tips)
+    if found is None or found.tip == found.base:
         return None
+    tip = found.tip
     base_name = card.get("base_branch") or "HEAD"
     base = tips.get(base_name)
     if base is None:
@@ -199,7 +283,8 @@ def _tip_and_base(root, card, tips) -> tuple[str, str, str] | None:
 
 
 def is_merged(task, tips) -> bool:
-    """Is the task's branch in its base branch? Also for a task that is archived."""
+    """Is the task's work in its base branch? Also for a task that is archived, and when
+    its branch is deleted."""
     root = task["repo_root"]
     found = _tip_and_base(root, task, tips[root]) if root else None
     return bool(found) and _merged(root, found[0], found[1])
@@ -215,6 +300,8 @@ def _merge_check(root, group, tips) -> None:
         if _merged(root, tip, base):
             card["merged"] = True
             continue
+        if card.get("branch") not in tips:
+            continue  # deleted: there is nothing to merge
         finished.append((card, tip, base, base_name))
     # A branch that another finished branch contains is merged with that one.
     for card, tip, _, _ in finished:

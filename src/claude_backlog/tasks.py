@@ -609,6 +609,8 @@ def _update(conn, task, changes, project) -> None:
             clean.update({column: found for column, found in project.items()
                           if column not in changes})
             value = project["project_dir"]
+            if project["repo_root"] != task["repo_root"]:
+                clean.update(kept_base=None, kept_tip=None)  # they are not in this one
         elif key == "after_task":
             continue  # checked below, once the project is known
         elif value == "":
@@ -723,6 +725,23 @@ def _set(conn, task_id, fields, where="") -> bool:
     cur = conn.execute(f"UPDATE tasks SET {sets} WHERE id = ? {where}",
                        (*fields.values(), task_id))
     return cur.rowcount > 0
+
+
+def keep_work(conn, task, base, tip) -> bool:
+    """Record the first and the last commit of the task's branch (design section 6, "A
+    deleted branch"). Only when they differ from those in ``task``, which gets them too,
+    and when the task is still as it was read. The board does not refresh for it: neither
+    ``revision`` nor ``updated_at`` changes. Returns whether it was written."""
+    if (task["kept_base"], task["kept_tip"]) == (base, tip):
+        return False
+    cur = conn.execute(
+        "UPDATE tasks SET kept_base = ?, kept_tip = ? WHERE id = ? AND branch IS ? "
+        "AND base_commit IS ? AND kept_base IS ? AND kept_tip IS ?",
+        (base, tip, task["id"], task["branch"], task["base_commit"], task["kept_base"],
+         task["kept_tip"]))
+    if cur.rowcount:
+        task.update(kept_base=base, kept_tip=tip)
+    return bool(cur.rowcount)
 
 
 def start_draft(conn, task_id) -> dict:

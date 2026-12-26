@@ -375,3 +375,16 @@ def test_schema_29_says_who_wrote_the_older_prompts(tmp_path):
     assert tasks.written_line(tasks.get(conn, "drafted")) == "Written by Claude"
     assert tasks.written_line(tasks.get(conn, "by-hand")) == "Written by you"
     conn.close()
+
+
+def test_schema_30_adds_the_commits_of_a_task_without_asking_git(tmp_path):
+    path = tmp_path / "backlog.db"
+    old_database(path, 29)
+    old = sqlite3.connect(path)
+    old.execute("UPDATE tasks SET repo_root = '/gone', branch = 'b', base_commit = 'c'")
+    old.commit()
+    old.close()
+    conn = db.connect(path)
+    task = tasks.get(conn, "t")
+    assert (task["kept_base"], task["kept_tip"], task["branch"]) == (None, None, "b")
+    conn.close()

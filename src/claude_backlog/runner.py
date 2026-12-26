@@ -1287,6 +1287,7 @@ class Runner:
                 left_out, problem = keep_leftovers(task)
                 commit_count = len(gitops.commits(task["repo_root"],
                                                   task["base_commit"], task["branch"]))
+                conflicts.keep_work(conn, [tasks.get(conn, task_id)], conflicts.Tips())
 
         ledger_run = read_runs().get(run_key) or {}
         windows = ledger_run.get("windows")
@@ -1373,6 +1374,9 @@ class Runner:
             fields["base_ref"] = base_ref
         branch = tasks.branch_name(task)
         worktree = task["worktree"] or str(paths.worktree_dir(task["id"]))
+        if not gitops.branch_exists(task["repo_root"], branch):
+            # New work: what is recorded of a deleted branch is not a part of it.
+            fields["kept_base"] = fields["kept_tip"] = base_commit
         gitops.ensure_worktree(task["repo_root"], branch, worktree, base_commit)
         if branch != task["branch"]:
             fields["branch"] = branch

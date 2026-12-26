@@ -26,6 +26,7 @@ __all__ = [
     "merge_conflicts",
     "changed_names",
     "tracked_files",
+    "has_commit",
     "ensure_worktree",
     "has_identity",
     "identity_env",
@@ -275,6 +276,15 @@ def branch_exists(repo_root, branch) -> bool:
     return result.returncode == 0
 
 
+def has_commit(repo_root, commit) -> bool:
+    """Is this commit, or what this name stands for, in the repository?"""
+    try:
+        resolve_commit(repo_root, commit)
+    except GitError:
+        return False
+    return True
+
+
 def ensure_worktree(repo_root, branch, path, base_commit) -> None:
     """Make sure ``path`` is a worktree of ``branch``, creating either as needed."""
     path = Path(path)
@@ -443,11 +453,11 @@ def _bigger_than(path, limit) -> bool:
         return False
 
 
-def commits(repo_root, base_commit, branch) -> list[dict]:
-    """Commits on ``branch`` since ``base_commit``, newest first."""
-    if not (base_commit and branch_exists(repo_root, branch)):
+def commits(repo_root, base_commit, tip) -> list[dict]:
+    """Commits up to ``tip`` (a commit or a branch) since ``base_commit``, newest first."""
+    if not (base_commit and has_commit(repo_root, tip)):
         return []
-    out = git("log", "--format=%H%x1f%h%x1f%ct%x1f%s", f"{base_commit}..{branch}",
+    out = git("log", "--format=%H%x1f%h%x1f%ct%x1f%s", f"{base_commit}..{tip}",
               cwd=repo_root, check=False)
     result = []
     for line in out.splitlines():
@@ -456,10 +466,10 @@ def commits(repo_root, base_commit, branch) -> list[dict]:
     return result
 
 
-def diff_stat(repo_root, base_commit, branch) -> list[dict]:
-    if not (base_commit and branch_exists(repo_root, branch)):
+def diff_stat(repo_root, base_commit, tip) -> list[dict]:
+    if not (base_commit and has_commit(repo_root, tip)):
         return []
-    out = git("diff", "--numstat", base_commit, branch, cwd=repo_root, check=False)
+    out = git("diff", "--numstat", base_commit, tip, cwd=repo_root, check=False)
     files = []
     for line in out.splitlines():
         added, removed, name = line.split("\t", 2)
@@ -471,11 +481,11 @@ def diff_stat(repo_root, base_commit, branch) -> list[dict]:
     return files
 
 
-def diff(repo_root, base_commit, branch) -> tuple[str, bool]:
-    """What a branch changed, and whether that was cut because it is too long."""
-    if not (base_commit and branch_exists(repo_root, branch)):
+def diff(repo_root, base_commit, tip) -> tuple[str, bool]:
+    """What changed up to ``tip``, and whether that was cut because it is too long."""
+    if not (base_commit and has_commit(repo_root, tip)):
         return "", False
-    out = git("diff", base_commit, branch, cwd=repo_root, check=False)
+    out = git("diff", base_commit, tip, cwd=repo_root, check=False)
     if len(out) <= MAX_DIFF_BYTES:
         return out, False
     return out[:out.rfind("\n", 0, MAX_DIFF_BYTES) + 1], True

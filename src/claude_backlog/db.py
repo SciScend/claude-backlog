@@ -19,7 +19,7 @@ from claude_backlog import paths
 __all__ = ["SCHEMA_VERSION", "NewerDatabase", "connect", "is_newer", "why_not_open",
            "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 29
+SCHEMA_VERSION = 30
 # How long a process waits for another one that writes.
 BUSY_SECONDS = 30
 
@@ -413,6 +413,12 @@ MIGRATIONS = {
     UPDATE tasks SET written_by = 'claude' WHERE COALESCE(description, '') != ''
         AND TRIM(prompt) != '' AND questions IS NOT NULL;
     UPDATE tasks SET written_by = 'claude-backlog' WHERE merge_ref IS NOT NULL;
+    """,
+    # The first and the last commit of a task's branch, for when it is deleted (design
+    # section 6, "A deleted branch"). The service fills them: this may not need git.
+    30: """
+    ALTER TABLE tasks ADD COLUMN kept_base TEXT;
+    ALTER TABLE tasks ADD COLUMN kept_tip TEXT;
     """,
 }
 
