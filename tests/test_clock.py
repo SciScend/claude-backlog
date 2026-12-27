@@ -540,6 +540,13 @@ def test_unreadable_usage_is_asked_for_every_minute_for_an_hour(ask, look):
     assert look.clocks.given_up() == ["claude"]
 
 
+def test_a_time_without_questions_is_no_outage(ask, look):
+    ask.percent = None
+    look()
+    look(after=2 * HOUR)  # meanwhile no place was free
+    assert look.clocks.given_up() == []
+
+
 def test_a_reading_that_fails_counts_as_unreadable(ask, look, caplog):
     look.clocks.ask = lambda *args, **kwargs: 1 / 0
     look()

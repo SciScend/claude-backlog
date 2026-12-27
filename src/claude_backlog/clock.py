@@ -97,10 +97,9 @@ class Clocks:
     def given_up(self) -> list[str]:
         """The agents whose usage could not be read for PATIENCE_SECONDS."""
         with self._lock:
-            now = self.now()
             return [agent for agent, pool in self._pools.items()
                     if pool.failing_since is not None
-                    and now - pool.failing_since >= PATIENCE_SECONDS]
+                    and pool.read_at - pool.failing_since >= PATIENCE_SECONDS]
 
     def _read(self, agent, pool) -> None:
         args = [] if agent == "claude" else ["--agent", agent]
@@ -112,7 +111,7 @@ class Clocks:
             data = {}
         found = data.get("next_task") or {}
         with self._lock:
-            now = self.now()
+            now, before = self.now(), pool.read_at
             pool.reading, pool.read_at = False, now
             pool.used, pool.clock = data.get("five_hour_pct"), found.get("clock")
             if found.get("allowed"):
@@ -125,7 +124,9 @@ class Clocks:
                 pool.again_at = min(now + LOOK_SECONDS, pool.starts_at)
             else:
                 pool.allowed, pool.code, pool.starts_at = False, UNREADABLE, None
-                if pool.failing_since is None:
+                # Failures with a long time between them, in which nobody asked, are not
+                # one outage.
+                if pool.failing_since is None or now - before > LOOK_SECONDS:
                     pool.failing_since = now
                 pool.again_at = now + RETRY_SECONDS
         self.on_answer()
