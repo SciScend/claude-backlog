@@ -613,6 +613,20 @@ claude-nightshift <span class="flg">-t</span> 100 <span class="flg">--week-of</s
           </tbody>
         </table>
       </div>
+      <p><code>next_task</code> in <code>--usage-json</code> says whether a next task may start by the clock of the 5-hour window, so that a script which starts one task after another does not use up the window long before its reset. The clock is the percent of the window's 5 hours that has passed (100/300 a minute). A next task may start when not more than that is used, or when less than 20% is. nightshift does nothing with the answer: no run is held because of it.</p>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr><th>Field</th><th>Meaning</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>allowed</code></td><td>may a next task start now? Always true without an open window, and for Codex on a plan without a 5-hour window</td></tr>
+            <tr><td><code>code</code></td><td>why not: <code>ahead</code> (more is used than of the time has passed) or <code>no-figure</code> (the 5-hour usage is not known, or its reset time is not with 20% or more used); else <code>null</code></td></tr>
+            <tr><td><code>clock</code>, <code>clock_at</code></td><td>the percent of the time that had passed, and at which moment; <code>clock</code> is <code>null</code> without an open window</td></tr>
+            <tr><td><code>starts_at</code></td><td>with <code>ahead</code>: when the clock reaches the usage, never after the reset; else <code>null</code>. More usage meanwhile moves it later, so read the usage again then</td></tr>
+          </tbody>
+        </table>
+      </div>
 
       <h3><code>--limits-file</code>: changing the limits of a running run</h3>
       <p>A JSON file with any of <code>threshold</code>, <code>reserve</code>, <code>keep</code>, <code>keep_since</code>, <code>task_budget</code>, <code>use_leftover</code>, <code>window_threshold</code>, <code>window_budget</code>, <code>window_margin</code>, <code>week_margin</code> and <code>max_windows</code> (<code>-w N</code>). It is read again before every session, during one and during a wait for the window limit, so a wrapper (such as claude-backlog) can change the limits of a run that is already going.</p>

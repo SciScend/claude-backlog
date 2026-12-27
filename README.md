@@ -79,11 +79,15 @@ until you merge it, with one button or with git. ([Results](#results))
 
 ### Keep your share of the week
 
-<img src="docs/images/limits.png" alt="The limits in the menu: the 5-hour window with the handle of its ceiling, and the week with the striped part that is kept for you" width="240" align="right">
+<img src="docs/images/limits.png" alt="The limits in the menu: the 5-hour window with the handle of its ceiling and a thin mark for its time that has passed, and the week with the striped part that is kept for you" width="240" align="right">
 
 The striped part of the bar "Week" is yours: no task touches it. It shrinks by
-itself from day to day, or you drag its handle to where you want it. The handle on
-"5 hours" is the ceiling at which the tasks wait for the next window.
+itself from day to day, or you drag its handle to where you want it.
+
+The thin mark on "5 hours" is the clock: how much of the window's time has passed. The
+next task waits while more than that is used, so the queue does not use up your
+window early, while you work. The handle is the ceiling at which the running tasks
+wait for the next window.
 
 The bars show the usage of your whole account, so what you use yourself counts too.
 ([How much the tasks may use](#how-much-the-tasks-may-use))
@@ -347,7 +351,7 @@ against a task that goes round in circles:
 
 | | 5 hours | Week | Whom it stops |
 |---|---|---|---|
-| **All tasks**: up to where | never above 80% | all that is not kept for you now ("Keep for me") | every task |
+| **All tasks**: up to where | never above 80%; the next task also waits for the clock | all that is not kept for you now ("Keep for me") | every task |
 | **Budget** of a task: how much | none | 25% | only that task |
 
 Whichever is reached first stops the task, **a running one too**. Its files
@@ -355,9 +359,13 @@ stay, and it later goes on with the same session; such a stop does not
 count as an attempt. With 20% kept for you now and a budget of 25%, a task that
 starts at 40% stops at 65%, and one that starts at 70% stops near 80%.
 
-- **5 hours, never above** (default 80%): the common ceiling of the 5-hour
+- **5 hours, never above**: the common ceiling of the 5-hour
   window. At it the tasks wait for the window's reset. They do not work above
   it, but the usage itself can still pass it, because you use Claude too.
+  *Automatic* (the default) is 80%, with [the clock](#the-clock-of-the-5-hours) for
+  the next task. *Set by you*: as soon as you change the number, there is no clock, and
+  the tasks start one after another up to exactly that number; 100 is no ceiling. It
+  holds until you go back to automatic, also after a reset of the window.
 - **Keep for me**: the part of the week that the tasks leave alone, and the only
   common setting for the week. The number on the board is exactly what is kept.
   *Automatic* (the default) goes by days of 24 hours from the weekly reset and
@@ -394,6 +402,24 @@ When you reset your usage early, the board and the tasks take over the lower fig
 after Anthropic has given it twice, at least 5 minutes apart, so one wrong figure
 cannot let the tasks spend your week. What is kept for you stays kept.
 
+#### The clock of the 5 hours
+
+On automatic the queue does not run ahead of the time. When 83% of the 5 hours is used
+but only 36% of their time has passed, the running task finishes, and the next one
+starts when 83% of the time has passed, or at the reset. The menu says when: "Next task
+starts at about 12:30". More use meanwhile, yours or a task's, moves that time later,
+never past the reset. While less than 20% is used, nothing waits.
+
+- The clock never stops a running task; only the ceiling does.
+- An unfinished task that goes on does not wait for it, and neither does a task that you
+  start with its own **Run now**. Run now for the queue and "Start when I am away" do.
+- To let the queue go on at once, move the handle on "5 hours".
+- Claude and Codex each have their own window: when one waits, the other can go on, and a
+  task for either agent goes to the free one. A plan without a 5-hour window has no clock.
+- While a task waits, the queue is still running, so the computer stays awake. The usage
+  is read again every 5 minutes. If it cannot be read, no task starts: the queue asks
+  every minute for an hour, then waits half an hour, up to three times, and stops.
+
 #### The bars in the menu
 
 The menu shows both windows ([picture](#keep-your-share-of-the-week)). The color of a bar
@@ -403,13 +429,16 @@ the handle stands.
 - **The handles.** The one on "5 hours" is the ceiling, the one on "Week" is "Keep for
   me": drag it to the left to keep more. The stripes from that handle to the end are
   what is kept for you; the tasks may use everything before them.
+- **The clock.** The thin mark on "5 hours" is the part of the window's time that has
+  passed. It is no handle, and it is there only on automatic, while a window is open.
 - **Saving.** A new value is saved when you release the handle. The arrow keys move it
   too, and save one second after the last key, or at once with Enter; Escape before that
   puts it back. A balloon next to the control confirms the change for a moment. If it
   could not be saved, the balloon is red and says why, and the old value comes back.
-- **Automatic or yours.** On automatic the handle of "Week" moves by itself. When you
-  have set the number, the handle is colored, and a round arrow next to "Keep for me"
-  goes back to automatic.
+- **Automatic or yours.** On automatic the handle of "Week" moves by itself, and the one
+  of "5 hours" stands at 80%. When you have set a number, its handle is colored, and a
+  round arrow next to "Never above" or "Keep for me" goes back to automatic. Your number
+  for the week holds until the weekly reset, the one for the 5 hours until you go back.
 
 Both settings are in Settings too, where you can type a number.
 
@@ -497,8 +526,8 @@ for me" for Codex too: a permanent share (50% by default) that shrinks as its we
 goes by and as you use it; a task's budget counts in the pool of the
 agent that does it. The usage of Codex is read with cclimits and shown under the
 usage bars when Codex is signed in or a task uses it. Plans without a 5-hour
-window (some ChatGPT plans have only a weekly one) work too: the 5-hour ceiling
-does not apply there, and
+window (some ChatGPT plans have only a weekly one) work too: the 5-hour ceiling and the clock
+do not apply there, and
 each of the task's "Max 5-hour windows" is 5 hours of work. A free ChatGPT plan
 may not include the Codex CLI or may allow very little; the board then shows
 what cclimits reports.

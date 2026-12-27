@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- The queue no longer uses up your 5-hour window early. "5 hours" has an automatic mode,
+  the default: the next task waits while more of the window is used than of its time
+  has passed (under 20% nothing waits), and the ceiling is 80%. A running or an unfinished
+  task goes on, and Run now on a task starts it at once. The bar has a thin mark at the
+  time that has passed, and the menu says when the next task starts and why it waits.
+- When you move the handle on "5 hours", the tasks start one after another up to exactly
+  your value, as before; "Back to automatic", a round arrow as at "Keep for me", ends
+  that. Your value also holds after a reset of the window.
+- Everybody starts on automatic: the update removes a ceiling that you had saved, once.
+  Set it again if you want the queue to go on without waiting.
+- This needs the claude-nightshift of the same version (protocol 9), which is installed
+  with claude-backlog. Restart the service: the database has a new schema.
 - A live demo of the board in the browser, with sample tasks and nothing to install:
   https://sciscend.github.io/claude-backlog/ . It is the real page on a stand-in for the
   service, and it sends nothing anywhere.

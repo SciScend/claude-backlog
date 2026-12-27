@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Protocol 9: `next_task` in `--usage-json` says whether the clock of the 5-hour window
+  allows a next task: not while more of the window is used than of its time has passed,
+  unless less than 20% is used. It also gives the clock's percent and the time at which the
+  clock reaches the usage. It is for a script that starts one task after another;
+  nightshift itself does not hold a run because of it.
+- `--usage-request shared` takes a recent reading for Codex also when it has no 5-hour
+  figure, as on plans without such a window. Before, each call asked for the usage again.
 - Claude's usage is read by Claude Code itself: nightshift runs `claude -p "/usage"` and
   takes the figures that it saved in `~/.claude.json`, if they are at most 2 minutes
   old. nightshift no longer reads the OAuth token, calls the usage endpoint, or makes a

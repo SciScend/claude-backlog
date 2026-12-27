@@ -337,6 +337,19 @@ script to know. Give it the limits of the runs (`--window-threshold`,
 | `allowed`, `code` | true and `null`, or false and the first condition that fails: `no-window`, `too-early` (over 45 minutes left), `too-late` (under 10), `no-spare` (under 10 points), `not-loose`, `old-reading` (5 minutes or older) |
 | `allowed_any_week`, `code_any_week` | the same without the condition `loose` |
 
+`next_task` in `--usage-json` says whether a next task may start by the clock of the
+5-hour window, so that a script which starts one task after another does not use up the
+window long before its reset. The clock is the percent of the window's 5 hours that has
+passed (100/300 a minute). A next task may start when not more than that is used, or when
+less than 20% is. nightshift does nothing with the answer: no run is held because of it.
+
+| Field | Meaning |
+|---|---|
+| `allowed` | may a next task start now? Always true without an open window, and for Codex on a plan without a 5-hour window |
+| `code` | why not: `ahead` (more is used than of the time has passed) or `no-figure` (the 5-hour usage is not known, or its reset time is not with 20% or more used); else `null` |
+| `clock`, `clock_at` | the percent of the time that had passed, and at which moment; `clock` is `null` without an open window |
+| `starts_at` | with `ahead`: when the clock reaches the usage, never after the reset; else `null`. More usage meanwhile moves it later, so read the usage again then |
+
 ### `--limits-file` - changing the limits of a running run
 
 `--limits-file FILE` is a JSON file with any of `threshold`, `reserve`, `keep`, `keep_since`,

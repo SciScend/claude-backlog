@@ -167,6 +167,11 @@ lost. It says whether the figures allow that (`allowed`, and `code`, the reason
 when not); nightshift itself does nothing with it. The
 [guide](docs/nightshift-guide.md) has the rule.
 
+`next_task` in `--usage-json` is for a script that starts one task after another and must
+not use up the 5-hour window early. `allowed` is false while more of the window is used
+than of its time has passed, unless less than 20% is used; `starts_at` is the time at
+which the clock reaches the usage. Here too nightshift only says it: it holds no run.
+
 ### Staying in one week
 
 `--threshold` compares against the account's weekly usage, which drops to
