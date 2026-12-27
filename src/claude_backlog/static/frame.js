@@ -248,6 +248,30 @@ const keepHow = ({ manual }) => (manual ? "Set by you until the weekly reset" : 
 
 // The ceiling of the 5 hours with the settings `s`: on automatic it is the service's.
 const windowCeiling = (s = state.settings) => s.window_limit ?? state.window_ceiling;
+const windowByHand = () => state.settings.window_limit != null;
+const windowHow = ({ manual }) => (manual ? "Set by you until you go back to automatic" : "Automatic, the next task waits while the usage is ahead of the clock");
+
+// How much of the time of the 5 hours has passed, in percent: nightshift's figure, moved
+// on evenly to the reset. Null when the clock holds nothing: set by hand, no open window.
+function clockNow() {
+  const { usage } = state.usage;
+  const { clock, clock_at: at } = (usage && usage.next_task) || {};
+  const resets = usage && usage.five_hour_resets;
+  if (windowByHand() || clock == null || !resets || nowSeconds() >= resets) return null;
+  return clock + (100 - clock) * Math.min(1, Math.max(0, (nowSeconds() - at) / (resets - at)));
+}
+
+// What the clock of the 5 hours holds, for each agent's pool: {line, why}.
+function clockWaits() {
+  if (windowByHand()) return [];
+  return Object.entries(state.runner.clock_held || {}).map(([agent, { code, starts_at: at, used, clock }]) => {
+    const codex = agent === "codex";
+    const next = codex ? "Next Codex task" : "Next task";
+    if (code !== "ahead") return { line: `${next} waits for the usage`, why: `The ${codex ? "Codex " : ""}usage cannot be read now. It is asked for again every minute` };
+    const pct = pct0(used) === pct0(clock) ? pct1 : pct0;
+    return { line: `${next} starts at about ${when(at)}`, why: `${pct(used)} of the 5 hours ${codex ? "of Codex " : ""}is used, but only ${pct(clock)} of their time has passed` };
+  });
+}
 
 // The value of the common limit `key` that holds now.
 const limitNow = (key) => (key === "keep" ? keepNow().value : key === "window_limit" ? windowCeiling() : state.settings[key]);
@@ -267,6 +291,19 @@ const limitShown = (key) => proposed[key] ?? limitSet(key);
 const MARKS = {
   window_limit: { min: 1, text: (value) => `Never above ${pct1(value)}` },
   keep: { min: 0, text: (value) => `Keep for me ${pct1(value)}`, fromRight: true },
+};
+
+// The same two limits have an automatic mode: what holds now, as a text and whether the user
+// set it by hand, how it is told, and their button and text under the bar.
+const AUTOMATIC = {
+  window_limit: {
+    now: () => ({ manual: windowByHand(), text: MARKS.window_limit.text(windowCeiling()) }),
+    how: windowHow, button: "#window-auto", text: "#window-now",
+  },
+  keep: {
+    now: () => ({ manual: keepNow().manual, text: `Keep for me ${keepPct(keepNow())}` }),
+    how: keepHow, button: "#keep-auto", text: "#keep-now",
+  },
 };
 
 // From a value to its place on the bar in percent, and back.
@@ -303,14 +340,15 @@ function renderHandle(key, hover) {
   mark.hidden = value == null;
   bubble.hidden = mark.hidden || !(unsaved || (drag && drag.key === key));
   if (mark.hidden) return;
-  const kept = key === "keep" && !unsaved ? keepNow() : null;
-  const text = kept ? `Keep for me ${keepPct(kept)}` : MARKS[key].text(value);
+  const { manual, text: now } = AUTOMATIC[key].now();
+  const text = unsaved ? MARKS[key].text(value) : now;
   const place = markPlace(key, value);
   mark.style.left = `${place}%`;
   mark.classList.toggle("unsaved", unsaved);
+  mark.classList.toggle("manual", manual);
   mark.title = unsaved ? `${text}: not saved yet.` : hover;
   mark.setAttribute("aria-valuenow", Math.round(value * 10) / 10);
-  mark.setAttribute("aria-valuetext", kept ? `${text}, ${kept.manual ? "set by you" : "automatic"}` : text);
+  mark.setAttribute("aria-valuetext", unsaved ? text : `${text}, ${manual ? "set by you" : "automatic"}`);
   // It stays inside the menu at both ends of the bar.
   bubble.style.left = `${Math.min(74, Math.max(26, place))}%`;
   bubble.textContent = text;
@@ -328,12 +366,33 @@ function renderKept() {
   zone.hidden = !kept.value;
   if (!zone.hidden) zone.style.clipPath = keptCut(kept.value);
   $(".kept-sign").hidden = zone.hidden;
-  $('[data-mark="keep"]').classList.toggle("manual", kept.manual);
   renderHandle("keep", keepHow(kept));
   const now = $("#keep-now");
   $("strong", now).textContent = keepPct(kept);
   now.title = keepHow(kept);
   $("#keep-auto").hidden = !kept.manual;
+}
+
+// The same for "5 hours": the handle, the clock, the ceiling as a text with the way back
+// to automatic, and when the next task starts.
+function renderWindow() {
+  const manual = windowByHand();
+  renderHandle("window_limit", `${windowLimitText()} ${windowHow({ manual })}. Drag it to change the ceiling.`);
+  const clock = clockNow();
+  const mark = $("#clock-mark");
+  mark.hidden = clock == null;
+  if (!mark.hidden) {
+    mark.style.left = `${clock}%`;
+    mark.title = `${pct0(clock)} of the time of the 5 hours has passed. The next task starts when not more than that is used.`;
+    mark.setAttribute("aria-label", mark.title);
+  }
+  const now = $("#window-now");
+  $("strong", now).textContent = pct1(windowCeiling());
+  now.title = windowHow({ manual });
+  $("#window-auto").hidden = !manual;
+  const waits = clockWaits();
+  $("#clock-held").hidden = !waits.length;
+  setHtml($("#clock-held"), waits.map(({ line, why }) => `<p title="${esc(why)}.">${esc(line)}</p>`).join(""));
 }
 
 function windowLimitText() {
@@ -350,7 +409,7 @@ function renderUsage() {
   const { usage } = state;
   const u = usage.usage;
   renderBar("window", u ? u.five_hour_pct : null, u && u.five_hour_resets);
-  renderHandle("window_limit", `${windowLimitText()} Drag it to change the ceiling.`);
+  renderWindow();
   renderBar("week", u ? u.weekly_pct : null, u && u.weekly_resets);
   renderKept();
   const problem = $("#meter-problem");
@@ -365,10 +424,12 @@ function renderUsage() {
 // The same two bars on the phone, under the header: only to see.
 function renderUsageLine(u) {
   const line = (limit) => `<span class="stop" style="left:${Math.min(100, limit)}%"></span>`;
+  const clock = clockNow();
+  const passed = clock == null ? "" : `<span class="clock" style="left:${clock}%"></span>`;
   const keep = keepNow().value;
   const kept = keep ? `<span class="kept" style="clip-path:${keptCut(keep)}"></span>` : "";
   const part = (name, pct, mark) => `<span>${name}<span class="bar"><span class="fill" style="width:${Math.min(100, pct || 0)}%;background-color:${limitColor(pct)}"></span>${mark}</span><strong>${pct == null ? "-" : pct0(pct)}</strong></span>`;
-  setHtml($("#usage-line"), part("5 hours", u && u.five_hour_pct, line(windowCeiling()))
+  setHtml($("#usage-line"), part("5 hours", u && u.five_hour_pct, passed + line(windowCeiling()))
     + part("Week", u && u.weekly_pct, kept) + (isOld(state.usage) ? '<em class="old">old</em>' : ""));
   // The label takes the place of what is in the button, so it has the figures too.
   const said = (name, pct) => `${name} ${pct == null ? "not known" : pct0(pct)}`;
@@ -391,7 +452,7 @@ function renderLimitWarning() {
 function limitSaved(key, value) {
   const text = key === "parallel" ? (value === 1 ? "One at a time" : `Up to ${value} at once`) : MARKS[key].text(value);
   const more = givesRoom({ [key]: value });
-  if (key === "keep") return saidFor(more ? 4000 : 3000, text, more ? RUN_NOW : keepHow({ manual: true }));
+  if (key in AUTOMATIC) return saidFor(more ? 4000 : 3000, text, more ? RUN_NOW : AUTOMATIC[key].how({ manual: true }));
   return saidFor(more ? 4000 : 1000, text, more && RUN_NOW);
 }
 
@@ -420,25 +481,26 @@ function putLimits(changes) {
   return save;
 }
 
-// Where the balloon of "keep for me" belongs. Without a known value there is no handle.
-const keepPlace = () => [$('[data-mark="keep"]'), $("#keep-auto"), $("#keep-now")].find((el) => !el.hidden);
+// Where the balloon of a limit belongs. Without a known value there is no handle.
+const limitPlace = (key) => [$(`[data-mark="${key}"]`), $(AUTOMATIC[key].button), $(AUTOMATIC[key].text)].find((el) => !el.hidden);
 
 // "Back to automatic", in the menu. The new value comes with the state of the board.
-async function keepAutomatic() {
-  const saved = putLimits({ keep: null }).then(async () => {
+async function backToAutomatic(key) {
+  const { button, text, how, now } = AUTOMATIC[key];
+  const saved = putLimits({ [key]: null }).then(async () => {
     const before = state;
     await refresh();
     if (state === before) await refresh(); // another reading came in between
-    if (state === before) state.settings.keep = null; // the service does not answer now
+    if (state === before) state.settings[key] = null; // the service does not answer now
     renderUsage();
     // The button is gone; the focus stays next to it, when it is not elsewhere by now.
-    if ([document.body, $("#keep-auto")].includes(document.activeElement)) $("#keep-now").focus();
+    if ([document.body, $(button)].includes(document.activeElement)) $(text).focus();
   });
-  await tellAt("keep", keepPlace, saved, () => saidFor(3000, `Keep for me ${keepPct(keepNow())}`, keepHow(keepNow())));
+  await tellAt(key, () => limitPlace(key), saved, () => saidFor(3000, now().text, how(now())));
 }
 
 function setupLimits() {
-  $("#keep-auto").addEventListener("click", keepAutomatic);
+  for (const [key, { button }] of Object.entries(AUTOMATIC)) $(button).addEventListener("click", () => backToAutomatic(key));
 }
 
 // --- the handles on the bars: a move saves by itself ---
@@ -474,7 +536,7 @@ function cancelMark(key) {
   showHeld(key);
 }
 
-const placeOf = (key) => () => (key === "parallel" ? $("#parallel-step") : key === "keep" ? keepPlace() : $(`[data-mark="${key}"]`));
+const placeOf = (key) => () => (key === "parallel" ? $("#parallel-step") : limitPlace(key));
 
 // Saves where the handle, or the number of parallel tasks, was left. The same place is no
 // change: saving the automatic value would set it by hand.
@@ -746,6 +808,8 @@ function statusLine() {
     if (runner.paused_until && !names.length && runner.pause_reason === "budget") line = `The tasks left wait for their weekly budget or model limit; the first tries again ${when(runner.paused_until)}.`;
     else if (runner.paused_until && !names.length) line = `Weekly usage could not be read; trying again at ${when(runner.paused_until)}.`;
     else if (runner.paused_until && runner.pause_reason !== "budget") line += ` Weekly usage could not be read; no new task before ${when(runner.paused_until)}.`;
+    const waits = clockWaits().map((wait) => `${esc(wait.line)}: ${esc(lower(wait.why))}.`);
+    if (waits.length) line = [...(names.length || runner.paused_until ? [line] : []), ...waits].join(" ");
     if (runner.until) line += ` No new task after ${when(runner.until)}.`;
     if (runner.stop_mode === "after") line += working.length > 1 ? " Stops after these tasks." : " Stops after this task.";
     if (runner.stop_mode === "now") line += " Stopping now.";

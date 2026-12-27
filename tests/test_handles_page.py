@@ -44,9 +44,9 @@ const five = handle("window_limit"), week = handle("keep");
 
 @pytest.fixture
 def board(client):  # noqa: F811
-    """The 5-hour ceiling is 80, and automatically 43.2% of the week is kept."""
+    """Both are automatic: the 5-hour ceiling is 80, and 43.2% of the week is kept."""
     state = copy.deepcopy(client.get("/api/state").json())
-    state["settings"].update(window_limit=80, keep=None)
+    state["settings"].update(window_limit=None, keep=None)
     state["usage"] = {"error": None, "usage": {
         "five_hour_pct": 20, "weekly_pct": 10, "five_hour_resets": None,
         "weekly_resets": None, "shares": {"mode": "auto", "kept": 43.2}}}
@@ -127,15 +127,18 @@ return [places, saves()];""")
     assert got == [["70%"] * 3, [{"window_limit": 70}]]
 
 
-def test_back_to_automatic_comes_after_the_save_of_the_handle(board):
-    got = page(board, """
+@pytest.mark.parametrize("name, key, by_hand, place", [
+    ("week", "keep", 53, "56.8%"), ("five", "window_limit", 70, "80%")])
+def test_back_to_automatic_comes_after_the_save_of_the_handle(board, name, key, by_hand,
+                                                              place):
+    got = page(board, f"""
 answer = true;
-week.down(); week.move(-10); week.up(); await settle();
-keepAutomatic(); await settle();
+{name}.down(); {name}.move(-10); {name}.up(); await settle();
+backToAutomatic("{key}"); await settle();
 const held = saves().length, go = answer;
 answer = null; go(); await settle(); await settle();
-return [held, saves(), week.at()];""")
-    assert got == [1, [{"keep": 53}, {"keep": None}], "56.8%"]
+return [held, saves(), {name}.at()];""")
+    assert got == [1, [{key: by_hand}, {key: None}], place]
 
 
 def test_little_room_warns_and_does_not_stop_the_save(board):

@@ -46,6 +46,7 @@ function plural(n, word) {
 }
 
 const capital = (text) => text.replace(/^./, (c) => c.toUpperCase());
+const lower = (text) => text.replace(/^./, (c) => c.toLowerCase());
 // With one full stop at the end, so that another sentence can follow.
 const sentence = (text) => text.replace(/[.\s]*$/, ".");
 

@@ -72,11 +72,14 @@ FIVE_UP = 'await key("window_limit", "ArrowUp", "Enter");'
 KEEP_UP = 'await key("keep", "ArrowUp", "Enter");'
 KEEP_DOWN = 'await key("keep", "ArrowDown", "Enter");'
 AUTOMATIC = 'await press("#keep-auto");'
+FIVE_AUTOMATIC = 'await press("#window-auto");'
 MORE, LESS = "await step(1);", "await step(-1);"
 MENU_AWAY = 'await press(".menu-away");'
 HEAD_AWAY = 'await press(".head [data-away]");'
 BY_YOU = "Set by you until the weekly reset"
 BY_ITSELF = "Automatic, goes down about 14% a day"
+FIVE_BY_YOU = "Set by you until you go back to automatic"
+BY_THE_CLOCK = "Automatic, the next task waits while the usage is ahead of the clock"
 RUN_NOW = "Press Run now to go on with the queue"
 
 
@@ -114,7 +117,8 @@ return [now, last, balloonsNow(), tick.every((d) => d === ICONS["tick-circle"]),
 
 
 @pytest.mark.parametrize("change, lines, ms", [
-    (FIVE_DOWN, ["Never above 79%"], 1000),
+    (FIVE_DOWN, ["Never above 79%", FIVE_BY_YOU], 3000),
+    (FIVE_AUTOMATIC, ["Never above 80%", BY_THE_CLOCK], 3000),
     (KEEP_UP, ["Keep for me 31%", BY_YOU], 3000),
     (AUTOMATIC, ["Keep for me 43%", BY_ITSELF], 3000),
     (MORE, ["Up to 3 at once"], 1000),
@@ -141,7 +145,8 @@ def test_more_room_says_to_press_run_now(waiting, change, lines):
 
 
 @pytest.mark.parametrize("change, lines, ms", [
-    (FIVE_DOWN, ["Never above 79%"], 1000),
+    (FIVE_DOWN, ["Never above 79%", FIVE_BY_YOU], 3000),
+    (FIVE_AUTOMATIC, ["Never above 80%", BY_THE_CLOCK], 3000),
     (KEEP_UP, ["Keep for me 31%", BY_YOU], 3000),
     (LESS, ["One at a time"], 1000),
 ])
@@ -150,12 +155,12 @@ def test_less_room_does_not(waiting, change, lines, ms):
 
 
 SHOWN = """[$('[data-mark="window_limit"]').style.left, $('[data-mark="keep"]').style.left,
-  $("#keep-auto").hidden, $("#parallel-now").textContent,
+  $("#keep-auto").hidden, $("#window-auto").hidden, $("#parallel-now").textContent,
   $(".menu-away").getAttribute("aria-pressed")]"""
 
 
 @pytest.mark.parametrize(
-    "change", [FIVE_UP, KEEP_UP, AUTOMATIC, MORE, MENU_AWAY, HEAD_AWAY])
+    "change", [FIVE_UP, FIVE_AUTOMATIC, KEEP_UP, AUTOMATIC, MORE, MENU_AWAY, HEAD_AWAY])
 def test_an_error_is_red_and_the_saved_value_comes_back(board, change):
     got = page(board, f"""
 fails = true;
@@ -169,8 +174,14 @@ return [now, same, last, balloonsNow(), said];""")
     assert got == [[[["Not saved", "HTTP 500"]], ["balloon error"]], True, 1, [], []]
 
 
+# The button is gone once it has worked.
+AGAIN = {AUTOMATIC: 'await backToAutomatic("keep"); await settle();',
+         FIVE_AUTOMATIC: 'await backToAutomatic("window_limit"); await settle();'}
+
+
 @pytest.mark.parametrize("change, name", [
-    (FIVE_UP, "5 hours"), (KEEP_UP, "Keep for me"), (AUTOMATIC, "Keep for me"),
+    (FIVE_UP, "5 hours"), (FIVE_AUTOMATIC, "5 hours"),
+    (KEEP_UP, "Keep for me"), (AUTOMATIC, "Keep for me"),
     (MORE, "Parallel tasks"), (MENU_AWAY, "Start when away")])
 def test_in_the_closed_menu_only_an_error_is_told_as_a_message(board, change, name):
     got = page(board, f"""
@@ -178,7 +189,7 @@ phone(); openSide(false);
 {change}
 const good = [balloonsNow(), [...said]];
 fails = true;
-{change if change != AUTOMATIC else "await keepAutomatic(); await settle();"}
+{AGAIN.get(change, change)}
 return [good, balloonsNow(), said, $$("#toasts .error").length];""")
     assert got == [[[], []], [], [f"{name}: not saved. HTTP 500"], 1]
 
@@ -240,7 +251,7 @@ return [dragged, more, clicked, again, balloonsNow().at(-1)];""")
 
 
 @pytest.mark.parametrize("end, lines", [
-    ("Escape", [["Not saved", "HTTP 500"]]), ("Enter", [["Never above 82%"]])])
+    ("Escape", [["Not saved", "HTTP 500"]]), ("Enter", [["Never above 82%", FIVE_BY_YOU]])])
 def test_a_result_waits_while_the_control_is_changed_again(board, end, lines):
     """A new save makes it out of date; without one it must not get lost."""
     got = page(board, f"""

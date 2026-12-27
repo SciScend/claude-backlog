@@ -174,6 +174,28 @@ function limitWait() {
   return null;
 }
 
+// What nightshift says of a next task, by the clock of the 5 hours.
+const FIVE_HOURS = 5 * 3600;
+const LITTLE_USED = 20;
+function nextTask() {
+  const { five_hour_pct: pct, five_hour_resets: resets } = state.usage.usage;
+  const at = now();
+  if (at >= resets) return { allowed: true, code: null, clock: null, clock_at: at, starts_at: null };
+  const began = resets - FIVE_HOURS;
+  const reaches = Math.min(resets, began + (pct / 100) * FIVE_HOURS);
+  const allowed = pct < LITTLE_USED || at >= reaches;
+  return { allowed, code: allowed ? null : "ahead", clock: ((at - began) / FIVE_HOURS) * 100, clock_at: at, starts_at: allowed ? null : reaches };
+}
+
+// The next task waits for the clock, or nothing does any more.
+function hold(waits) {
+  const { clock, starts_at } = nextTask();
+  const was = runner.clock_held.claude;
+  if (!waits && !was) return;
+  runner.clock_held = waits ? { claude: { code: "ahead", starts_at, used: state.usage.usage.five_hour_pct, clock } } : {};
+  if (!waits || !was || was.starts_at !== starts_at) changed();
+}
+
 // Starts what may start, or ends the run when nothing is left.
 function fill() {
   if (runner.state === "idle") return;
@@ -182,13 +204,19 @@ function fill() {
   if (!ended) {
     const ready = withStatus("queued").filter((t) => !before(t));
     const wished = ready.filter((t) => extraSlots.has(t.task.id));
-    const next = wished[0] || (running.length < state.settings.parallel && ready[0]);
+    const place = running.length < state.settings.parallel;
+    const free = state.settings.window_limit != null || nextTask().allowed;
+    // A task that goes on does not wait for the clock.
+    const next = wished[0] || (place && ready.find((t) => free || t.detail.session_kept));
+    hold(Boolean(place && !next && ready.length));
+    if (place && !next && ready.length) return;
     if (next && (wished.length || !running.length || !limitWait())) {
       start(next);
       fill();
       return;
     }
   }
+  if (ended) hold(false);
   if (running.length) return;
   const reason = ended || (withStatus("queued").length ? "the tasks left in the queue wait for other tasks" : "the queue is empty");
   Object.assign(runner, { state: "idle", stop_mode: null, stop_cause: null, until: null, last_stop: { reason, at: now(), trigger: runner.trigger } });
@@ -379,7 +407,7 @@ function projects() {
 }
 
 function wholeState() {
-  const { usage } = state;
+  const usage = { ...state.usage, usage: { ...state.usage.usage, next_task: nextTask() } };
   return { ...state, tasks: onBoard().map(card), projects: projects(), runner: runnerNow(), now: now(),
     usage: { ...usage, read_at: now(), value_at: now() } };
 }
@@ -486,7 +514,10 @@ const ACTIONS = {
       return { started: false, message: "The task is at the top of the queue, but the queue is stopping: press Run now again when it has stopped." };
     }
     move(t, "queued", 1, 0);
-    if (startQueue()) return { started: true, message: "The queue started with this task." };
+    if (startQueue()) {
+      extraSlots.add(t.task.id);
+      return { started: true, message: "The queue started with this task." };
+    }
     const most = state.settings.parallel + 2;
     if (running.length >= most) {
       return { started: false, message: `The task is at the top of the queue: it starts when the queue has room. ${running.length} tasks run already, the most that Run now allows (2 above "Parallel tasks").` };

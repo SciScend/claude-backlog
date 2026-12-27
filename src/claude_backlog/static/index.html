@@ -63,8 +63,13 @@
       <div class="meter" id="meter">
         <div class="meter-row" data-bar="window">
           <div class="meter-head"><span class="meter-used">5 hours <strong class="meter-pct">-</strong></span><span class="meter-reset"></span></div>
-          <div class="meter-track"><div class="meter-fill"></div><span class="meter-mark" data-mark="window_limit"
+          <div class="meter-track"><div class="meter-fill"></div><span class="clock-mark" id="clock-mark" role="img" hidden></span><span class="meter-mark" data-mark="window_limit"
             role="slider" tabindex="0" aria-label="5 hours, never above" aria-valuemin="1" aria-valuemax="100" hidden></span><span class="meter-value" aria-hidden="true" hidden></span></div>
+          <div class="keep-line">
+            <button class="keep-auto" id="window-auto" type="button" title="Back to automatic" aria-label="Back to automatic" hidden><span data-icon="retry"></span></button>
+            <span class="keep-now" id="window-now" tabindex="-1">Never above <strong></strong></span>
+          </div>
+          <div class="clock-held" id="clock-held" role="status" hidden></div>
         </div>
         <div class="meter-row" data-bar="week">
           <div class="meter-head"><span class="meter-used" title="Used this week, by you and tasks">Week <strong class="meter-pct">-</strong></span><span class="meter-reset"></span></div>
@@ -147,18 +152,24 @@
         <fieldset class="card-box">
           <legend>All tasks together</legend>
           <div class="fields">
-            <label>5 hours, never above, % <input name="window_limit" type="number" min="1" max="100" step="any" placeholder="Automatic"></label>
+            <label>5 hours, never above, % <input name="window_limit" type="number" min="1" max="100" step="any" placeholder="Automatic" aria-describedby="window-how"></label>
             <label>Week, keep for me, % <input name="keep" type="number" min="0" max="100" step="any" placeholder="Automatic" aria-describedby="keep-how"></label>
             <label>5 hours, stop early by, points <input name="window_margin" type="number" min="0" max="50" step="any"></label>
             <label>Week, stop early by, points <input name="week_margin" type="number" min="0" max="50" step="any"></label>
           </div>
+          <p class="keep-how"><span id="window-how"></span> <button type="button" class="link" id="settings-window-auto" hidden>Back to automatic</button></p>
           <p class="keep-how"><span id="keep-how"></span> <button type="button" class="link" id="settings-keep-auto" hidden>Back to automatic</button></p>
           <p class="limit-warning" id="settings-limit-warning" role="status" hidden>Tasks get almost no room until the weekly reset.</p>
-          <p class="hint">These hold for running tasks too. The tasks may use all of the
+          <p class="hint">These hold for running tasks too. For the 5 hours, automatic never goes
+            above 80%, and the next task waits while more of the 5 hours is used than of their
+            time has passed; under 20% nothing waits. A running task goes on, and Run now on a
+            task starts it at once. A number is only a ceiling, until you go back to automatic:
+            the tasks start one after another up to it, and 100 is no ceiling.</p>
+          <p class="hint">The tasks may use all of the
             week that is not kept for you. Automatic keeps 86% on the first day after the weekly
             reset and a seventh of the week less each day, at least 10%, and nothing in the last
             10 hours; your own use does not change it. A number keeps exactly that much until the
-            weekly reset. For the 5 hours, 100 is no ceiling.</p>
+            weekly reset.</p>
         </fieldset>
         <fieldset class="card-box">
           <legend>Each task</legend>

@@ -238,6 +238,52 @@ def test_tasks_advance_and_the_next_one_starts(demo):
     assert end["status"][started[0]] == "done"
 
 
+def test_the_next_task_waits_for_the_clock(demo):
+    held, mine, by_hand, automatic = run(demo, """
+        const look = async () => {
+          const { runner, tasks, usage, window_ceiling } = await get("/api/state");
+          const { five_hour_pct: used, next_task: { clock } } = usage.usage;
+          return { state: runner.state, held: runner.clock_held,
+            running: runner.tasks.length,
+            queued: tasks.filter((t) => t.status === "queued").length,
+            ahead: used > clock, below: used < window_ceiling };
+        };
+        demo.advance(600);
+        const held = await look();
+        const { id } = await first((t) => t.status === "queued" && t.priority === 3);
+        await doTo(id, { action: "run-now" }); demo.advance(2);
+        const mine = [(await one(id)).status, await look()];
+        await ask("PUT", "/api/settings", { window_limit: 100 }); demo.advance(2);
+        const byHand = await look();
+        await ask("PUT", "/api/settings", { window_limit: null }); demo.advance(2);
+        return [held, mine, byHand, await look()];""")
+    assert (held["state"], held["running"], held["queued"]) == ("running", 0, 2)
+    assert held["ahead"] and held["below"]
+    assert held["held"]["claude"]["code"] == "ahead"
+    status, now = mine
+    assert (status, now["running"], now["queued"]) == ("running", 1, 1)
+    assert (by_hand["running"], by_hand["queued"], by_hand["held"]) == (2, 0, {})
+    assert (automatic["running"], automatic["held"]) == (2, {})  # nothing is stopped
+
+
+def test_the_demo_shows_the_two_modes_of_the_5_hours(demo):
+    before, held, by_hand = run(demo, """
+        const shown = () => [!$("#clock-mark").hidden, !$("#window-auto").hidden,
+          $("#clock-held").textContent.slice(0, 26)];
+        const before = shown();
+        demo.advance(600); await refresh(); await settle();
+        const held = shown();
+        const handle = $('[data-mark="window_limit"]');
+        for (const key of ["ArrowUp", "Enter"]) {
+          handle.dispatchEvent(new Event("keydown", { key, bubbles: true }));
+        }
+        await settle(); demo.advance(2); await refresh(); await settle();
+        return [before, held, shown()];""", page=True)
+    assert before == [True, False, ""]
+    assert held == [True, False, "Next task starts at about "]
+    assert by_hand == [False, True, ""]
+
+
 def test_a_finished_task_has_its_result(demo):
     detail, diff, rows = run(demo, """
         const { id } = await first((t) => t.status === "running" && t.priority === 1);

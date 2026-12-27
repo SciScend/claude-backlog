@@ -3317,8 +3317,8 @@ click through before installing anything.
 - **Times** are moved by the time between the build and the visit, so the demo
   never looks old. The simulation stands still while the page is hidden.
 - **The rules of the mock** are a small part of those of the service: the order of
-  the queue, "Parallel tasks", "Start after", the two limits, Run now, Stop, Pause
-  and the questions. What it leaves out: whether two tasks change the same files, and
+  the queue, "Parallel tasks", "Start after", the two limits, the clock of the 5 hours,
+  Run now, Stop, Pause and the questions. What it leaves out: whether two tasks change the same files, and
   the statistics, which stay as they were built.
 - **What has no meaning there** (the folders of the computer, a commit, the phone)
   answers with a sentence that says so, in the place where the page shows errors.

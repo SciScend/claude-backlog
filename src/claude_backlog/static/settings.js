@@ -172,9 +172,12 @@ function showSettingsChanges() {
   $("#save-bar").hidden = !count;
   $("#save-what").textContent = `${plural(count, "setting")} changed`;
   $("#settings-limit-warning").hidden = form.keep.value === "" || !littleRoom(form.keep.value);
+  const windowSet = form.window_limit.value !== "";
+  $("#window-how").textContent = `5 hours: ${lower(windowHow({ manual: windowSet }))}.`;
+  $("#settings-window-auto").hidden = !windowSet;
   const byHand = form.keep.value !== "";
   const how = keepHow({ manual: byHand });
-  $("#keep-how").textContent = `Keep for me: ${how[0].toLowerCase()}${how.slice(1)}${!byHand && keepNow().value != null && !keepNow().manual ? `: ${keepPct(keepNow())} now` : ""}.`;
+  $("#keep-how").textContent = `Keep for me: ${lower(how)}${!byHand && keepNow().value != null && !keepNow().manual ? `: ${keepPct(keepNow())} now` : ""}.`;
   $("#settings-keep-auto").hidden = !byHand;
   setHtml($("#in-effect"), inEffectHtml(count > 0));
 }
@@ -197,7 +200,7 @@ function inEffectHtml(dirty) {
   const ceiling = windowCeiling(s);
   const stop = Math.max(0, ceiling - s.window_margin);
   rows.push(["5 hours", ceiling >= 100 ? "The tasks may use a window to its end: there is no ceiling."
-    : `The tasks begin to stop at ${pct1(stop)}, so that no window goes above ${pct1(ceiling)}.`]);
+    : `The tasks begin to stop at ${pct1(stop)}, so that no window goes above ${pct1(ceiling)}.${s.window_limit == null ? " The next task waits while more of a window is used than of its time has passed." : ""}`]);
   rows.push(["This week", weekInWords(s)]);
   rows.push(["Parallel tasks", s.parallel === 1 ? "One task runs at a time. Run now on a task can add up to 2."
     : `Up to ${s.parallel} tasks run at once. Run now on a task can add up to 2.`]);
@@ -283,6 +286,11 @@ function setupSettings() {
     if (e.key === "Enter" && e.target.matches("input")) e.preventDefault();
   });
   $("#settings-discard").addEventListener("click", UNSAVED.settings.drop);
+  $("#settings-window-auto").addEventListener("click", () => {
+    form.window_limit.value = "";
+    form.window_limit.focus();
+    showSettingsChanges();
+  });
   $("#settings-keep-auto").addEventListener("click", () => {
     form.keep.value = "";
     form.keep.focus();

@@ -422,6 +422,9 @@ kbd {
 /* A finger or a mouse does not have to hit the thin mark itself. */
 .meter-mark::before { content: ""; position: absolute; inset: -8px -10px; }
 .meter-mark:hover, .meter-mark:focus-visible, .meter-mark.unsaved, .meter-mark.manual { background: var(--brand); }
+/* The time of the 5 hours that has passed: a line, not a handle. The edge keeps it apart
+   from every color of the bar. */
+.clock-mark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text); box-shadow: 0 0 0 1px var(--card); }
 .meter-value {
   position: absolute; bottom: calc(100% + 9px); transform: translateX(-50%); z-index: 5;
   padding: 3px 7px; border-radius: 6px; background: var(--text); color: var(--canvas);
@@ -447,6 +450,8 @@ kbd {
 .keep-auto svg { width: 13px; height: 13px; }
 .keep-now { padding: 2px 4px; border-radius: 5px; color: var(--text-2); font-size: var(--t1); white-space: nowrap; }
 .keep-now strong { color: var(--text); font-weight: 600; }
+.meter-row .keep-line { margin-top: 6px; }
+.clock-held { color: var(--amber); font-size: var(--t1); line-height: 1.45; text-align: right; }
 .limit-warning { color: var(--amber); font-size: var(--t1); line-height: 1.45; }
 
 .codex-line { color: var(--text-2); font-size: var(--t1); overflow-wrap: anywhere; }
@@ -669,6 +674,7 @@ dialog::backdrop { background: var(--backdrop); }
 .usage-line .old { color: var(--amber); font-style: normal; }
 .usage-line .bar { height: 5px; }
 .usage-line .bar .stop { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text-2); box-shadow: 0 0 0 1px var(--surface); }
+.usage-line .bar .clock { position: absolute; top: -1px; bottom: -1px; width: 1px; background: var(--text); box-shadow: 0 0 0 1px var(--surface); }
 @media (max-width: 860px) { .usage-line { display: flex; } }
 
 .menu-status, .menu-away { display: none; }

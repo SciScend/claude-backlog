@@ -22,6 +22,7 @@ from types import SimpleNamespace
 NOW = 1781103600.0  # Wed 10 Jun 2026, 15:00 UTC; the page moves all times to the visit
 time.time = lambda: NOW  # before the modules of the board are used
 
+from claude_nightshift import pace  # noqa: E402
 from claude_nightshift.cli import usage_as_json  # noqa: E402
 from claude_nightshift.share import Keep, compute_keep  # noqa: E402
 from claude_nightshift.usage import Usage  # noqa: E402
@@ -352,7 +353,8 @@ def make_service(conn, plays, running) -> server.Service:
     reading = Usage(WEEKLY_PCT, WEEKLY_RESETS, WINDOW_PCT, WINDOW_RESETS, source="demo",
                     observed_at=NOW)
     svc.usage.value = json.loads(usage_as_json(reading, shares=shares,
-                                               window_cost=WINDOW_COST))
+                                               window_cost=WINDOW_COST,
+                                               next_task=pace.figures(reading, NOW)))
     svc.usage.read_at = svc.usage.value_at = NOW
     return svc
 
