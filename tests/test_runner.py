@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -338,10 +339,7 @@ def test_stop_now_puts_the_task_back(conn, plain_dir, plan, make_runner):
     plan({"sleep": True})
     r = make_runner()
     assert r.start("run-now")
-    deadline = time.time() + 10
-    while not any(s["proc"] for s in r.slots.values()) and time.time() < deadline:
-        time.sleep(0.05)
-    time.sleep(0.3)
+    wait_for_proc(r, t["id"])
     assert r.stop(now=True)
     r.wait(20)
     assert r.state == "idle"
@@ -612,12 +610,9 @@ def test_stop_now_puts_every_running_task_back(conn, tmp_path, task_plans, make_
     task_plans({t["id"]: [{"sleep": True, "sleep_seconds": 5}] for t in made})
     r = make_runner()
     r.start("run-now")
-    deadline = time.time() + 10
-    while (sum(1 for s in r.slots.values() if s["proc"]) < 2
-           and time.time() < deadline):
-        time.sleep(0.05)
+    for t in made:
+        wait_for_proc(r, t["id"])
     assert len(r.status()["tasks"]) == 2
-    time.sleep(0.3)
     r.stop(now=True)
     r.wait(20)
     assert r.state == "idle"
@@ -875,10 +870,16 @@ def test_what_an_attempt_spent_is_recorded(conn, tmp_path, plain_dir, calls,
 
 
 def wait_for_proc(r, task_id):
-    deadline = time.time() + 10
-    while not (r.slots.get(task_id) or {}).get("proc") and time.time() < deadline:
+    """Wait until the fake nightshift of a task is at its ``sleep`` or ``wait``. Stopped
+    before that, it has not recorded its call or the session: Python is still starting."""
+    ready = Path(os.environ["FAKE_NS_CALLS"] + ".ready")
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        proc = (r.slots.get(task_id) or {}).get("proc")
+        if proc and ready.exists() and str(proc.pid) in ready.read_text().split():
+            return
         time.sleep(0.05)
-    time.sleep(0.3)
+    pytest.fail(f"the process of {task_id} did not get to its sleep")
 
 
 def test_pause_puts_one_task_on_hold_and_the_queue_goes_on(conn, tmp_path, task_plans,

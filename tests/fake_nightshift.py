@@ -11,6 +11,8 @@ Waits and failed resumes go to the events file, like the real one's, and so do
 the ``actions`` of a step: [tool, target] or [tool, target, "failed"] each. The
 5-hour windows a run counted go to its entry in --runs-json: ``windows`` of the
 step, or, with exit 4, all that -w left; so do the fields of its ``ledger``.
+A step with ``sleep`` or ``wait`` notes its process id in $FAKE_NS_CALLS.ready once
+it is there: from then on a test can stop it.
 --usage-json with --usage-request answers from usage.json next to the plan
 ({"never": ..., "shared": ...}) and notes the call in usage-calls.jsonl.
 """
@@ -31,6 +33,12 @@ def event(args, name, **fields):
     """Append an event to the events file, as nightshift does."""
     with open(args[args.index("--events-file") + 1], "a") as f:
         f.write(json.dumps({"time": time.time(), "event": name, **fields}) + "\n")
+
+
+def ready():
+    """Say that this process is at its sleep or wait, with all before it done."""
+    with open(os.environ["FAKE_NS_CALLS"] + ".ready", "a") as f:
+        f.write(f"{os.getpid()}\n")
 
 
 def main():
@@ -127,6 +135,7 @@ def main():
         event(args, "wait", reason=wait["reason"],
               until=time.time() + wait.get("minutes", 47) * 60,
               message=wait.get("message", "waiting"))
+        ready()
         if "seconds" in wait:
             # A wait that ends: sleep it out, then say so.
             time.sleep(wait["seconds"])
@@ -156,6 +165,7 @@ def main():
             asked if isinstance(asked, str) else json.dumps(asked))
     if step.get("sleep"):
         signal.signal(signal.SIGINT, lambda *_: sys.exit(130))
+        ready()
         for _ in range(int(step.get("sleep_seconds", 3) * 20)):
             time.sleep(0.05)
         if "exit" not in step:

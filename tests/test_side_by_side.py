@@ -9,7 +9,13 @@ import pytest
 
 from claude_backlog import settings, tasks
 from conftest import git
-from test_runner import make_runner, overlap, run_queue, spans  # noqa: F401
+from test_runner import (  # noqa: F401
+    make_runner,
+    overlap,
+    run_queue,
+    spans,
+    wait_for_proc,
+)
 from test_same_project import files_repo  # noqa: F401
 from test_server import DONE, live, make_task, post, ran, run_now, wait_for  # noqa: F401
 
@@ -170,14 +176,12 @@ def test_a_task_started_by_hand_can_be_paused_and_stopped(live, conn, make_task,
     started(live, calls, first)
     run_now(live, second)
     started(live, calls, second)
-    wait_for(lambda: live.runner.slots[second].get("proc"))
-    time.sleep(0.3)
+    wait_for_proc(live.runner, second)
     assert live.runner.pause(second)
     wait_for(lambda: tasks.get(conn, second)["status"] == "hold")
     run_now(live, third)
     started(live, calls, third)
-    wait_for(lambda: live.runner.slots[third].get("proc"))
-    time.sleep(0.3)
+    wait_for_proc(live.runner, third)
     live.runner.stop(now=True)
     live.runner.wait(20)
     assert [tasks.get(conn, t)["status"] for t in (first, third)] == ["queued"] * 2
