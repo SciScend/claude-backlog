@@ -77,16 +77,17 @@ until you merge it, with one button or with git. ([Results](#results))
 
 ![The panel of a finished task: the changed files, the diff of one of them, and the button Merge into main](docs/images/result.png)
 
-### Keep your share of the week
+### Keep your share of the limits
 
-<img src="docs/images/limits.png" alt="The limits in the menu: the 5-hour window with the handle of its ceiling and a thin mark for its time that has passed, and the week with the striped part that is kept for you" width="240" align="right">
+<img src="docs/images/limits.png" alt="The limits in the menu: the 5-hour window and the week, each with the striped part that is kept for you, a thin mark for the time that has passed and a gap at half" width="240" align="right">
 
-The striped part of the bar "Week" is yours: no task touches it. It shrinks by
-itself from day to day, or you drag its handle to where you want it.
+The striped part of each bar is yours: no task touches it. Drag its handle to where you
+want it; on automatic it is 20% of the 5 hours, and the part of the week shrinks by
+itself from day to day.
 
-The thin mark on "5 hours" is the clock: how much of the window's time has passed. The
-next task waits while more than that is used, so the queue does not use up your
-window early, while you work. The handle is the ceiling at which the running tasks
+The thin mark is the clock: how much of the window's time has passed. The
+next task waits while more than that of the 5 hours is used, so the queue does not use up
+your window early, while you work. At the stripes the running tasks
 wait for the next window.
 
 The bars show the usage of your whole account, so what you use yourself counts too.
@@ -351,7 +352,7 @@ against a task that goes round in circles:
 
 | | 5 hours | Week | Whom it stops |
 |---|---|---|---|
-| **All tasks**: up to where | never above 80%; the next task also waits for the clock | all that is not kept for you now ("Keep for me") | every task |
+| **All tasks**: up to where | 80%: 20% is kept for you ("Keep for me"); the next task also waits for the clock | all that is not kept for you now ("Keep for me") | every task |
 | **Budget** of a task: how much | none | 25% | only that task |
 
 Whichever is reached first stops the task, **a running one too**. Its files
@@ -359,14 +360,14 @@ stay, and it later goes on with the same session; such a stop does not
 count as an attempt. With 20% kept for you now and a budget of 25%, a task that
 starts at 40% stops at 65%, and one that starts at 70% stops near 80%.
 
-- **5 hours, never above**: the common ceiling of the 5-hour
-  window. At it the tasks wait for the window's reset. They do not work above
+- **5 hours, keep for me**: the part of every 5-hour window that the tasks leave
+  alone. Where it begins is the ceiling: at it the tasks wait for the window's reset. They do not work above
   it, but the usage itself can still pass it, because you use Claude too.
-  *Automatic* (the default) is 80%, with [the clock](#the-clock-of-the-5-hours) for
-  the next task. *Set by you*: as soon as you change the number, there is no clock, and
-  the tasks start one after another up to exactly that number; 100 is no ceiling. It
+  *Automatic* (the default) keeps 20%, with [the clock](#the-clock-of-the-5-hours) for
+  the next task. *Set by you*: as soon as you change the number, the clock holds nothing, and
+  the tasks start one after another up to the part that is kept; 0 keeps nothing. It
   holds until you go back to automatic, also after a reset of the window.
-- **Keep for me**: the part of the week that the tasks leave alone, and the only
+- **Week, keep for me**: the part of the week that the tasks leave alone, and the only
   common setting for the week. The number on the board is exactly what is kept.
   *Automatic* (the default) goes by days of 24 hours from the weekly reset and
   keeps 86, 71, 57, 43, 29, 14 and on the last day 10% of the week, and nothing in
@@ -422,22 +423,24 @@ never past the reset. While less than 20% is used, nothing waits.
 
 #### The bars in the menu
 
-The menu shows both windows ([picture](#keep-your-share-of-the-week)). The color of a bar
+The menu shows both windows ([picture](#keep-your-share-of-the-limits)). The color of a bar
 is its used percentage: green at 0%, amber at 50%, red at 100% of the limit, wherever
 the handle stands.
 
-- **The handles.** The one on "5 hours" is the ceiling, the one on "Week" is "Keep for
-  me": drag it to the left to keep more. The stripes from that handle to the end are
-  what is kept for you; the tasks may use everything before them.
-- **The clock.** The thin mark on "5 hours" is the part of the window's time that has
-  passed. It is no handle, and it is there only on automatic, while a window is open.
+- **The handles.** Both are "Keep for me": drag one to the left to keep more. The
+  stripes from the handle to the end are what is kept for you; the tasks may use
+  everything before them.
+- **The clock.** The thin mark is the part of the window's time that has passed. It is
+  no handle, and it is there while the window is open. Only the one on "5 hours" holds
+  tasks, and only on automatic.
+- **Half.** The small gap in each bar is at 50%.
 - **Saving.** A new value is saved when you release the handle. The arrow keys move it
   too, and save one second after the last key, or at once with Enter; Escape before that
   puts it back. A balloon next to the control confirms the change for a moment. If it
   could not be saved, the balloon is red and says why, and the old value comes back.
 - **Automatic or yours.** On automatic the handle of "Week" moves by itself, and the one
-  of "5 hours" stands at 80%. When you have set a number, its handle is colored, and a
-  round arrow next to "Never above" or "Keep for me" goes back to automatic. Your number
+  of "5 hours" keeps 20%. When you have set a number, its handle is colored, and a
+  round arrow next to "Keep for me" goes back to automatic. Your number
   for the week holds until the weekly reset, the one for the 5 hours until you go back.
 
 Both settings are in Settings too, where you can type a number.

@@ -303,7 +303,7 @@ function windowsHtml(agent, data) {
   const minutes = (w) => MINUTES.filter(([key]) => w[`minutes_${key}`] >= 1).map(([key, name]) => `${name.toLowerCase()} ${roughly(w[`minutes_${key}`] * 60)}`).join(", ");
   const limit = windows[windows.length - 1].window_limit;
   const columns = windows.map((w) => ({ value: w.five_hour_pct, label: whenShort(w.resets_at).includes(":") ? "today" : whenShort(w.resets_at),
-    tip: `${w.five_hour_pct == null ? "Not known" : `${pct0(w.five_hour_pct)} used`}\nReset ${when(w.resets_at)}${w.window_limit ? `, ceiling ${pct0(w.window_limit)}` : ""}\n${capital(minutes(w))}\n${reason(w)}` }));
+    tip: `${w.five_hour_pct == null ? "Not known" : `${pct0(w.five_hour_pct)} used`}\nReset ${when(w.resets_at)}${w.window_limit ? `, ${pct0(windowKept(w.window_limit))} kept for you` : ""}\n${capital(minutes(w))}\n${reason(w)}` }));
   const known = windows.filter((w) => w.five_hour_pct != null);
   const average = known.length ? known.reduce((sum, w) => sum + w.five_hour_pct, 0) / known.length : null;
   const sums = MINUTES.map(([key, name]) => [key, name, windows.reduce((sum, w) => sum + (w[`minutes_${key}`] || 0), 0)]);
@@ -316,12 +316,12 @@ function windowsHtml(agent, data) {
   const both = data.windows.some((w) => w.agent !== agent);
   const name = `5-hour windows${both ? `, ${AGENT_NAMES[agent]}` : ""}`;
   return `<section class="card-box stat"><header class="stat-head"><h2>${name}</h2><span class="hint">${plural(windows.length, "window")} in which the queue ran${average == null ? "" : `, ${pct0(average)} used on average`}. The limits are common to all projects.</span></header>
-    ${columnsHtml({ name: "How much of each window was used at its reset", columns, ticks: [0, 25, 50, 75, 100], tick: (v) => `${v}%`, line: limit && limit < 100 ? { value: limit, name: `your ceiling ${pct0(limit)}` } : null, css: "low" })}
+    ${columnsHtml({ name: "How much of each window was used at its reset", columns, ticks: [0, 25, 50, 75, 100], tick: (v) => `${v}%`, line: limit && limit < 100 ? { value: limit, name: `kept for you above ${pct0(limit)}` } : null, css: "low" })}
     <div class="stat-parts">
       <div><h3>How their time was spent</h3>
         <div class="parts-bar" role="img" aria-label="${esc(sums.map(([, n, m]) => `${n}: ${pct0((m / total) * 100)}`).join(", "))}">${sums.filter(([, , n]) => n / total > 0.002).map(([key, , n]) => `<i class="is-${key}" style="flex-grow:${n}"></i>`).join("")}</div>
         <ul class="parts-key">${sums.filter(([, , n]) => n).map(([key, n, m]) => `<li><i class="is-${key}"></i>${n}<strong>${pct0((m / total) * 100)}</strong><span class="hint">${hours(m * 60)}</span></li>`).join("")}</ul></div>
-      ${reasons.length ? `<div><h3>Why the rest was not used</h3><p class="hint">${plural(left.length, "window")} ended more than ${LEFT_OVER} points under the ceiling. At the end of them:</p>
+      ${reasons.length ? `<div><h3>Why the rest was not used</h3><p class="hint">${plural(left.length, "window")} ended more than ${LEFT_OVER} points under what the tasks may use. At the end of them:</p>
         <ul class="reasons">${reasons.map(([text, n]) => `<li><strong>${n}</strong>${esc(text)}</li>`).join("")}</ul></div>` : ""}
     </div>
     <details class="figures-table"><summary>As a table</summary><div class="table-place"><table class="numbers"><thead><tr><th scope="col">Reset</th><th scope="col">Used</th><th scope="col">Worked</th><th scope="col">Waited</th><th scope="col">Nothing ran</th><th scope="col">Not known</th><th scope="col" class="text">At the end of it</th></tr></thead><tbody>${rows.join("")}</tbody></table></div></details></section>`;

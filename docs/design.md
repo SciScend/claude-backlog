@@ -489,41 +489,49 @@ Which cards belong together must be visible at a look, across the columns.
 
   ```
   5 hours 74%            resets in 2h 14m
-  [#########:####.......|...]
-                    Never above 80%
+  [#########:##.....|///////]
+                  [//] Keep for me 20%
            Next task starts at 12:30
   Week 41%                   resets in 4d
-  [########.....|///////////]
+  [########:....|///////////]
                   [//] Keep for me 43%
   ```
 
-- **The handle on "5 hours"** stands at the common ceiling: 80% on automatic, or
-  the value set by hand (the setting `window_limit`); hovering it says where the tasks
-  begin to stop, a little
-  before it. Dragging it sets the ceiling by hand, in whole percents from 1 to 100;
-  the filled part, the usage, does not move, and a click elsewhere on the bar
-  does nothing. Until the value is saved, it is next to the handle ("Never above
-  80%"). The move saves by itself, once, when the handle is released; there is
-  no Save and no Cancel. The handle has the `slider` role, and the arrow keys
-  move it by 1: that is saved one second after the last key, or at once with
-  Enter or when the handle loses the focus. Escape during a drag, or before the
+- **The handle on "5 hours"** is "keep for me" of every 5-hour window, measured from the
+  right end of the bar: 20% on automatic, or the value set by hand. It is the common
+  ceiling seen from the other side: the setting `window_limit` is 100 less what is kept,
+  and only the page turns one into the other (`windowKept` in `frame.js`). Hovering it
+  says where the tasks begin to stop, a little before it. Dragging it sets the value by
+  hand, in whole percents from 0 to 99; the filled part, the usage, does not move, and a
+  click elsewhere on the bar does nothing. Until the value is saved, it is next to the
+  handle ("Keep for me 20%"). The move saves by itself, once, when the handle is
+  released; there is no Save and no Cancel. The handle has the `slider` role, and the
+  arrow keys move it by 1 (Left and Right in the direction of the arrow, Up and Down
+  raise and lower what is kept): that is saved one second after the last key, or at once
+  with Enter or when the handle loses the focus. Escape during a drag, or before the
   keys are saved, puts it back to the saved value and saves nothing. A handle
   left at the old value saves nothing either. When saving fails, the handle goes
   back and the balloon over it says why. A drawing of the board after a server event
-  does not move a handle that is dragged, or whose value is not saved yet. At 100
-  (no ceiling) it stays visible at the end of the bar, so it can be dragged back.
+  does not move a handle that is dragged, or whose value is not saved yet. At 0
+  (nothing kept) it stays visible at the end of the bar, so it can be dragged back.
   On the phone the rows are higher, so a finger can take it. While the value is set by
   hand the handle has the colour `--brand`.
-- **The clock mark on "5 hours"**, on automatic only: a thin line across the bar at the
-  percent of the window's time that has passed (section 4, "The clock of the 5 hours").
-  It is no control, much thinner than the handle, and lies under it. It moves by
-  itself between two readings: from nightshift's `clock` at `clock_at` to 100 at the
-  reset. Its tooltip says "36% of the time of the 5 hours has passed. The next
-  task starts when not more than that is used". With no open window there is no mark.
-- **Never above 80%**, at the right under the bar, as "Keep for me 43%" is under
-  the other one, with the same small button, "Back to automatic", at its left while the
-  value is set by hand. Hovering it says "Automatic, the next task waits while the
-  usage is ahead of the clock" or "Set by you until you go back to automatic".
+- **The clock mark**, on both bars: a thin line across the bar at the percent of the
+  window's time that has passed. It is no control, much thinner than the handle, and
+  lies under it, over the stripes. On "5 hours" it moves by itself between two
+  readings: from nightshift's `clock` at `clock_at` to 100 at the reset (section 4, "The
+  clock of the 5 hours"). Its tooltip says "36% of the time of the 5 hours has passed.
+  The next task starts when not more than that is used"; with a value set by hand only
+  the first sentence, because the clock then holds nothing. On "Week" it comes from the
+  reset alone, holds nothing, and says "62% of the time of the week has passed". With no
+  open window there is no mark.
+- **Half of the bar**, on both: a gap of one pixel at 50%, under the stripes, so it
+  cannot be seen where they cover it. It has no text.
+- **Keep for me 20%**, at the right under the bar, as "Keep for me 43%" is under
+  the other one, with the same striped square and the same small button, "Back to
+  automatic", at its left while the value is set by hand. Hovering it says "Automatic,
+  the next task waits while the usage is ahead of the clock" or "Set by you until you go
+  back to automatic".
 - **Next task starts at about 12:30**, a line of its own under that one, only while the
   clock holds a task; its tooltip and the status line have the reason: "83% of the 5
   hours is used, but only 36% of their time has passed". The Codex pool is named when
@@ -536,7 +544,7 @@ Which cards belong together must be visible at a look, across the columns.
   values from 0 to 100, and saving a value sets it by hand. Left and Right move
   it in the direction of the arrow, Up and Down raise and lower the value. While
   it is set by hand the handle has the colour `--brand`.
-- **The stripes at the end of "Week"** are what is kept for me: from the handle to
+- **The stripes at the end of a bar** are what is kept for me: from the handle to
   the end of the bar. They are no control: no edge line, no grip, and the mouse
   goes through them. They lie over the filled part, so usage that has gone into
   them can be seen, and have two colours, one of which stands out from the empty
@@ -567,7 +575,7 @@ window; a long text goes on to the next line.
 
 | Control | Saved, with the icon of a tick | For |
 |---|---|---|
-| The handle on "5 hours", its "Back to automatic" | "Never above 70%" and under it "Set by you until you go back to automatic" or "Automatic, the next task waits while the usage is ahead of the clock" | 3 s |
+| The handle on "5 hours", its "Back to automatic" | "Keep for me 30%" and under it "Set by you until you go back to automatic" or "Automatic, the next task waits while the usage is ahead of the clock" | 3 s |
 | The handle on "Week", "Back to automatic" | "Keep for me 30%" and under it "Set by you until the weekly reset" or "Automatic, goes down about 14% a day" | 3 s |
 | Parallel tasks | "Up to 3 at once" or "One at a time" | 1 s |
 | Start when away, also in the header | "On" or "Off" | 1 s |
@@ -1375,9 +1383,9 @@ one means no template; the text of the default is not stored. Until 2026-12-23 S
 the whole form, defaults too: schema 26 removes the saved values that equal the default.
 Older defaults among them cannot be told from chosen values, and stay.
 
-- **All tasks together**: 5 hours, never above, % (setting `window_limit`): empty is
-  automatic, with a ceiling of 80 and the clock, a number is set by hand until I empty
-  it; week, keep for me, % (`keep`): empty is automatic, a number is set by hand until
+- **All tasks together**: 5 hours, keep for me, % (setting `window_limit`, which
+  is 100 less the number in the field): empty is automatic, with 20 kept and the clock, a
+  number is set by hand until I empty it; week, keep for me, % (`keep`): empty is automatic, a number is set by hand until
   the weekly reset. A line under them says for each which one holds, and its "Back to
   automatic" empties the field. And how many points
   early the tasks stop in each window (`window_margin` 3, `week_margin` 1):
@@ -1434,8 +1442,8 @@ role by which a screen reader says it, and the usage line of the phone says its 
 The same page below a width of 860 px:
 
 - The menu is hidden behind a button, and slides in over the page. The two usage
-  bars stay visible as a thin line under the header, with a mark at the 5-hour
-  ceiling, on automatic a thinner one at the clock, and the stripes on the week but no handles; a tap on it opens the menu,
+  bars stay visible as a thin line under the header, with the stripes,
+  the clock and the half on both but no handles; a tap on it opens the menu,
   where they can be changed. The status line, "Start when I am away" and the
   button Find, for Cmd/Ctrl+K, are in the menu too.
 - The board shows one column at a time. The columns slide sideways under a
@@ -1692,7 +1700,7 @@ of a task is a safety net against one that goes round in circles:
 
 | | 5 hours | Week | Whom it stops |
 |---|---|---|---|
-| **For all tasks**: up to where | never above 80%, or `window_limit` set by hand | all that is not kept for me now ("keep for me") | every task |
+| **For all tasks**: up to where | 80%, or `window_limit` set by hand: the rest is "keep for me" of the 5 hours | all that is not kept for me now ("keep for me") | every task |
 | **Budget of a task**: how much | none | `budget`, default 25% | only that task |
 | Counts from 0 again | at the window's reset | at the weekly reset | |
 
@@ -1718,7 +1726,8 @@ set by hand holds until I go back to automatic, also after a reset of the window
 differs from the week on purpose: a reset at night must not end it.
 
 **Keep for me** is the part of the week that the tasks leave alone, and the only
-common setting for the week. The number on the board is exactly what is kept.
+common setting for the week. The number on the board is exactly what is kept. The 5
+hours show the same words for the part above their ceiling.
 
 *Automatic*, the default: the week has 7 periods of 24 hours that begin at the
 weekly reset. With n the number of the period that has begun (1 to 7):
@@ -3755,6 +3764,13 @@ Decided in review (2026-10-18):
     does not begin with a wait. A value set by hand has no end, unlike the week's: I set
     it for a night of work, and the resets come in the night. Everybody starts on
     automatic, also who had saved a ceiling.
+42. **"Keep for me" on the 5 hours too, and the clock on both bars** (2026-12-27).
+    "Never above 80%" and "keep for me 20%" are the same rule, so two wordings and two
+    looks suggested a difference that does not exist; "never above" also promised too
+    much, since my own use can pass it. Only the page changed: the setting, nightshift
+    and the contract keep the ceiling. What still differs is said in the tooltips: a value
+    set by hand ends at the weekly reset, but not at that of the 5 hours. The clock mark
+    stays when the value is set by hand, as information.
 
 ## 15. Other agents (Codex)
 

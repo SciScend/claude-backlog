@@ -422,7 +422,9 @@ kbd {
 /* A finger or a mouse does not have to hit the thin mark itself. */
 .meter-mark::before { content: ""; position: absolute; inset: -8px -10px; }
 .meter-mark:hover, .meter-mark:focus-visible, .meter-mark.unsaved, .meter-mark.manual { background: var(--brand); }
-/* The time of the 5 hours that has passed: a line, not a handle. The edge keeps it apart
+/* Half of the bar: a gap in it, under the stripes. */
+.half-mark { position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; margin-left: -0.5px; background: var(--card); pointer-events: none; }
+/* The time of the window that has passed: a line, not a handle. The edge keeps it apart
    from every color of the bar. */
 .clock-mark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text); box-shadow: 0 0 0 1px var(--card); }
 .meter-value {
@@ -673,7 +675,7 @@ dialog::backdrop { background: var(--backdrop); }
 .usage-line strong { font-family: var(--mono); font-weight: 500; color: var(--text); }
 .usage-line .old { color: var(--amber); font-style: normal; }
 .usage-line .bar { height: 5px; }
-.usage-line .bar .stop { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text-2); box-shadow: 0 0 0 1px var(--surface); }
+.usage-line .half-mark { background: var(--surface); }
 .usage-line .bar .clock { position: absolute; top: -1px; bottom: -1px; width: 1px; background: var(--text); box-shadow: 0 0 0 1px var(--surface); }
 @media (max-width: 860px) { .usage-line { display: flex; } }
 

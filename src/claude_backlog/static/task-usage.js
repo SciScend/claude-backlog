@@ -12,7 +12,7 @@ function resetTaskUsage() {
 }
 
 const ESTIMATE = "An estimate: it includes what you used while the task worked.";
-const USAGE_NOT_HOURS = "Usage, not hours: 1 is 100% of a window. Tasks stop at the common ceiling, so this can spread over more windows.";
+const USAGE_NOT_HOURS = "Usage, not hours: 1 is 100% of a window. Tasks stop at the part kept for you, so this can spread over more windows.";
 const NOT_RECORDED = "Not known: the attempt is from before this was recorded, or nightshift's figures could not be read.";
 const NOT_REPORTED = "Not known yet: nightshift has not reported it.";
 const NO_TIME = "Not known: its waits were not recorded, or the computer slept during it.";

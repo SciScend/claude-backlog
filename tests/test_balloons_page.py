@@ -67,6 +67,7 @@ const looks = () => $$("#balloons .balloon").map((el) => el.className);
 const marksOf = (icons) => icons.map((i) => i.attrs.get("d"));
 """
 
+# FIVE_UP keeps more for me, FIVE_DOWN gives the tasks more room.
 FIVE_DOWN = 'await key("window_limit", "ArrowDown", "Enter");'
 FIVE_UP = 'await key("window_limit", "ArrowUp", "Enter");'
 KEEP_UP = 'await key("keep", "ArrowUp", "Enter");'
@@ -117,8 +118,8 @@ return [now, last, balloonsNow(), tick.every((d) => d === ICONS["tick-circle"]),
 
 
 @pytest.mark.parametrize("change, lines, ms", [
-    (FIVE_DOWN, ["Never above 79%", FIVE_BY_YOU], 3000),
-    (FIVE_AUTOMATIC, ["Never above 80%", BY_THE_CLOCK], 3000),
+    (FIVE_UP, ["Keep for me 21%", FIVE_BY_YOU], 3000),
+    (FIVE_AUTOMATIC, ["Keep for me 20%", BY_THE_CLOCK], 3000),
     (KEEP_UP, ["Keep for me 31%", BY_YOU], 3000),
     (AUTOMATIC, ["Keep for me 43%", BY_ITSELF], 3000),
     (MORE, ["Up to 3 at once"], 1000),
@@ -136,7 +137,7 @@ def test_away_can_be_turned_off(board):
 
 
 @pytest.mark.parametrize("change, lines", [
-    (FIVE_UP, ["Never above 81%", RUN_NOW]),
+    (FIVE_DOWN, ["Keep for me 19%", RUN_NOW]),
     (KEEP_DOWN, ["Keep for me 29%", RUN_NOW]),
     (MORE, ["Up to 3 at once", RUN_NOW]),
 ])
@@ -145,8 +146,8 @@ def test_more_room_says_to_press_run_now(waiting, change, lines):
 
 
 @pytest.mark.parametrize("change, lines, ms", [
-    (FIVE_DOWN, ["Never above 79%", FIVE_BY_YOU], 3000),
-    (FIVE_AUTOMATIC, ["Never above 80%", BY_THE_CLOCK], 3000),
+    (FIVE_UP, ["Keep for me 21%", FIVE_BY_YOU], 3000),
+    (FIVE_AUTOMATIC, ["Keep for me 20%", BY_THE_CLOCK], 3000),
     (KEEP_UP, ["Keep for me 31%", BY_YOU], 3000),
     (LESS, ["One at a time"], 1000),
 ])
@@ -181,7 +182,7 @@ AGAIN = {AUTOMATIC: 'await backToAutomatic("keep"); await settle();',
 
 @pytest.mark.parametrize("change, name", [
     (FIVE_UP, "5 hours"), (FIVE_AUTOMATIC, "5 hours"),
-    (KEEP_UP, "Keep for me"), (AUTOMATIC, "Keep for me"),
+    (KEEP_UP, "Week"), (AUTOMATIC, "Week"),
     (MORE, "Parallel tasks"), (MENU_AWAY, "Start when away")])
 def test_in_the_closed_menu_only_an_error_is_told_as_a_message(board, change, name):
     got = page(board, f"""
@@ -251,7 +252,7 @@ return [dragged, more, clicked, again, balloonsNow().at(-1)];""")
 
 
 @pytest.mark.parametrize("end, lines", [
-    ("Escape", [["Not saved", "HTTP 500"]]), ("Enter", [["Never above 82%", FIVE_BY_YOU]])])
+    ("Escape", [["Not saved", "HTTP 500"]]), ("Enter", [["Keep for me 22%", FIVE_BY_YOU]])])
 def test_a_result_waits_while_the_control_is_changed_again(board, end, lines):
     """A new save makes it out of date; without one it must not get lost."""
     got = page(board, f"""

@@ -34,7 +34,12 @@ const rounded = (left) => Math.round(parseFloat(left) * 10) / 10;
 const place = () => (mark.hidden ? null : rounded(mark.style.left));
 const phoneClock = () => $$("#usage-line .clock")
   .map((el) => rounded(el.getAttribute("style").replace("left:", "")));
-const control = () => ({ clock: place(), phone: phoneClock(), at: handle.style.left,
+const stripes = (name) => {
+  const zone = $(`.meter-row[data-bar="${name}"] .kept`);
+  return zone.hidden ? null : zone.style.clipPath;
+};
+const control = () => ({ clock: place(), stripes: stripes("window"),
+  phone: phoneClock(), at: handle.style.left,
   manual: handle.classList.contains("manual"), button: !$("#window-auto").hidden,
   text: words($("#window-now")), how: $("#window-now").title });
 """
@@ -73,16 +78,19 @@ def page(board, end):
 
 def test_automatic_has_the_clock_and_no_button(board):
     assert page(board, "return control();") == {
-        "clock": 36, "phone": [36], "at": "80%", "manual": False, "button": False,
-        "text": "Never above 80%", "how": AUTOMATIC}
+        "clock": 36, "stripes": "inset(0 0 0 80%)", "phone": [36], "at": "80%",
+        "manual": False, "button": False,
+        "text": "Keep for me 20%", "how": AUTOMATIC}
 
 
 @pytest.mark.parametrize("value", [80, 60, 100])
-def test_by_hand_has_the_button_and_no_clock(board, value):
+def test_by_hand_has_the_button_and_the_clock(board, value):
     board["state"]["settings"]["window_limit"] = value
     assert page(board, "return control();") == {
-        "clock": None, "phone": [], "at": f"{value}%", "manual": True, "button": True,
-        "text": f"Never above {value}%", "how": BY_HAND}
+        "clock": 36, "phone": [36], "at": f"{value}%",
+        "stripes": None if value == 100 else f"inset(0 0 0 {value}%)",
+        "manual": True, "button": True,
+        "text": f"Keep for me {100 - value}%", "how": BY_HAND}
 
 
 def test_moving_the_handle_and_the_button_change_the_mode(board):
@@ -95,10 +103,10 @@ $("#window-auto").focus();
 await press("#window-auto");
 return [byHand, control(), saves(), document.activeElement.id];""")
     assert (by_hand["clock"], by_hand["at"], by_hand["manual"], by_hand["button"]) == (
-        None, "79%", True, True)
+        36, "81%", True, True)
     assert (automatic["clock"], automatic["at"], automatic["manual"],
             automatic["button"]) == (36, "80%", False, False)
-    assert sent == [{"window_limit": 79}, {"window_limit": None}]
+    assert sent == [{"window_limit": 81}, {"window_limit": None}]
     assert focus == "window-now"  # the button is gone
 
 
@@ -113,15 +121,18 @@ return [["title", "aria-label", "class"].map(alike),
 
 
 def test_screen_readers_hear_the_mode_and_the_clock(board):
-    got = page(board, """
-const said = [handle.getAttribute("aria-valuetext"), mark.getAttribute("role"),
-  mark.getAttribute("aria-label") === mark.title];
+    before, after = page(board, """
+const heard = () => [handle.getAttribute("aria-valuetext"),
+  handle.getAttribute("aria-valuenow"), mark.getAttribute("role"),
+  mark.getAttribute("aria-label") === mark.title, mark.title];
+const before = heard();
 board.state.settings.window_limit = 70; await update();
-return [...said, handle.getAttribute("aria-valuetext"), mark.title];""")
-    assert got[:4] == ["Never above 80%, automatic", "img", True,
-                       "Never above 70%, set by you"]
-    assert got[4] == ("36% of the time of the 5 hours has passed. The next task starts "
-                      "when not more than that is used.")
+return [before, heard()];""")
+    passed = "36% of the time of the 5 hours has passed."
+    assert before == ["Keep for me 20%, automatic", "20", "img", True,
+                      passed + " The next task starts when not more than that is used."]
+    # By hand the clock holds nothing.
+    assert after == ["Keep for me 30%, set by you", "30", "img", True, passed]
 
 
 # --- the mark ---------------------------------------------------------------------------
@@ -146,6 +157,20 @@ def test_without_an_open_window_there_is_no_mark(board, figures):
 def test_without_a_reading_there_is_no_mark(board):
     board["state"]["usage"] = {"error": "no figures", "usage": None}
     assert page(board, "return [place(), handle.style.left];") == [None, "80%"]
+
+
+@pytest.mark.parametrize("left, shown", [(7, 0), (3.5, 50), (0.7, 90), (0, None),
+                                         (None, None)])
+def test_the_week_has_a_clock_too(board, left, shown):
+    now = board["state"]["now"]
+    board["state"]["usage"]["usage"]["weekly_resets"] = (
+        None if left is None else now + left * 86400)
+    got, phone = page(board, """
+const week = $("#week-clock");
+return [week.hidden ? null : [rounded(week.style.left), week.title], phoneClock()];""")
+    assert got == (None if shown is None else [
+        shown, f"{shown}% of the time of the week has passed."])
+    assert phone == [36, *([] if shown is None else [shown])]
 
 
 # --- a held queue -----------------------------------------------------------------------
@@ -211,7 +236,7 @@ def test_settings_has_the_same_two_modes(board):
 location.hash = "#/settings"; route(); await settle();
 const field = $("#settings-form").window_limit;
 const automatic = {FIELD};
-type(field, "70");
+type(field, "30");
 const typed = {FIELD};
 await saveSettings(); await settle();
 await press("#settings-window-auto");
@@ -220,10 +245,10 @@ await saveSettings(); await settle();
 return [automatic, typed, back, saves()];""")
     clock = (" The next task waits while more of a window is used than of its time has "
              "passed.")
-    stop = "The tasks begin to stop at {}%, so that no window goes above {}%."
+    stop = "The tasks begin to stop at {}%, because {}% of each window is kept for you."
     on_automatic = ["", "Automatic", f"5 hours: a{AUTOMATIC[1:]}.", True,
-                    stop.format(77, 80) + clock]
+                    stop.format(77, 20) + clock]
     assert automatic == back == on_automatic
-    assert typed == ["70", "Automatic", f"5 hours: s{BY_HAND[1:]}.", False,
-                     stop.format(67, 70)]
+    assert typed == ["30", "Automatic", f"5 hours: s{BY_HAND[1:]}.", False,
+                     stop.format(67, 30)]
     assert sent == [{"window_limit": 70}, {"window_limit": None}]

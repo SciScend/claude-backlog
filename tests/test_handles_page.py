@@ -105,7 +105,7 @@ five.key("ArrowUp", "ArrowUp"); {end}; await settle();
 const now = saves();
 await rest();
 return [now, saves()];""")
-    assert got == [[{"window_limit": 82}]] * 2
+    assert got == [[{"window_limit": 78}]] * 2  # 22% kept
 
 
 def test_a_failed_save_puts_the_handle_back(board):

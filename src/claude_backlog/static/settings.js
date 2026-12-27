@@ -32,6 +32,7 @@ function ownSetting(name) {
 function fieldText(name, value) {
   if (value === null) return "";
   if (value === "" && EMPTY_IS_VALUE[name]) return EMPTY_IS_VALUE[name];
+  if (name === "window_limit") return String(windowKept(value)); // the field is "keep for me"
   return name === "project_roots" ? value.join("\n") : String(value);
 }
 
@@ -118,6 +119,7 @@ function settingsInForm() {
     values[name] = name === "prompt_template" ? value : value === "" ? null : value === EMPTY_IS_VALUE[name] ? "" : value;
   }
   for (const name of NUMBER_SETTINGS) values[name] = form[name].value === "" ? null : Number(form[name].value);
+  if (values.window_limit !== null) values.window_limit = windowKept(values.window_limit);
   for (const name of SWITCH_SETTINGS) values[name] = form[name].value === "" ? null : form[name].value === "true";
   const roots = form.project_roots.value.split("\n").map((s) => s.trim()).filter(Boolean);
   values.project_roots = roots.length ? roots : null;
@@ -177,7 +179,7 @@ function showSettingsChanges() {
   $("#settings-window-auto").hidden = !windowSet;
   const byHand = form.keep.value !== "";
   const how = keepHow({ manual: byHand });
-  $("#keep-how").textContent = `Keep for me: ${lower(how)}${!byHand && keepNow().value != null && !keepNow().manual ? `: ${keepPct(keepNow())} now` : ""}.`;
+  $("#keep-how").textContent = `Week: ${lower(how)}${!byHand && keepNow().value != null && !keepNow().manual ? `: ${keepPct(keepNow())} now` : ""}.`;
   $("#settings-keep-auto").hidden = !byHand;
   setHtml($("#in-effect"), inEffectHtml(count > 0));
 }
@@ -199,8 +201,8 @@ function inEffectHtml(dirty) {
   const rows = [];
   const ceiling = windowCeiling(s);
   const stop = Math.max(0, ceiling - s.window_margin);
-  rows.push(["5 hours", ceiling >= 100 ? "The tasks may use a window to its end: there is no ceiling."
-    : `The tasks begin to stop at ${pct1(stop)}, so that no window goes above ${pct1(ceiling)}.${s.window_limit == null ? " The next task waits while more of a window is used than of its time has passed." : ""}`]);
+  rows.push(["5 hours", ceiling >= 100 ? "The tasks may use a window to its end: nothing is kept for you."
+    : `The tasks begin to stop at ${pct1(stop)}, because ${pct1(windowKept(ceiling))} of each window is kept for you.${s.window_limit == null ? " The next task waits while more of a window is used than of its time has passed." : ""}`]);
   rows.push(["This week", weekInWords(s)]);
   rows.push(["Parallel tasks", s.parallel === 1 ? "One task runs at a time. Run now on a task can add up to 2."
     : `Up to ${s.parallel} tasks run at once. Run now on a task can add up to 2.`]);

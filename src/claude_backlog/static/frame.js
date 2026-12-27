@@ -121,7 +121,7 @@ function renderMenu() {
 // A change in the menu is confirmed in a balloon at its control, and so is an error
 // (design section 3, "The menu"). One for each control, by its key: the name of the
 // setting, or "away".
-const CONTROLS = { window_limit: "5 hours", keep: "Keep for me", parallel: "Parallel tasks", away: "Start when away" };
+const CONTROLS = { window_limit: "5 hours", keep: "Week", parallel: "Parallel tasks", away: "Start when away" };
 const balloons = {}; // {el, at, error, timer}
 const held = {}; // what a save said while its control was being changed again
 const sentLast = {}; // the number of the last change that was sent
@@ -252,13 +252,20 @@ const windowByHand = () => state.settings.window_limit != null;
 const windowHow = ({ manual }) => (manual ? "Set by you until you go back to automatic" : "Automatic, the next task waits while the usage is ahead of the clock");
 
 // How much of the time of the 5 hours has passed, in percent: nightshift's figure, moved
-// on evenly to the reset. Null when the clock holds nothing: set by hand, no open window.
+// on evenly to the reset. Null without an open window.
 function clockNow() {
   const { usage } = state.usage;
   const { clock, clock_at: at } = (usage && usage.next_task) || {};
   const resets = usage && usage.five_hour_resets;
-  if (windowByHand() || clock == null || !resets || nowSeconds() >= resets) return null;
+  if (clock == null || !resets || nowSeconds() >= resets) return null;
   return clock + (100 - clock) * Math.min(1, Math.max(0, (nowSeconds() - at) / (resets - at)));
+}
+
+// The same for the week, which holds no task: from the reset alone.
+function weekClockNow() {
+  const resets = state.usage.usage && state.usage.usage.weekly_resets;
+  if (!resets || nowSeconds() >= resets) return null;
+  return Math.max(0, 100 - ((resets - nowSeconds()) / (7 * 86400)) * 100);
 }
 
 // What the clock of the 5 hours holds, for each agent's pool: {line, why}.
@@ -286,10 +293,15 @@ let drag = null; // {key, x, width, from, before}
 const limitSet = (key) => (saving[key] ? saving[key].value : limitNow(key));
 const limitShown = (key) => proposed[key] ?? limitSet(key);
 
+// How much of the 5 hours is kept for the user with the ceiling `limit`, and the other
+// way round. The setting is the ceiling, the page shows what is kept.
+const windowKept = (limit) => Number((100 - limit).toFixed(4));
+
 // The handles, by their settings: the least value (the most is 100), how a value
-// is read out, and whether the value is measured from the right end of the bar.
+// is read out, and whether the value is measured from the right end of the bar. `kept`
+// gives what is kept for the user, where the value is not that itself.
 const MARKS = {
-  window_limit: { min: 1, text: (value) => `Never above ${pct1(value)}` },
+  window_limit: { min: 1, text: (value) => `Keep for me ${pct1(windowKept(value))}`, kept: windowKept },
   keep: { min: 0, text: (value) => `Keep for me ${pct1(value)}`, fromRight: true },
 };
 
@@ -347,25 +359,42 @@ function renderHandle(key, hover) {
   mark.classList.toggle("unsaved", unsaved);
   mark.classList.toggle("manual", manual);
   mark.title = unsaved ? `${text}: not saved yet.` : hover;
-  mark.setAttribute("aria-valuenow", Math.round(value * 10) / 10);
+  mark.setAttribute("aria-valuenow", Math.round((MARKS[key].kept ? MARKS[key].kept(value) : value) * 10) / 10);
   mark.setAttribute("aria-valuetext", unsaved ? text : `${text}, ${manual ? "set by you" : "automatic"}`);
   // It stays inside the menu at both ends of the bar.
   bubble.style.left = `${Math.min(74, Math.max(26, place))}%`;
   bubble.textContent = text;
 }
 
-// The stripes at the end of the week's bar are what is kept now. The element is as
+// The stripes at the end of a bar are what is kept now. The element is as
 // long as the bar and this cuts it, so its ends are as round as those of the bar.
 const keptCut = (value) => `inset(0 0 0 ${100 - value}%)`;
 
+function renderStripes(name, kept) {
+  const row = $(`.meter-row[data-bar="${name}"]`);
+  const zone = $(".kept", row);
+  zone.hidden = !kept;
+  if (kept) zone.style.clipPath = keptCut(kept);
+  // The text of the week is under the bars, not in its row.
+  $(".kept-sign", name === "week" ? $("#keep-now") : row).hidden = zone.hidden;
+}
+
+// The mark at the part of a window's time that has passed; null hides it.
+function renderClock(mark, clock, title) {
+  mark.hidden = clock == null;
+  if (mark.hidden) return;
+  mark.style.left = `${clock}%`;
+  mark.title = title;
+  mark.setAttribute("aria-label", title);
+}
+
 // "Keep for me" on the week's bar and under it: the stripes, the handle where they begin,
-// the one number, and the way back to automatic.
+// the clock, the one number, and the way back to automatic.
 function renderKept() {
   const kept = keepNow();
-  const zone = $(".meter-row .kept");
-  zone.hidden = !kept.value;
-  if (!zone.hidden) zone.style.clipPath = keptCut(kept.value);
-  $(".kept-sign").hidden = zone.hidden;
+  renderStripes("week", kept.value);
+  const clock = weekClockNow();
+  renderClock($("#week-clock"), clock, `${pct0(clock)} of the time of the week has passed.`);
   renderHandle("keep", keepHow(kept));
   const now = $("#keep-now");
   $("strong", now).textContent = keepPct(kept);
@@ -373,21 +402,16 @@ function renderKept() {
   $("#keep-auto").hidden = !kept.manual;
 }
 
-// The same for "5 hours": the handle, the clock, the ceiling as a text with the way back
-// to automatic, and when the next task starts.
+// The same for "5 hours", and when the next task starts.
 function renderWindow() {
   const manual = windowByHand();
-  renderHandle("window_limit", `${windowLimitText()} ${windowHow({ manual })}. Drag it to change the ceiling.`);
+  const kept = windowKept(windowCeiling());
+  renderStripes("window", kept);
+  renderHandle("window_limit", `${windowLimitText()} ${windowHow({ manual })}. Drag it to change what is kept.`);
   const clock = clockNow();
-  const mark = $("#clock-mark");
-  mark.hidden = clock == null;
-  if (!mark.hidden) {
-    mark.style.left = `${clock}%`;
-    mark.title = `${pct0(clock)} of the time of the 5 hours has passed. The next task starts when not more than that is used.`;
-    mark.setAttribute("aria-label", mark.title);
-  }
+  renderClock($("#clock-mark"), clock, `${pct0(clock)} of the time of the 5 hours has passed.${manual ? "" : " The next task starts when not more than that is used."}`);
   const now = $("#window-now");
-  $("strong", now).textContent = pct1(windowCeiling());
+  $("strong", now).textContent = pct1(kept);
   now.title = windowHow({ manual });
   $("#window-auto").hidden = !manual;
   const waits = clockWaits();
@@ -397,8 +421,8 @@ function renderWindow() {
 
 function windowLimitText() {
   const ceiling = windowCeiling();
-  return ceiling >= 100 ? "Never above 100%: no ceiling."
-    : `Never above ${pct1(ceiling)}: the tasks begin to stop at ${pct1(Math.max(0, ceiling - state.settings.window_margin))}.`;
+  return ceiling >= 100 ? "Keep for me 0%: the tasks may use the whole window."
+    : `Keep for me ${pct1(windowKept(ceiling))}: the tasks begin to stop at ${pct1(Math.max(0, ceiling - state.settings.window_margin))}.`;
 }
 
 // Of which time figures are that cannot be read again now: "from 14:05, 2h 01m ago".
@@ -423,14 +447,10 @@ function renderUsage() {
 
 // The same two bars on the phone, under the header: only to see.
 function renderUsageLine(u) {
-  const line = (limit) => `<span class="stop" style="left:${Math.min(100, limit)}%"></span>`;
-  const clock = clockNow();
-  const passed = clock == null ? "" : `<span class="clock" style="left:${clock}%"></span>`;
-  const keep = keepNow().value;
-  const kept = keep ? `<span class="kept" style="clip-path:${keptCut(keep)}"></span>` : "";
+  const marks = (keep, clock) => `<i class="half-mark"></i>${keep ? `<span class="kept" style="clip-path:${keptCut(keep)}"></span>` : ""}${clock == null ? "" : `<span class="clock" style="left:${clock}%"></span>`}`;
   const part = (name, pct, mark) => `<span>${name}<span class="bar"><span class="fill" style="width:${Math.min(100, pct || 0)}%;background-color:${limitColor(pct)}"></span>${mark}</span><strong>${pct == null ? "-" : pct0(pct)}</strong></span>`;
-  setHtml($("#usage-line"), part("5 hours", u && u.five_hour_pct, passed + line(windowCeiling()))
-    + part("Week", u && u.weekly_pct, kept) + (isOld(state.usage) ? '<em class="old">old</em>' : ""));
+  setHtml($("#usage-line"), part("5 hours", u && u.five_hour_pct, marks(windowKept(windowCeiling()), clockNow()))
+    + part("Week", u && u.weekly_pct, marks(keepNow().value, weekClockNow())) + (isOld(state.usage) ? '<em class="old">old</em>' : ""));
   // The label takes the place of what is in the button, so it has the figures too.
   const said = (name, pct) => `${name} ${pct == null ? "not known" : pct0(pct)}`;
   $("#usage-line").setAttribute("aria-label", `Usage: ${said("5 hours", u && u.five_hour_pct)}, ${said("week", u && u.weekly_pct)}${isOld(state.usage) ? `, ${usageFrom(state.usage)}` : ""}. Open the menu`);
@@ -618,9 +638,10 @@ function setupMark(mark, key) {
     } else if (e.key === "Enter") {
       saveMark(key);
     }
-    // Left and right move the mark that way; up and down raise and lower the value.
+    // Left and right move the mark that way; up and down raise and lower what is kept.
     const right = MARKS[key].fromRight ? -1 : 1;
-    const step = { ArrowLeft: -right, ArrowRight: right, ArrowDown: -1, ArrowUp: 1 }[e.key];
+    const up = MARKS[key].kept ? -1 : 1;
+    const step = { ArrowLeft: -right, ArrowRight: right, ArrowDown: -up, ArrowUp: up }[e.key];
     if (!step) return;
     e.preventDefault();
     if (drag) return;

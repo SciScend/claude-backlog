@@ -579,7 +579,7 @@ function costText(task) {
 
 // --- texts about limits -----------------------------------------------------------
 
-const WAIT_REASONS = { weekly: "for the weekly reset", "5-hour": "for the 5-hour reset", "window-limit": "5-hour ceiling reached", "usage-endpoint": "until the usage can be read again", reserve: "the rest of the week is kept for you now" };
+const WAIT_REASONS = { weekly: "for the weekly reset", "5-hour": "for the 5-hour reset", "window-limit": "the rest of the 5 hours is kept for you", "usage-endpoint": "until the usage can be read again", reserve: "the rest of the week is kept for you now" };
 
 // nightshift sleeping out a limit: "Waiting until Tue 1 Dec 08:00, for the weekly reset".
 function waitText(wait) {

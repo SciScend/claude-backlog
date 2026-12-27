@@ -281,7 +281,7 @@ def test_the_demo_shows_the_two_modes_of_the_5_hours(demo):
         return [before, held, shown()];""", page=True)
     assert before == [True, False, ""]
     assert held == [True, False, "Next task starts at about "]
-    assert by_hand == [False, True, ""]
+    assert by_hand == [True, True, ""]
 
 
 def test_a_finished_task_has_its_result(demo):

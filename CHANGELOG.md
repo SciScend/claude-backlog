@@ -4,9 +4,13 @@
 
 - The queue no longer uses up your 5-hour window early. "5 hours" has an automatic mode,
   the default: the next task waits while more of the window is used than of its time
-  has passed (under 20% nothing waits), and the ceiling is 80%. A running or an unfinished
-  task goes on, and Run now on a task starts it at once. The bar has a thin mark at the
-  time that has passed, and the menu says when the next task starts and why it waits.
+  has passed (under 20% nothing waits), and 20% is kept for you. A running or an unfinished
+  task goes on, and Run now on a task starts it at once. The menu says when the next task starts and why it waits.
+- "5 hours" has "Keep for me" like the week, with the striped part and the handle, in
+  place of "Never above", also in Settings and on the phone: 20% where it was 80%. It is
+  the same limit, and the saved setting (`window_limit`) and its values do not change.
+- Both bars have a thin mark at the time that has passed, also when you have set the
+  number yourself, and a small gap at half.
 - When you move the handle on "5 hours", the tasks start one after another up to exactly
   your value, as before; "Back to automatic", a round arrow as at "Keep for me", ends
   that. Your value also holds after a reset of the window.
