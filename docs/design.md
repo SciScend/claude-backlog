@@ -16,7 +16,9 @@ Decided so far:
 - The tasks leave a part of the week for me ("Keep for me"). By itself it goes
   down by a seventh of the week each day, so they cannot use up the week in its
   first days; or I set it by hand until the weekly reset. They stop at **80%**
-  of a 5-hour window (section 4, "Ceilings and budgets").
+  of a 5-hour window, and by itself the next task waits while more of the window is
+  used than of its time has passed (section 4, "Ceilings and budgets" and "The clock
+  of the 5 hours").
 - Every task in a git repository runs on **its own branch, in its own git
   worktree**, from the first version on.
 - The board can also be opened **from the phone**, from anywhere, through
@@ -182,7 +184,9 @@ files, never in its log text:
   (`--status-file`), the session file (`--session-file`) and the events
   file (`--events-file`, below).
 - JSON on stdout: `--usage-json` (the usage bars, the last reading of a
-  5-hour window, and the figures of the rule for extra tasks, section 5), `--runs-json` (what each run spent of the
+  5-hour window, the figures of the rule for extra tasks, section 5, and
+  `next_task`, whether the clock of the 5 hours allows a next task, section 4),
+  `--runs-json` (what each run spent of the
   week and, `window_spent`, of the current 5-hour window, `window_total`,
   the same over all its windows, `weight`, its tokens priced in US dollars,
   `model`, the model its sessions reported, and `windows`, the 5-hour
@@ -325,6 +329,18 @@ Changes backlog needed from nightshift so far, all made in nightshift:
    exit `7` and its reset time in the ledger: the task rests, and tasks with another
    model go on. Before, nightshift took each of them for the 5-hour limit and started a
    session at every 5-hour reset, only to be refused again.
+17. The clock of the 5 hours (protocol 9; section 4, "The clock of the 5 hours"):
+   `next_task` in `--usage-json` says whether the figures allow a next task. It has
+   - `allowed`, and `code`, why not: `ahead` (the usage is ahead of the clock),
+     `no-figure` (there is no 5-hour figure although the pool has such a window, or no
+     reset time with 20% or more used), or null;
+   - `clock`, the percent of the window's time that had passed at `clock_at` (epoch), or
+     null without an open window;
+   - `starts_at`, with `ahead`: when the clock reaches the usage, never after the reset.
+
+   nightshift itself does nothing with it: a run is not held because of the clock.
+   `--usage-request shared` now also takes a recent reading without a 5-hour figure
+   for Codex, whose plan may have no such window; before, each call asked again.
 
 ## 3. The board
 
@@ -472,16 +488,19 @@ Which cards belong together must be visible at a look, across the columns.
   the handles and the stripes show them.
 
   ```
-  5 hours 74%            resets in 1h 22m
-  [############.........|...]
+  5 hours 74%            resets in 2h 14m
+  [#########:####.......|...]
+                    Never above 80%
+           Next task starts at 12:30
   Week 41%                   resets in 4d
   [########.....|///////////]
                   [//] Keep for me 43%
   ```
 
-- **The handle on "5 hours"** stands at the common ceiling (the setting
-  `window_limit`); hovering it says where the tasks begin to stop, a little
-  before it. Dragging it changes the ceiling, in whole percents from 1 to 100;
+- **The handle on "5 hours"** stands at the common ceiling: 80% on automatic, or
+  the value set by hand (the setting `window_limit`); hovering it says where the tasks
+  begin to stop, a little
+  before it. Dragging it sets the ceiling by hand, in whole percents from 1 to 100;
   the filled part, the usage, does not move, and a click elsewhere on the bar
   does nothing. Until the value is saved, it is next to the handle ("Never above
   80%"). The move saves by itself, once, when the handle is released; there is
@@ -493,7 +512,23 @@ Which cards belong together must be visible at a look, across the columns.
   back and the balloon over it says why. A drawing of the board after a server event
   does not move a handle that is dragged, or whose value is not saved yet. At 100
   (no ceiling) it stays visible at the end of the bar, so it can be dragged back.
-  On the phone the rows are higher, so a finger can take it.
+  On the phone the rows are higher, so a finger can take it. While the value is set by
+  hand the handle has the colour `--brand`.
+- **The clock mark on "5 hours"**, on automatic only: a thin line across the bar at the
+  percent of the window's time that has passed (section 4, "The clock of the 5 hours").
+  It is no control, much thinner than the handle, and lies under it. It moves by
+  itself between two readings: from nightshift's `clock` at `clock_at` to 100 at the
+  reset. Its tooltip says "36% of the time of the 5 hours has passed. The next
+  task starts when not more than that is used". With no open window there is no mark.
+- **Never above 80%**, at the right under the bar, as "Keep for me 43%" is under
+  the other one, with the same small button, "Back to automatic", at its left while the
+  value is set by hand. Hovering it says "Automatic, the next task waits while the
+  usage is ahead of the clock" or "Set by you until you go back to automatic".
+- **Next task starts at about 12:30**, a line of its own under that one, only while the
+  clock holds a task; its tooltip and the status line have the reason: "83% of the 5
+  hours is used, but only 36% of their time has passed". The Codex pool is named when
+  it is the one that is held. When the usage cannot be read, the line says that
+  the next task waits for that.
 - **The handle on "Week"** is "keep for me", measured from the right end of the
   bar: it stands at 100 less what is kept now, exactly where the stripes begin.
   Only a value that is not saved yet moves it away from them.
@@ -532,7 +567,7 @@ window; a long text goes on to the next line.
 
 | Control | Saved, with the icon of a tick | For |
 |---|---|---|
-| The handle on "5 hours" | "Never above 80%" | 1 s |
+| The handle on "5 hours", its "Back to automatic" | "Never above 70%" and under it "Set by you until you go back to automatic" or "Automatic, the next task waits while the usage is ahead of the clock" | 3 s |
 | The handle on "Week", "Back to automatic" | "Keep for me 30%" and under it "Set by you until the weekly reset" or "Automatic, goes down about 14% a day" | 3 s |
 | Parallel tasks | "Up to 3 at once" or "One at a time" | 1 s |
 | Start when away, also in the header | "On" or "Off" | 1 s |
@@ -1340,10 +1375,11 @@ one means no template; the text of the default is not stored. Until 2026-12-23 S
 the whole form, defaults too: schema 26 removes the saved values that equal the default.
 Older defaults among them cannot be told from chosen values, and stay.
 
-- **All tasks together**: 5 hours, never above, % (setting `window_limit`,
-  default 80); week, keep for me, % (`keep`): empty is automatic, a number is set by hand until
-  the weekly reset. The line under it says which one holds, and "Back to automatic"
-  empties it. And how many points
+- **All tasks together**: 5 hours, never above, % (setting `window_limit`): empty is
+  automatic, with a ceiling of 80 and the clock, a number is set by hand until I empty
+  it; week, keep for me, % (`keep`): empty is automatic, a number is set by hand until
+  the weekly reset. A line under them says for each which one holds, and its "Back to
+  automatic" empties the field. And how many points
   early the tasks stop in each window (`window_margin` 3, `week_margin` 1):
   section 4, "Ceilings and budgets".
 - **Each task**, for a task without a value of its own: the weekly budget, %
@@ -1399,7 +1435,7 @@ The same page below a width of 860 px:
 
 - The menu is hidden behind a button, and slides in over the page. The two usage
   bars stay visible as a thin line under the header, with a mark at the 5-hour
-  ceiling and the stripes on the week but no handles; a tap on it opens the menu,
+  ceiling, on automatic a thinner one at the clock, and the stripes on the week but no handles; a tap on it opens the menu,
   where they can be changed. The status line, "Start when I am away" and the
   button Find, for Cmd/Ctrl+K, are in the menu too.
 - The board shows one column at a time. The columns slide sideways under a
@@ -1469,8 +1505,9 @@ The queue starts in two ways:
    been on for N minutes (default 15) and the queue has a task that can
    run (one that does not wait for another task).
 
-It runs the tasks one after another, or several at a time (below), and
-stops when:
+It runs the tasks one after another, or several at a time (below). While the usage of
+the 5-hour window is ahead of its clock, the next task waits ("The clock of the 5
+hours", below); that is a wait, not an end of the run. It stops when:
 
 - nightshift reports that the week is used up (exit 3);
 - the queue is empty, or the tasks left in it all wait for other tasks
@@ -1498,7 +1535,8 @@ from the queue or On hold, dropped on Running) starts that task. It goes to
 the top of the queue with High priority, as with Run next, and:
 
 - when the queue is idle, the queue starts with it, and goes on with the
-  other tasks after it, as after Run now in the header;
+  other tasks after it, as after Run now in the header. The clock of the 5 hours holds
+  those, but not this task, whether the queue was idle or not;
 - when the queue runs, nothing is stopped, and the task starts at once,
   next to the tasks that run, also when every slot of "Parallel tasks" is
   taken. At most 2 tasks run above that setting this way. A run that
@@ -1520,6 +1558,9 @@ The task does not start, and stays at the top of the queue, when:
 - it works in a folder outside git that a running task works in. This one
   starts as soon as the folder is free, also when another task still holds
   the normal slot.
+
+In these cases, except the last, it is a queued task like the others from then on, so
+the clock can hold it.
 
 Before a start next to a task of the same repository, the server compares
 the files of the two (section 6, "Tasks on the same project", rule 4). When
@@ -1651,7 +1692,7 @@ of a task is a safety net against one that goes round in circles:
 
 | | 5 hours | Week | Whom it stops |
 |---|---|---|---|
-| **For all tasks**: up to where | never above `window_limit`, default 80% | all that is not kept for me now ("keep for me") | every task |
+| **For all tasks**: up to where | never above 80%, or `window_limit` set by hand | all that is not kept for me now ("keep for me") | every task |
 | **Budget of a task**: how much | none | `budget`, default 25% | only that task |
 | Counts from 0 again | at the window's reset | at the weekly reset | |
 
@@ -1668,6 +1709,13 @@ task's windows: "How long a task may work", below.)
 **What these limits guarantee** is that tasks do not work while the usage
 is above them. They cannot guarantee that the usage stays below: I spend
 from the same pool, and backlog cannot stop my work.
+
+**The 5 hours have two modes**, like "keep for me". *Automatic*, the default: the
+ceiling is 80%, and the clock says when the next task may start (below, "The clock of
+the 5 hours"). *Set by hand*: as soon as I move the handle, the clock is off, and the
+tasks start one after another up to exactly my value; 100 is no ceiling. A value
+set by hand holds until I go back to automatic, also after a reset of the window. This
+differs from the week on purpose: a reset at night must not end it.
 
 **Keep for me** is the part of the week that the tasks leave alone, and the only
 common setting for the week. The number on the board is exactly what is kept.
@@ -1795,10 +1843,71 @@ budget or model wakes a resting task. Only a queue that has stopped does not sta
 itself when there is more room: the board then says to press Run now.
 
 All of it is nightshift's to measure and enforce (section 2): backlog
-passes the numbers (section 6, step 4) and acts on the exit code. Usage
+passes the numbers (section 6, step 4) and acts on the exit code, and on
+nightshift's answer whether the clock allows a next task. Usage
 is asked for at most every 90 seconds for all runs together
 (Claude Code answers from its saved figures for about a minute): the runs share each reading through the
 ledger.
+
+### The clock of the 5 hours
+
+The ceiling alone lets the queue use up the window early, while I work: 83% was used
+when 36% of its time had passed, and three more tasks waited in the queue. So on
+automatic the usage may not run ahead of the time. A running task finishes, but
+
+```
+clock = the part of the window's 5 hours that has passed, in percent (100/300 a minute)
+the next task starts when  usage <= clock,  or  usage < 20
+```
+
+The usage is the whole account's, mine and the tasks' together. The 80%, the 20% and
+the 5 minutes below are constants, not settings.
+
+**What it holds**: a task that would start its work now, from the queue. Not
+
+- a running task: only the ceiling stops it, with its margin;
+- a task that goes on: its last attempt ended unfinished (section 6, "Continuing the
+  session"), also when I put it back in the queue myself. An attempt that ended before
+  its first session does not count: that task has not begun;
+- a task that I start with its own Run now. Run now for the queue, and starting
+  when I am away, obey the clock.
+
+The queue takes the first task that nothing holds, so one that goes on can pass a new
+one that waits.
+
+**Who does what.** nightshift calculates (`next_task`, section 2, change 17); backlog
+only acts on it. Before a held or a next task starts, the runner asks for
+the usage of its pool with `--usage-request shared`: a reading of at most 2 minutes,
+from a run or the board, will do, otherwise it is a request. So the decision always
+rests on a fresh reading, and one answer serves the starts of the next 30 seconds. When
+the answer is no, the runner asks again after 5 minutes, and at `starts_at` when that is
+sooner. More use moves that time later, but never past the reset; a reset frees the
+task. The request is made beside the loop, so Stop and the end of a running task do not
+wait for it.
+
+**Per pool.** Claude and Codex have a window each (section 15). A held pool does not
+hold the other one, and an "either" task goes to the free one, once it is known that its
+own is held. No open window (it has not begun, or its reset has passed), and a pool
+without a 5-hour window: the clock holds nothing.
+
+**Usage that cannot be read** starts nothing: the runner asks again every minute. After an
+hour it does what an attempt does that ended with exit `5` after nightshift's own hour of
+asking: that pool pauses 30 minutes, up to 3 times in a row, and then the run ends
+(section 6, step 5). A 5-hour figure that Claude does not give counts as unreadable,
+as it does for nightshift.
+
+**It takes effect at once.** Moving the handle, or a number in Settings, turns the clock
+off, and a held task starts, if there is room below the ceiling (else its
+nightshift waits there, as always). "Back to automatic" turns it on for the next task; a
+running one stops only when its usage is at the 80% ceiling.
+
+**While a task is held** the run goes on and keeps the computer awake. Stop, "until" and
+coming back end it as in every other wait. The page says when the next task starts
+(section 3, "The menu"), from `clock_held` in the runner's status: for each pool that
+holds a task `code`, `starts_at`, `used` and `clock`.
+
+There is no forecast of what the next task will use, so one task can still take the
+usage far ahead of the clock; then the one after it waits longer.
 
 ### How long a task may work
 
@@ -1998,6 +2107,9 @@ Schema 30 (2026-12-26) added `kept_base` and `kept_tip`. The migration leaves th
 because it must not depend on git or on whether the repositories are there. The service
 fills them when it starts (section 6, "A deleted branch").
 
+Schema 31 (2026-12-27) removes a saved `window_limit`, once: everybody starts on automatic
+(section 4, "The clock of the 5 hours"). A value saved after that is one set by hand.
+
 **runs**: one row per attempt; a task has at most one that is open (without
 `ended_at`), which a unique index ensures: `task_id`, `started_at`, `ended_at`,
 `exit_code`, `result`, `log_path`, `trigger` (`run-now` or `away`),
@@ -2150,14 +2262,15 @@ was on and held one.
 | `agent`, `resets_at` | which window; reset times that differ by less than 30 minutes are the same window |
 | `five_hour_pct`, `read_at` | the last 5-hour percent before the reset, and when it was read |
 | `weekly_pct`, `weekly_read_at`, `weekly_resets`, `weekly_line`, `window_cost` | the week with that reading: usage, when it was read, reset, where the tasks' weekly line was (100 less what is kept, before the margin), and what a full window costs in weekly percent |
-| `window_limit`, `window_margin` | the 5-hour ceiling and margin in the last 5 minutes |
+| `window_limit`, `window_margin` | the 5-hour ceiling (80 on automatic) and margin in the last 5 minutes |
 | `could_start`, `could_start_code` | 1 when, at the last reading, a queued task could have run next to the running ones; else 0 and why (below) |
 | `minutes_worked`, `minutes_waited`, `minutes_idle`, `minutes_unknown` | of the 300 minutes: at least one task worked; tasks ran but all waited; none ran; the computer slept while the queue was on |
 | `asked_at` | when the service asked for the usage itself, or empty |
 | `closed_at` | when the row was completed, after the reset |
 
 The check behind `could_start` is the one of "Run now on a task" (section
-4). The codes: `queue-empty` (no task of this agent in the queue),
+4), so the clock of the 5 hours is no reason in it. The codes: `queue-empty` (no
+task of this agent in the queue),
 `not-running` (there are, but the queue is off), `resting` (they all wait for
 another task or rest), `stopping`, `no-pool`, `folder`, `same-files`,
 `files-unknown`, `limit-wait` (a running task waits at a limit that all
@@ -2332,8 +2445,9 @@ since when sessions have been going on; a break of up to 2 minutes, from one
 task to the next, does not count as one. Backlog adds what only it knows:
 `limit-wait`, `came-back` (the screensaver went off), the codes of
 `could_start` (above) and `queue-starts` when no task can run next to the
-others as an extra one, `recent-start` and `too-many`. `queue-starts`: fewer
-tasks than "Parallel tasks" run, so the queue starts the task itself.
+others as an extra one, `clock`, `recent-start` and `too-many`. `queue-starts`: fewer
+tasks than "Parallel tasks" run, so the queue starts the task itself; `clock`: it does
+not, because the clock of the 5 hours holds it.
 
 **When.** In the thread of the history, at each new reading in the ledger
 while at least one task of the agent runs (with none the queue starts one
@@ -3630,6 +3744,16 @@ Decided in review (2026-10-18):
     16 GB, nearly all of it `.venv` and `node_modules`. Archiving done tasks on its own
     would free the same, but it would take tasks off the board that I have not reviewed
     or merged. Only packages, and not all that git ignores: that can be data.
+41. **The next task waits for the clock of the 5 hours** (2026-12-27). The queue used 83%
+    of a window in a third of its time, while I worked in it too. A lower ceiling would
+    only move the problem: what is left would still be used up early, and less of the
+    window would be used in all. Holding only the start keeps the rule simple and
+    interrupts nobody's work. Rejected: pausing running tasks to keep pace (each pause
+    makes a session read its conversation again), hours of sleep, a forecast of the next
+    task, and settings for the constants. Under 20% nothing is held, so that a new window
+    does not begin with a wait. A value set by hand has no end, unlike the week's: I set
+    it for a night of work, and the resets come in the night. Everybody starts on
+    automatic, also who had saved a ceiling.
 
 ## 15. Other agents (Codex)
 
@@ -3853,8 +3977,9 @@ so every number of section 4, "Ceilings and budgets", belongs to one agent's poo
   as such tasks have not used it up; without any it rests until enough is
   released. Backlog writes the rule of the right agent into the task's limits file.
 - A task's budget and "use what I leave unused" are in percent of its
-  own agent's pool. The 5-hour ceiling and the two margins are one setting
-  each, applied to each pool's own figure. The figures of section 4 (a full
+  own agent's pool. The 5-hour ceiling (with its automatic mode) and the two margins are
+  one setting each, applied to each pool's own figure. So the clock of the 5 hours
+  holds each pool by its own window, and never one without such a window. The figures of section 4 (a full
   5-hour window costs about 7-8% of the week) are Claude's.
 - nightshift's ledger keeps a pool per agent: it splits a rise in Codex
   usage only between Codex runs, and "what I spent" is per agent too.
