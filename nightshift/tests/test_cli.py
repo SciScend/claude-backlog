@@ -167,6 +167,7 @@ def test_usage_json_prints_both_windows(monkeypatch, capsys):
     assert data.pop("window_cost") > 0
     assert data.pop("agent") == "claude"
     assert data.pop("extra_task")["code"] == "no-window"  # it is over
+    assert data.pop("next_task")["allowed"]  # so the clock holds nothing
     assert data == {
         "weekly_pct": 42.0,
         "weekly_resets": 1800000000,

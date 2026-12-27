@@ -9,7 +9,7 @@ import signal
 import sys
 import threading
 
-from claude_nightshift import __version__, agents, control, events
+from claude_nightshift import __version__, agents, control, events, pace
 from claude_nightshift.budget import (
     DEFAULT_MIN_WINDOW_LEFT,
     Budget,
@@ -376,12 +376,14 @@ def capabilities() -> dict:
 
 
 def usage_as_json(usage, runs=None, shares=None, window_cost=None, requested=False,
-                  read_at=None, extra_task=None):
+                  read_at=None, extra_task=None, next_task=None):
     """The ``--usage-json`` document for a Usage snapshot, the ledger's runs
     and, with ``--keep`` or ``--reserve``, the shares of the week. ``requested``: this call
     asked for the usage. ``read_at``: when the weekly and the 5-hour figure
     were read, when not together. ``extra_task``: whether the figures allow one
-    more task near the end of the window (:mod:`claude_nightshift.extra`)."""
+    more task near the end of the window (:mod:`claude_nightshift.extra`).
+    ``next_task``: whether the clock of the window allows a next task
+    (:mod:`claude_nightshift.pace`)."""
     weekly_at, five_hour_at = read_at or (usage.observed_at, usage.observed_at)
     return json.dumps({
         "weekly_pct": usage.weekly_pct,
@@ -397,6 +399,7 @@ def usage_as_json(usage, runs=None, shares=None, window_cost=None, requested=Fal
         "shares": shares.as_dict() if shares else None,
         "window_cost": window_cost,
         "extra_task": extra_task,
+        "next_task": next_task,
         "agent": agents.current_name(),
     })
 
@@ -424,13 +427,19 @@ def _last_reading(ledger):
 def print_usage_json(args) -> int:
     # Not a run of its own: it only shares its reading with the runs.
     ledger = Ledger("usage-json", entry=False)
+    is_claude = agents.current_name() == "claude"
     requested, read_at = False, None
+    has_window = is_claude
     if args.usage_request == "never":
         usage, read_at = _last_reading(ledger)
+        # Its last window may be over: that is not a missing figure.
+        has_window = is_claude and (ledger.last_reading() or {}).get("five_hour_pct") is None
     elif args.usage_request == "shared":
         def recent():
-            return reading_as_usage(ledger.last_reading(), ledger.clock(),
-                                    args.usage_max_age, with_window=True)
+            last = ledger.last_reading()
+            # A Codex plan may have no 5-hour window: its readings are whole without it.
+            with_window = is_claude or (last or {}).get("five_hour_pct") is not None
+            return reading_as_usage(last, ledger.clock(), args.usage_max_age, with_window)
 
         usage = recent()
         if usage is None and ledger.claim_request(args.spend_interval):
@@ -472,7 +481,8 @@ def print_usage_json(args) -> int:
     five_hour_at = read_at[1] if read_at else usage.observed_at
     print(usage_as_json(usage, read_runs(agent=agents.current_name()), shares,
                         budget.window_cost, requested, read_at,
-                        budget.extra_task(usage, five_hour_at, shares)))
+                        budget.extra_task(usage, five_hour_at, shares),
+                        pace.figures(usage, ledger.clock(), has_window=has_window)))
     return 0
 
 

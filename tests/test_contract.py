@@ -16,7 +16,7 @@ from test_runner import FakeInhibitor
 
 
 def test_both_speak_the_same_protocol():
-    assert usage.PROTOCOL == events.PROTOCOL
+    assert usage.PROTOCOL == events.PROTOCOL == 9
 
 
 def test_the_real_nightshift_belongs_with_this_board():
@@ -144,6 +144,32 @@ def test_the_figures_for_an_extra_task_come_from_the_real_nightshift(
     row = conn.execute("SELECT * FROM extra_tasks").fetchone()
     assert (row["code"], row["code_loose"], row["task_id"]) == (None, None, "next")
     assert (row["five_hour_pct"], row["loose"], row["running"]) == (30, 1, 1)
+
+
+@pytest.mark.parametrize("five, minutes_left, allowed, code", [
+    (83, 192, False, "ahead"), (36, 192, True, None), (19, 299, True, None),
+    (60, None, False, "no-figure")])
+def test_the_clock_of_the_5_hours_comes_from_the_real_nightshift(
+        tmp_path, monkeypatch, five, minutes_left, allowed, code):
+    """From the reading of a run, so without a request (design section 4)."""
+    monkeypatch.setenv("NIGHTSHIFT_LEDGER_PATH", str(tmp_path / "ledger.json"))
+    monkeypatch.setenv("CLAUDE_BACKLOG_NIGHTSHIFT",
+                       f"{sys.executable} -m claude_nightshift")
+    now = time.time()
+    resets = minutes_left and now + minutes_left * 60
+    ledger.Ledger("t-1", key="t").observe(Usage(
+        weekly_pct=20.0, weekly_resets=now + 86400, five_hour_pct=five,
+        five_hour_resets=resets, source="test"))
+    data = usage.ask_usage(["--usage-request", "shared"])
+    found = data["next_task"]
+    assert set(found) == {"allowed", "code", "clock", "clock_at", "starts_at"}
+    assert data["requested"] is False and data["five_hour_pct"] == five
+    assert (found["allowed"], found["code"]) == (allowed, code)
+    if minutes_left:
+        assert found["clock"] == pytest.approx((300 - minutes_left) / 3, abs=0.2)
+        assert found["clock_at"] == pytest.approx(now, abs=30)
+    assert found["starts_at"] == (None if code != "ahead" else pytest.approx(
+        resets - 0.17 * 5 * 3600, abs=1))
 
 
 def test_the_codes_outside_the_time_of_the_rule_are_nightshifts():
