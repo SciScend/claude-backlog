@@ -290,15 +290,21 @@ def test_settings_defaults_and_validation(conn):
     assert settings.update(conn, {"keep": 0})["keep"] == 0.0
     conf = settings.update(conn, {"keep": None})
     assert (conf["keep"], conf["keep_since"]) == (None, None)
-    assert conf["window_limit"] == 80.0
+    assert (conf["window_limit"], settings.window_ceiling(conf)) == (None, 80.0)
     assert (conf["window_margin"], conf["week_margin"]) == (3.0, 1.0)
-    assert settings.update(conn, {"window_limit": 50})["window_limit"] == 50.0
+    # Also the number that automatic has is one set by hand.
+    for limit in (50, 80, 100):
+        conf = settings.update(conn, {"window_limit": limit})
+        assert conf["window_limit"] == settings.window_ceiling(conf) == limit
+    assert settings.update(conn, {"window_limit": None})["window_limit"] is None
+    assert "window_limit" not in settings.saved(conn)
     for bad in ({"keep": "x"}, {"keep": -1}, {"keep": True}, {"keep_since": 5},
                 {"codex_reserve": 101}, {"on_return": "maybe"},
                 {"nope": 1}, {"max_windows": "many"}, {"max_windows": 0},
                 {"away_enabled": "yes"},
                 {"keep": 101}, {"budget": 0}, {"budget": "lots"}, {"spend": "auto"},
                 {"next_week_threshold": "50"}, {"window_limit": 0},
+                {"window_limit": "80"}, {"window_limit": True},
                 {"window_limit": 150}, {"window_budget": 40},
                 {"window_margin": -1}, {"week_margin": 51}):
         with pytest.raises(ValueError):
@@ -386,8 +392,8 @@ def test_the_migration_keeps_the_settings_and_the_tasks(tmp_path):
 
     conn = db.connect(path)
     conf = settings.get_all(conn)
-    # What I saved stays; window_limit is now the common 5-hour ceiling.
-    assert (conf["window_limit"], conf["keep"]) == (70, None)
+    # What I saved stays, except the 5-hour ceiling, which is automatic since schema 31.
+    assert (conf["window_limit"], conf["keep"]) == (None, None)
     # What I never saved gets the new default.
     assert (conf["budget"], conf["window_margin"]) == (25, 3)
     a, b = (tasks.get(conn, name) for name in "ab")
@@ -395,7 +401,7 @@ def test_the_migration_keeps_the_settings_and_the_tasks(tmp_path):
     assert [tuple(r) for r in rows] == before
     assert (a["use_leftover"], b["use_leftover"]) == (0, 1), "unchanged"
     # A task's own limit has no effect any more.
-    assert limits_of(conf, a)["window_threshold"] == 70
+    assert limits_of(conf, a)["window_threshold"] == 80
     conn.close()
 
 

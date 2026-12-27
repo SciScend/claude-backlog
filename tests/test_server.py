@@ -982,6 +982,9 @@ def test_a_changed_budget_reaches_a_running_task(client, plain_dir):
     limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
     assert limits["window_threshold"] == 60
     assert (limits["window_margin"], limits["week_margin"]) == (5, 2)
+    client.put("/api/settings", json={"window_limit": None})
+    limits = json.loads((paths.task_dir(t["id"]) / "limits.json").read_text())
+    assert limits["window_threshold"] == 80, "back to automatic"
     assert "window_budget" not in limits
 
 

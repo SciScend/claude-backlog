@@ -59,7 +59,7 @@ function nameSettingDefaults() {
   const form = $("#settings-form");
   for (const [name, value] of Object.entries(state.setting_defaults || {})) {
     const field = form[name];
-    if (!field || ["keep", "model", "effort", "prompt_template", "tailscale_login"].includes(name)) continue;
+    if (!field || ["keep", "window_limit", "model", "effort", "prompt_template", "tailscale_login"].includes(name)) continue;
     if (field.options) {
       const option = [...field.options].find((o) => o.value === String(value));
       nameDefault(field, option ? option.textContent : value);
@@ -124,8 +124,8 @@ function settingsInForm() {
   return values;
 }
 
-// The same with the defaults in place of the empty fields. "Keep for me" stays null:
-// its default is automatic.
+// The same with the defaults in place of the empty fields. "Keep for me" and the ceiling
+// of the 5 hours stay null: their default is automatic.
 function settingsAfterSave() {
   const defaults = state.setting_defaults || state.settings;
   const values = settingsInForm();
@@ -194,9 +194,10 @@ function weekInWords(s) {
 function inEffectHtml(dirty) {
   const s = { ...state.settings, ...settingsAfterSave() };
   const rows = [];
-  const stop = Math.max(0, s.window_limit - s.window_margin);
-  rows.push(["5 hours", s.window_limit >= 100 ? "The tasks may use a window to its end: there is no ceiling."
-    : `The tasks begin to stop at ${pct1(stop)}, so that no window goes above ${pct1(s.window_limit)}.`]);
+  const ceiling = windowCeiling(s);
+  const stop = Math.max(0, ceiling - s.window_margin);
+  rows.push(["5 hours", ceiling >= 100 ? "The tasks may use a window to its end: there is no ceiling."
+    : `The tasks begin to stop at ${pct1(stop)}, so that no window goes above ${pct1(ceiling)}.`]);
   rows.push(["This week", weekInWords(s)]);
   rows.push(["Parallel tasks", s.parallel === 1 ? "One task runs at a time. Run now on a task can add up to 2."
     : `Up to ${s.parallel} tasks run at once. Run now on a task can add up to 2.`]);

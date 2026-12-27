@@ -1539,7 +1539,7 @@ def limits_of(conf, task, agent=None) -> dict:
         **kept_for_me(conf, agent),
         "task_budget": float(budget if budget is not None else conf["budget"]),
         "use_leftover": bool(task.get("use_leftover")),
-        "window_threshold": float(conf["window_limit"]),
+        "window_threshold": settings.window_ceiling(conf),
         "week_margin": float(conf["week_margin"]),
         "window_margin": float(conf["window_margin"]),
         "max_windows": int(task.get("max_windows") or conf["max_windows"]),

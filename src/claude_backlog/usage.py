@@ -382,7 +382,8 @@ class UsageCache:
         if "weekly" in known and data["weekly_at"] >= self._figure_at("weekly"):
             # The shares and the runs belong to the week's figure.
             value.update((key, found) for key, found in data.items()
-                         if not key.startswith(("weekly_", "five_hour_")))
+                         if key != "next_task"
+                         and not key.startswith(("weekly_", "five_hour_")))
         for name in newer:
             value.update(_figure(data, name))
         self._set(value)
@@ -404,6 +405,8 @@ class UsageCache:
 
 
 def _figure(data, name) -> dict:
-    """The figure ``weekly`` or ``five_hour`` of a reading, with its times."""
-    return {f"{name}_{part}": data.get(f"{name}_{part}")
-            for part in ("pct", "resets", "at")}
+    """The figure ``weekly`` or ``five_hour`` of a reading, with its times. What
+    nightshift says about a next task belongs to the 5-hour figure."""
+    found = {f"{name}_{part}": data.get(f"{name}_{part}")
+             for part in ("pct", "resets", "at")}
+    return {**found, "next_task": data.get("next_task")} if name == "five_hour" else found

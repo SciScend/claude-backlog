@@ -121,7 +121,7 @@ class Service:
         figures for extra tasks need them."""
         conf = settings.get_all(self.conn())
         share = self._share_args if agent == "claude" else self._codex_share_args
-        return [*share(), "--window-threshold", f"{conf['window_limit']:g}",
+        return [*share(), "--window-threshold", f"{settings.window_ceiling(conf):g}",
                 "--window-margin", f"{conf['window_margin']:g}",
                 "--week-margin", f"{conf['week_margin']:g}"]
 
@@ -575,6 +575,7 @@ def _state(svc: Service) -> dict:
         "settings": conf,
         "settings_saved": settings.saved(conn),
         "setting_defaults": settings.DEFAULTS,
+        "window_ceiling": settings.WINDOW_CEILING,  # on automatic
         "claude": _claude_defaults(conf, cards),
         "models": svc.models.get(),
         "default_prompt_template": settings.PROMPT_TEMPLATE,

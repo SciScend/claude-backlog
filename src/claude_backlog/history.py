@@ -326,7 +326,7 @@ class Recorder:
             conf = settings.get_all(conn)
             conn.execute("UPDATE windows SET window_limit = ?, window_margin = ? "
                          "WHERE id = ?",
-                         (conf["window_limit"], conf["window_margin"], row["id"]))
+                         (settings.window_ceiling(conf), conf["window_margin"], row["id"]))
         self._take(row["id"], self.cached(agent))
         looked = self._looked.get(agent, 0)
         final = end - FINAL_SECONDS - 1
@@ -390,7 +390,7 @@ class Recorder:
             "weekly_line = ?, window_cost = ?, window_limit = ?, window_margin = ?, "
             "could_start = ?, could_start_code = ? WHERE id = ?",
             (pct, at, week["pct"], weekly_at, week["resets"], week["line"],
-             _number(data.get("window_cost")), conf["window_limit"],
+             _number(data.get("window_cost")), settings.window_ceiling(conf),
              conf["window_margin"], None if could is None else int(could), code,
              window_id))
 

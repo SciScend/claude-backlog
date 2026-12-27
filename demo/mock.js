@@ -164,7 +164,8 @@ function move(t, status, priority = null, index = null) {
 // The limit that all tasks wait at, or null.
 function limitWait() {
   const { settings, usage: { usage } } = state;
-  if (settings.window_limit < 100 && usage.five_hour_pct >= settings.window_limit - settings.window_margin) {
+  const ceiling = settings.window_limit ?? state.window_ceiling;
+  if (ceiling < 100 && usage.five_hour_pct >= ceiling - settings.window_margin) {
     return { until: usage.five_hour_resets, reason: "window-limit", line: "" };
   }
   if (usage.weekly_pct >= usage.shares.ceiling - settings.week_margin) {

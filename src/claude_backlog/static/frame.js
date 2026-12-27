@@ -246,8 +246,11 @@ function keepNow() {
 const keepPct = ({ value, manual }) => (value == null ? "-" : manual ? pct1(value) : pct0(value));
 const keepHow = ({ manual }) => (manual ? "Set by you until the weekly reset" : "Automatic, goes down about 14% a day");
 
+// The ceiling of the 5 hours with the settings `s`: on automatic it is the service's.
+const windowCeiling = (s = state.settings) => s.window_limit ?? state.window_ceiling;
+
 // The value of the common limit `key` that holds now.
-const limitNow = (key) => (key === "keep" ? keepNow().value : state.settings[key]);
+const limitNow = (key) => (key === "keep" ? keepNow().value : key === "window_limit" ? windowCeiling() : state.settings[key]);
 
 // The limits the user moved with a handle, by the name of the setting: the values that
 // are not sent yet, those on their way to the service, and the drag that is going on.
@@ -334,9 +337,9 @@ function renderKept() {
 }
 
 function windowLimitText() {
-  const s = state.settings;
-  return s.window_limit >= 100 ? "Never above 100%: no ceiling."
-    : `Never above ${pct1(s.window_limit)}: the tasks begin to stop at ${pct1(Math.max(0, s.window_limit - s.window_margin))}.`;
+  const ceiling = windowCeiling();
+  return ceiling >= 100 ? "Never above 100%: no ceiling."
+    : `Never above ${pct1(ceiling)}: the tasks begin to stop at ${pct1(Math.max(0, ceiling - state.settings.window_margin))}.`;
 }
 
 // Of which time figures are that cannot be read again now: "from 14:05, 2h 01m ago".
@@ -365,7 +368,7 @@ function renderUsageLine(u) {
   const keep = keepNow().value;
   const kept = keep ? `<span class="kept" style="clip-path:${keptCut(keep)}"></span>` : "";
   const part = (name, pct, mark) => `<span>${name}<span class="bar"><span class="fill" style="width:${Math.min(100, pct || 0)}%;background-color:${limitColor(pct)}"></span>${mark}</span><strong>${pct == null ? "-" : pct0(pct)}</strong></span>`;
-  setHtml($("#usage-line"), part("5 hours", u && u.five_hour_pct, line(state.settings.window_limit))
+  setHtml($("#usage-line"), part("5 hours", u && u.five_hour_pct, line(windowCeiling()))
     + part("Week", u && u.weekly_pct, kept) + (isOld(state.usage) ? '<em class="old">old</em>' : ""));
   // The label takes the place of what is in the button, so it has the figures too.
   const said = (name, pct) => `${name} ${pct == null ? "not known" : pct0(pct)}`;

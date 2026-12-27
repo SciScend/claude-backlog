@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_backlog import db, tasks
+from claude_backlog import db, settings, tasks
 
 # Its own process for each attempt at a migration; fork, so that it starts fast.
 fork = multiprocessing.get_context("fork")
@@ -389,4 +389,23 @@ def test_schema_30_adds_the_commits_of_a_task_without_asking_git(tmp_path):
     conn = db.connect(path)
     task = tasks.get(conn, "t")
     assert (task["kept_base"], task["kept_tip"], task["branch"]) == (None, None, "b")
+    conn.close()
+
+
+def test_schema_31_starts_everybody_on_the_automatic_5_hour_ceiling(tmp_path):
+    path = tmp_path / "backlog.db"
+    old_database(path, 30)
+    old = sqlite3.connect(path)
+    for key, value in (("window_limit", "70.0"), ("window_margin", "5.0"),
+                       ("keep", "40.0")):
+        old.execute("INSERT INTO settings VALUES (?, ?)", (key, value))
+    old.commit()
+    old.close()
+    conn = db.connect(path)
+    conf = settings.get_all(conn)
+    assert (conf["window_limit"], conf["window_margin"], conf["keep"]) == (None, 5, 40)
+    settings.update(conn, {"window_limit": 60})
+    conn.close()
+    conn = db.connect(path)  # only once: what is saved after it stays
+    assert settings.get(conn, "window_limit") == 60
     conn.close()

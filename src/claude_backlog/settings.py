@@ -9,7 +9,11 @@ import time
 
 from claude_backlog import asking, db, models
 
-__all__ = ["DEFAULTS", "PROMPT_TEMPLATE", "end_keep", "get", "get_all", "update"]
+__all__ = ["DEFAULTS", "PROMPT_TEMPLATE", "WINDOW_CEILING", "end_keep", "get", "get_all",
+           "update", "window_ceiling"]
+
+# The common ceiling of the 5-hour window on automatic, in percent (design section 4).
+WINDOW_CEILING = 80.0
 
 PROMPT_TEMPLATE = """\
 ## Goal
@@ -34,9 +38,10 @@ what to do if blocked.>
 
 DEFAULTS = {
     # Ceilings and budgets (design section 4). The common ceiling of the 5-hour
-    # window, for the whole account's usage: no task works above it
-    # (--window-threshold; 100 is none).
-    "window_limit": 80.0,
+    # window, for the whole account's usage, when I set it by hand: no task works above
+    # it (--window-threshold; 100 is none). None is automatic: WINDOW_CEILING, and the
+    # next task waits while the usage is ahead of the clock.
+    "window_limit": None,
     # How many points early the tasks stop, in the week and in the 5-hour
     # window: usage is read with a delay (--week-margin, --window-margin).
     "week_margin": 1.0,
@@ -116,6 +121,12 @@ def _validate(key, value):
                 or not 0 <= value <= 100):
             raise ValueError("keep must be between 0 and 100, or null for automatic")
         return float(value)
+    if key == "window_limit":
+        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                or not 0 < value <= 100):
+            raise ValueError("window_limit must be more than 0 and at most 100, or null "
+                             "for automatic")
+        return float(value)
     default = DEFAULTS[key]
     if isinstance(default, bool):
         if not isinstance(value, bool):
@@ -129,8 +140,6 @@ def _validate(key, value):
             raise ValueError("budget must be more than 0 and at most 100")
         if key in ("window_margin", "week_margin") and not 0 <= value <= 50:
             raise ValueError(f"{key} must be between 0 and 50")
-        if key == "window_limit" and not 0 < value <= 100:
-            raise ValueError("window_limit must be more than 0 and at most 100")
         if key in ("away_minutes", "max_windows", "parallel") and value < 1:
             raise ValueError(f"{key} must be at least 1")
         # Below 1024 only root may listen, and the phone port is the next one.
@@ -168,6 +177,12 @@ def saved(conn: sqlite3.Connection) -> list[str]:
 
 def get(conn: sqlite3.Connection, key: str):
     return get_all(conn)[key]
+
+
+def window_ceiling(conf: dict) -> float:
+    """The ceiling of the 5-hour window that holds with the settings ``conf``."""
+    limit = conf["window_limit"]
+    return WINDOW_CEILING if limit is None else float(limit)
 
 
 def update(conn: sqlite3.Connection, changes: dict) -> dict:

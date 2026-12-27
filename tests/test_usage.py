@@ -207,7 +207,8 @@ def board(request, monkeypatch):
             return {"weekly_pct": weekly, "weekly_resets": self.now + 86400,
                     "weekly_at": self.now + at, "five_hour_pct": five,
                     "five_hour_resets": self.now + 3600, "five_hour_at": self.now + at,
-                    "agent": request.param, **more}
+                    "next_task": {"clock_at": self.now + at}, "agent": request.param,
+                    **more}
 
         def run(self, command, **kwargs):
             assert command[2:3 + len(self.args)] == ["--usage-json", *self.args]
@@ -288,8 +289,18 @@ def test_a_reading_of_the_5_hour_window_alone_leaves_the_week(board):
                   "weekly_resets": None, "weekly_at": None, "shares": None}
     state = board.look()
     assert state["usage"] == {**board.read, "five_hour_pct": 41.0,
-                              "five_hour_at": board.last["five_hour_at"]}
+                              "five_hour_at": board.last["five_hour_at"],
+                              "next_task": board.last["next_task"]}
     assert state["value_at"] == board.read["weekly_at"], "the older of the two"
+
+
+def test_what_is_said_of_a_next_task_stays_with_its_5_hour_figure(board):
+    board.last = {**board.reading(25, weekly=94.0), "five_hour_pct": None,
+                  "five_hour_resets": None, "five_hour_at": None,
+                  "next_task": {"clock": None}}
+    state = board.look()
+    assert state["usage"]["weekly_pct"] == 94.0
+    assert state["usage"]["next_task"] == board.read["next_task"]
 
 
 def test_a_failed_read_is_told_until_a_run_has_read_the_usage(board):

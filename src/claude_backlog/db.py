@@ -19,7 +19,7 @@ from claude_backlog import paths
 __all__ = ["SCHEMA_VERSION", "NewerDatabase", "connect", "is_newer", "why_not_open",
            "transaction", "revision", "now"]
 
-SCHEMA_VERSION = 30
+SCHEMA_VERSION = 31
 # How long a process waits for another one that writes.
 BUSY_SECONDS = 30
 
@@ -423,6 +423,8 @@ MIGRATIONS = {
     ALTER TABLE tasks ADD COLUMN kept_base TEXT;
     ALTER TABLE tasks ADD COLUMN kept_tip TEXT;
     """,
+    # The 5-hour ceiling has an automatic mode: everybody starts on it.
+    31: "DELETE FROM settings WHERE key = 'window_limit'",
 }
 
 
