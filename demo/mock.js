@@ -219,7 +219,7 @@ function start(t) {
   t.run = { id, from: t.at, worked: 0, began: now(), waits: null, stops: null };
   const of = end.detail.task;
   Object.assign(task, { status: "running", note: null, finished_at: null, fixed: true, updated_at: now(), current_agent: "claude",
-    branch: of.branch, worktree: of.worktree, base_commit: of.base_commit, base_ref: of.base_ref, merged: false });
+    branch: of.branch, worktree: of.worktree, base_commit: of.base_commit, base_ref: of.base_ref, merged: false, merged_into: null });
   Object.assign(detail, { summary_html: null, decisions: null, merge: null, deleted_branch: null });
   if (!t.at) Object.assign(detail, { commits: [], files: [], state_md: null }), t.diff = { text: "", cut: false };
   changed();
@@ -351,7 +351,7 @@ function card(t) {
 
 // The list of the archived ones is told less.
 function archivedCard(t) {
-  const { after_title, waiting, waits_in_vain, merged, conflicts, included_in, overlaps, followers, ...rest } = card(t);
+  const { after_title, waiting, waits_in_vain, merged, merged_into, conflicts, included_in, overlaps, followers, ...rest } = card(t);
   return rest;
 }
 
@@ -515,6 +515,7 @@ const ACTIONS = {
     if (!t.detail.merge || !merged) refuse("there is nothing to merge: the branch is merged already, or has no commits of its own");
     for (const one of [t, ...all().filter((o) => full(o).included_in?.task_id === t.task.id)]) {
       one.task.merged = true;
+      one.task.merged_into = one.task.base_branch;
       one.detail.merge = null;
     }
     return merged;

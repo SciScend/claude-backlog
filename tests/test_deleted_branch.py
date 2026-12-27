@@ -281,3 +281,63 @@ def test_a_deleted_branch_is_not_in_the_merge_check(client, conn, repo, capsys):
     said = capsys.readouterr().out
     assert gone["id"] in said and merged["id"] not in said
     assert said.count("changes: README.md") == 1  # of the one that has its branch
+
+
+def on_a_deleted_base(conn, repo, title="one", merged=True):
+    """A finished task whose base branch, "feature", was deleted: after a merge into the
+    main branch, or without one."""
+    main = gitops.current_branch(repo)
+    git(repo, "switch", "-q", "-c", "feature")
+    t = finished(conn, repo, title, {f"{title}.txt": "x\n"})
+    assert t["base_branch"] == "feature"
+    if merged:
+        merge(repo, t)
+    git(repo, "switch", "-q", main)
+    if merged:
+        git(repo, "merge", "-q", "feature")
+    git(repo, "branch", "-D", "feature")
+    return t
+
+
+@pytest.mark.parametrize("without_branch", [False, True])
+def test_merged_into_main_when_the_base_branch_is_gone(client, conn, repo,  # noqa: F811
+                                                       capsys, without_branch):
+    t = on_a_deleted_base(conn, repo)
+    client.get("/api/state")  # records the commits
+    if without_branch:
+        git(repo, "branch", "-D", t["branch"])
+    card = cards_by_title(client)["one"]
+    assert (card["merged"], card["merged_into"], card["conflicts"]) == (True, "main", [])
+    detail = detail_of(client, t)
+    assert (detail["task"]["merged_into"], detail["merge"]) == ("main", None)
+    assert detail["deleted_branch"] == ("merged" if without_branch else None)
+    assert cli.main(["list", "-C", str(repo)]) == 0
+    assert "one" not in capsys.readouterr().out
+    tasks.set_status(conn, t["id"], "archived")
+    archived = detail_of(client, t)["task"]
+    assert (archived["merged"], archived["merged_into"]) == (True, "main")
+
+
+def test_not_merged_when_neither_branch_has_the_work(client, conn, repo):  # noqa: F811
+    t = on_a_deleted_base(conn, repo, merged=False)
+    card = cards_by_title(client)["one"]
+    assert (card["merged"], card["merged_into"], card["conflicts"]) == (False, None, [])
+    state = detail_of(client, t)["merge"]
+    assert state["ok"] is False and "feature does not exist any more" in state["reason"]
+
+
+def test_the_base_branch_counts_as_long_as_it_exists(client, conn, repo):  # noqa: F811
+    git(repo, "branch", "other")
+    t = finished(conn, repo, "one", {"one.txt": "x\n"})
+    tasks.set_status(conn, t["id"], "done", base_branch="other")
+    merge(repo, t)  # into main, not into "other"
+    assert cards_by_title(client)["one"]["merged"] is False
+
+
+def test_the_main_branch(repo):
+    assert gitops.main_branch(repo, {"main": "1", "master": "2", "trunk": "3"}) == "main"
+    assert gitops.main_branch(repo, {"master": "2", "trunk": "3"}) == "master"
+    assert gitops.main_branch(repo, {"trunk": "3"}) is None
+    git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+    assert gitops.main_branch(repo, {"main": "1", "trunk": "3"}) == "trunk"
+    assert gitops.main_branch(repo, {"main": "1"}) == "main"  # not there as a local one

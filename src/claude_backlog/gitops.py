@@ -228,6 +228,15 @@ def branch_tips(repo_root) -> dict[str, str]:
     return dict(line.rsplit(" ", 1) for line in out.splitlines() if " " in line)
 
 
+def main_branch(repo_root, tips) -> str | None:
+    """The main branch among the local branches ``tips``: the one that the remote
+    "origin" names as its default, else "main", else "master"; None without any."""
+    ref = git("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD",
+              cwd=repo_root, check=False)
+    names = (ref.removeprefix("origin/"), "main", "master")
+    return next((name for name in names if name in tips), None)
+
+
 def count(repo_root, base, tip) -> int:
     """How many commits ``tip`` has that ``base`` has not."""
     return int(git("rev-list", "--count", f"{base}..{tip}", cwd=repo_root))

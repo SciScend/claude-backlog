@@ -2810,11 +2810,30 @@ branch.
   Claude", "Combine with Claude", the check for conflicts, "start after" and the files in
   `claude-backlog list -C`. A deleted branch is not "Not merged" on the board.
 
-The panel says what became of the commits: they are in the base branch; they are not in
+The panel says what became of the commits: they are in the base branch (or in the main
+branch, see below); they are not in
 it; there were none; they were not recorded, because the branch was deleted before the
 service saw it; or they are not in git any more (after a squash or rebase merge git
 removes them some time after the branch). When the repository cannot be read, it says
 that instead.
+
+### A deleted base branch
+
+A task that was added while a feature branch was checked out has that one as its base
+branch. When the feature branch is merged and deleted, there is nothing left to compare
+with, and the task would say "Not merged" for ever. So when the base branch cannot be
+found, "is it merged?" is asked of the main branch.
+
+- **The main branch** is the local branch that the remote `origin` names as its default
+  (`refs/remotes/origin/HEAD`), else `main`, else `master`. Without any of them the task
+  stays "Not merged".
+- `conflicts.merged_into` gives the name of the branch that has the work, and the panel
+  names that one: "Merged into main."
+- **Only this question** uses the main branch. When the work is not in it, the task is
+  "Not merged", and nothing is offered against a branch that the task was not made for:
+  Merge says that the base branch does not exist any more, and there is no check for
+  conflicts with the main branch. `base_branch` is not changed, so when the branch is
+  made again, it counts again.
 
 ### Deciding or asking
 

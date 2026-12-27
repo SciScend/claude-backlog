@@ -54,6 +54,8 @@ def check(task) -> dict | None:
     try:
         base_tip = gitops.resolve_commit(root, base)
     except gitops.GitError:
+        if conflicts.is_merged(task, conflicts.Tips()):
+            return None  # it is in the main branch
         return no("checkout", f"The base branch {base} does not exist any more.")
     if gitops.is_ancestor(root, tip, base_tip):
         return None  # merged already

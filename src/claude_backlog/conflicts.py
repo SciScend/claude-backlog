@@ -24,7 +24,7 @@ from typing import NamedTuple
 from claude_backlog import catalog, gitops, pack, paths, settings, tasks
 
 __all__ = ["Running", "Tips", "Work", "annotate", "commit_count", "deleted_branch",
-           "follow_up", "is_merged", "keep_all", "keep_work", "work"]
+           "follow_up", "is_merged", "keep_all", "keep_work", "merged_into", "work"]
 
 logger = logging.getLogger(__name__)
 
@@ -236,7 +236,8 @@ class Running:
 def annotate(cards: list[dict], tips=None) -> None:
     """Add the merge check and the overlap hint to the cards.
 
-    ``merged``: the branch is in its base branch, also when it is deleted.
+    ``merged``: the branch is in its base branch, also when it is deleted;
+    ``merged_into``: the name of the branch it is in (see merged_into()).
     ``included_in``: the branch is contained in another finished task's branch
     ({"task_id", "with"}), so it is not checked on its own. ``conflicts``: a list of
     {"with", "task_id", "files"}, the base branch (task_id None) or another task,
@@ -249,6 +250,7 @@ def annotate(cards: list[dict], tips=None) -> None:
     by_repo: dict[str, list[dict]] = {}
     for card in cards:
         card.setdefault("merged", False)
+        card.setdefault("merged_into", None)
         card.setdefault("conflicts", [])
         card.setdefault("included_in", None)
         card.setdefault("overlaps", [])
@@ -282,12 +284,33 @@ def _tip_and_base(root, card, tips) -> tuple[str, str, str] | None:
     return tip, base, base_name
 
 
-def is_merged(task, tips) -> bool:
-    """Is the task's work in its base branch? Also for a task that is archived, and when
-    its branch is deleted."""
+def merged_into(task, tips) -> str | None:
+    """The branch that has the task's work: its base branch, or the main branch when the
+    base branch is not there any more (design section 6, "A deleted base branch"). None
+    when the work is not merged. Also for a task that is archived, and when its own
+    branch is deleted."""
     root = task["repo_root"]
-    found = _tip_and_base(root, task, tips[root]) if root else None
-    return bool(found) and _merged(root, found[0], found[1])
+    if not root:
+        return None
+    found = _tip_and_base(root, task, tips[root])
+    if found:
+        tip, base, base_name = found
+        return base_name if _merged(root, tip, base) else None
+    return _merged_into_main(root, task, tips[root])
+
+
+def _merged_into_main(root, card, tips) -> str | None:
+    """The main branch, when it has the work of a card whose base branch is gone."""
+    found = work(card, tips)
+    if found is None or found.tip == found.base:
+        return None
+    main = gitops.main_branch(root, tips)
+    return main if main and _merged(root, found.tip, tips[main]) else None
+
+
+def is_merged(task, tips) -> bool:
+    """Is the task's work merged? See merged_into()."""
+    return merged_into(task, tips) is not None
 
 
 def _merge_check(root, group, tips) -> None:
@@ -295,10 +318,13 @@ def _merge_check(root, group, tips) -> None:
     for card in group:
         found = _tip_and_base(root, card, tips) if card["status"] in CHECKED else None
         if found is None:
+            if card["status"] in CHECKED:
+                card["merged_into"] = _merged_into_main(root, card, tips)
+                card["merged"] = card["merged_into"] is not None
             continue
         tip, base, base_name = found
         if _merged(root, tip, base):
-            card["merged"] = True
+            card.update(merged=True, merged_into=base_name)
             continue
         if card.get("branch") not in tips:
             continue  # deleted: there is nothing to merge

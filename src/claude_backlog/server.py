@@ -439,8 +439,9 @@ def _one_card(conn, task_id, spent) -> dict:
     conflicts.keep_work(conn, [task], tips)
     if archived:
         card = _card(conn, task, spent, tips)
+        into = conflicts.merged_into(card, tips)
         card.update(after_title=None, waiting=False, waits_in_vain=False,
-                    merged=conflicts.is_merged(card, tips), conflicts=[],
+                    merged=into is not None, merged_into=into, conflicts=[],
                     included_in=None, overlaps=[], followers=[])
         return card
     card = _card(conn, task, spent, tips)

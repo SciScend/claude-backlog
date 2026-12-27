@@ -516,7 +516,8 @@ function notesHtml(notes) {
 // What became of the branch and its commits when it is not there any more: the service
 // says it in one word (conflicts.deleted_branch).
 function deletedText({ task, deleted_branch: what }) {
-  const base = !task.base_branch || task.base_branch === "HEAD" ? "the base commit" : task.base_branch;
+  const name = task.merged_into || task.base_branch;
+  const base = !name || name === "HEAD" ? "the base commit" : name;
   return {
     merged: `The branch is deleted; its commits are in ${base}.`,
     unmerged: `The branch is deleted; its commits are not in ${base}.`,
@@ -539,7 +540,7 @@ function branchHtml(detail) {
   const list = commits.length ? commitsHtml(commits, `${esc((task.base_commit || "").slice(0, 10))} of ${esc(task.base_ref || task.base_branch || "the base")}`)
     : `<p class="hint">No commits yet; it starts at ${esc((task.base_commit || "").slice(0, 10))} of ${esc(task.base_ref || task.base_branch || "the base")}.</p>`;
   return `<h3>Branch</h3>${list}${from}
-    ${task.merged ? `<p>Merged into ${esc(task.base_branch || "the base branch")}.</p>` : ""}
+    ${task.merged ? `<p>Merged into ${esc(task.merged_into || task.base_branch || "the base branch")}.</p>` : ""}
     ${mergeHintHtml(merge)}
     ${detail.merge_command && commits.length && !task.merged ? `<div class="copy-line"><code>${esc(detail.merge_command)}</code><button type="button" class="btn small" data-key="copy-merge" data-copy="${esc(detail.merge_command)}">${icon("copy")}Copy</button></div>` : ""}`;
 }
