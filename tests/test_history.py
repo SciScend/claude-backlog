@@ -509,6 +509,7 @@ def test_the_service_records_and_the_queue_goes_on(conn, make_task, task_plans, 
     (tmp_path / "usage.json").write_text(json.dumps({"never": {
         "five_hour_pct": 12.0, "five_hour_resets": end, "five_hour_at": end - 400,
         "weekly_pct": 5.0, "weekly_at": end - 400, "requested": False}}))
+    settings.update(conn, {"window_limit": 80})  # the clock asks nothing
     one, two = make_task("one"), make_task("two")
     task_plans({one: [{"sleep": True, "sleep_seconds": 5, **DONE}], two: [DONE]})
     r = runner.Runner(notifier=lambda title, body: None)

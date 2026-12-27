@@ -14,7 +14,9 @@ step, or, with exit 4, all that -w left; so do the fields of its ``ledger``.
 A step with ``sleep`` or ``wait`` notes its process id in $FAKE_NS_CALLS.ready once
 it is there: from then on a test can stop it.
 --usage-json with --usage-request answers from usage.json next to the plan
-({"never": ..., "shared": ...}) and notes the call in usage-calls.jsonl.
+({"never": ..., "shared": ..., and "codex-shared" for Codex}) and notes the call in
+usage-calls.jsonl. What it says of a next task is worked out by the real nightshift, at the
+time "now" of the answer. Without usage.json the 5-hour window has not begun.
 """
 
 import fcntl
@@ -25,6 +27,9 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+from claude_nightshift import pace
+from claude_nightshift.usage import Usage
 
 from claude_backlog.usage import PROTOCOL
 
@@ -61,7 +66,17 @@ def main():
         with (folder / "usage-calls.jsonl").open("a") as f:
             f.write(json.dumps(args) + "\n")
         answers = folder / "usage.json"
-        found = json.loads(answers.read_text()).get(mode) if answers.exists() else None
+        codex = "codex" in args
+        if answers.exists():
+            key = "codex-shared" if codex and mode == "shared" else mode
+            found = json.loads(answers.read_text()).get(key)
+        else:
+            found = {"weekly_pct": 12.0, "five_hour_pct": 0.0} if mode == "shared" else None
+        if found:
+            found["next_task"] = pace.figures(
+                Usage(five_hour_pct=found.get("five_hour_pct"),
+                      five_hour_resets=found.get("five_hour_resets")),
+                found.get("now", time.time()), has_window=not codex)
         print(json.dumps(found or {"error": "none", "requested": mode == "shared"}))
         return 0 if found else 5
     if "--usage-json" in args:

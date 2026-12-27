@@ -1873,7 +1873,8 @@ the 5 minutes below are constants, not settings.
   when I am away, obey the clock.
 
 The queue takes the first task that nothing holds, so one that goes on can pass a new
-one that waits.
+one that waits. While the answer for a task is not known yet, the queue waits for it: no
+later task passes it.
 
 **Who does what.** nightshift calculates (`next_task`, section 2, change 17); backlog
 only acts on it. Before a held or a next task starts, the runner asks for

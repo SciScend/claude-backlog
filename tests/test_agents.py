@@ -125,7 +125,8 @@ def test_a_used_up_week_in_one_pool_lets_the_other_go_on(conn, plain_dir, plan, 
 
 def test_unreadable_usage_waits_only_for_that_pool(conn, plain_dir, plan, calls,
                                                    make_runner, monkeypatch):
-    monkeypatch.setattr(runner, "USAGE_RETRY_SECONDS", 0.3)
+    # Long enough for the usage of the other pool to be read meanwhile.
+    monkeypatch.setattr(runner, "USAGE_RETRY_SECONDS", 2)
     codex = tasks.create(conn, "codex", plain_dir, agent="codex", priority="high")
     claude = tasks.create(conn, "claude", plain_dir)
     plan({"exit": 5}, {"exit": 0, "summary": True}, {"exit": 0, "summary": True})

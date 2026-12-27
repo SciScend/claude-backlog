@@ -31,9 +31,11 @@ from claude_backlog import (
     steps,
     tasks,
 )
+from claude_backlog.clock import AHEAD, Clocks
 from claude_backlog.prompt import build_prompt
 from claude_backlog.system import Inhibitor, notify
 from claude_backlog.usage import (
+    ask_usage,
     events_path,
     nightshift_command,
     protocol_problem,
@@ -232,18 +234,13 @@ def session_plan(conn, task, prompt, conf, agent=None) -> tuple[str | None, str]
         return None, "continuing sessions is off for this task"
     if own is None and not conf["resume_session"]:
         return None, "continuing sessions is off in Settings"
-    last = conn.execute("SELECT result, exit_code, agent FROM runs WHERE task_id = ? "
-                        "ORDER BY started_at DESC, id DESC LIMIT 1",
-                        (task["id"],)).fetchone()
+    last = _last_attempt(conn, task["id"])
     if last is None:
         return None, "first attempt"
     if agent and (last["agent"] or "claude") != agent:
         # A session cannot be continued by another agent.
         return None, "agent changed"
-    # A task that used up its windows is unfinished too: Run again goes on
-    # with the same session.
-    out_of_windows = last["result"] == "attention" and last["exit_code"] == RUN_BUDGET
-    if last["result"] not in UNFINISHED and not out_of_windows:
+    if not _unfinished(last):
         return None, f"the previous attempt's result was {last['result'] or 'none'}"
     try:
         before = (tdir / "prompt.md").read_text(encoding="utf-8")
@@ -251,13 +248,40 @@ def session_plan(conn, task, prompt, conf, agent=None) -> tuple[str | None, str]
         before = None
     if before != prompt:
         return None, "the prompt changed"
-    try:
-        session = (tdir / SESSION_FILE).read_text(encoding="utf-8").strip()
-    except OSError:
-        session = ""
+    session = _kept_session(task["id"])
     if not session:
         return None, "no session kept"
     return session, session
+
+
+def _last_attempt(conn, task_id):
+    return conn.execute("SELECT result, exit_code, agent FROM runs WHERE task_id = ? "
+                        "ORDER BY started_at DESC, id DESC LIMIT 1",
+                        (task_id,)).fetchone()
+
+
+def _unfinished(attempt) -> bool:
+    """Does the next attempt go on after this one? Also a task that used up its windows
+    is unfinished: Run again goes on with the same session."""
+    out_of_windows = (attempt["result"] == "attention"
+                      and attempt["exit_code"] == RUN_BUDGET)
+    return attempt["result"] in UNFINISHED or out_of_windows
+
+
+def _kept_session(task_id) -> str:
+    """The last session of the task, or "" when its last attempt began none."""
+    try:
+        path = paths.task_dir(task_id) / SESSION_FILE
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def goes_on(conn, task) -> bool:
+    """Was the work at ``task`` begun and not finished? An attempt that ended before
+    its first session has begun nothing."""
+    last = _last_attempt(conn, task["id"])
+    return last is not None and _unfinished(last) and bool(_kept_session(task["id"]))
 
 
 def keep_leftovers(task) -> tuple[list[str], str]:
@@ -375,7 +399,8 @@ class Runner:
     up to EXTRA_BY_HAND above it. Only the thread of the loop starts tasks.
     """
 
-    def __init__(self, db_path=None, inhibitor=None, notifier=notify, on_change=None):
+    def __init__(self, db_path=None, inhibitor=None, notifier=notify, on_change=None,
+                 ask=ask_usage, clock=time.time):
         self.db_path = db_path
         self.inhibitor = inhibitor or Inhibitor()
         self.notifier = notifier
@@ -414,6 +439,10 @@ class Runner:
         # for (conflicts.Running.overlaps).
         self._held = {}
         self._files = None  # (ids, read at, conflicts.Running)
+        # The clock of the 5 hours (design section 4). ``ask`` and ``clock`` are for it.
+        self._clocks = Clocks(ask, clock, on_answer=lambda: self._finished.put(None))
+        self._clock_seen = set()  # the pools that kept a task from starting just now
+        self.clock_held = {}  # agent -> why its next task waits (Clocks.held)
         self.version = 0
 
     # --- control ----------------------------------------------------------
@@ -456,6 +485,7 @@ class Runner:
             self._wishes = {}
             self._held = {}
             self._files = None
+            self._clocks.forget()
             self._finished = queue.Queue()
             self._thread = threading.Thread(target=self._loop, name="backlog-runner",
                                             daemon=True)
@@ -546,6 +576,8 @@ class Runner:
             if self.state == "idle":
                 tasks.move(conn, task_id, "queued", 1, 0)
                 if self.start("run-now"):
+                    # The loop waits for the lock, so the wish is there when it looks.
+                    self._wishes[task_id] = {"confirmed": set(confirmed), "folder": False}
                     return {"started": True, "message": "The queue started with this task."}
                 return {"started": False, "message": "The task is at the top of the "
                         "queue, but the queue could not start."}
@@ -664,7 +696,8 @@ class Runner:
         ids = [*busy, *(task_id for task_id in logged if task_id not in busy)]
         task, code = self._next_beside(conn, agent, ids)
         if task and len(busy) < settings.get(conn, "parallel"):
-            return None, "queue-starts"  # by itself: there is a free place
+            # There is a free place: the queue starts it by itself, or the clock holds it.
+            return None, "clock" if agent in self.clock_held else "queue-starts"
         return task, code
 
     def running_of(self, agent) -> int:
@@ -794,6 +827,8 @@ class Runner:
                 # repository: {task id: [{"with", "task_id", "files"}]}.
                 "held": {task_id: still for task_id, found in self._held.items()
                          if (still := [o for o in found if o["task_id"] in self.slots])},
+                # Agents whose next task waits for the clock of the 5 hours.
+                "clock_held": dict(self.clock_held),
                 "inhibit": self.inhibitor.available,
             }
 
@@ -823,6 +858,12 @@ class Runner:
             while True:
                 # My stop holds only until I take it back (begin).
                 halt = ended or self._halt_reason()
+                if halt:
+                    self._note_clock(set())
+                else:
+                    for agent in self._clocks.given_up():
+                        self._clocks.forget(agent)
+                        self._usage_unknown(conn, agent, "the usage could not be read")
                 if self.paused_until and self._pickable(conn):
                     # A task was added, a budget changed, or a task of
                     # another agent's pool may start: no need to wait.
@@ -836,7 +877,7 @@ class Runner:
                     continue
                 if halt is None and not self.paused_until:
                     self._fill(conn)
-                    if not self.slots:
+                    if not self.slots and not self._clock_seen:
                         ended = self._rest_or_halt(conn)
                         with self._lock:
                             if ended is None or self._wishes:
@@ -859,29 +900,9 @@ class Runner:
                     if attempt.stop_queue:  # the next one could not start either
                         ended = ended or attempt.note
                     continue
-                pool = self.pools.setdefault(attempt.agent, {
-                    "blocked": None, "until": None, "retries": 0})
+                pool = self._pool(attempt.agent)
                 if attempt.result == "usage-unknown" and not halt:
-                    # nightshift already waited out a short outage; wait some
-                    # more here before giving up on this agent's pool. Only
-                    # its tasks wait; the other agent's may go on.
-                    if pool["retries"] < USAGE_RETRIES:
-                        pool["retries"] += 1
-                        logger.warning("%s usage could not be read; trying "
-                                       "again in %d minutes (%d/%d)",
-                                       attempt.agent, USAGE_RETRY_SECONDS // 60,
-                                       pool["retries"], USAGE_RETRIES)
-                        with self._lock:
-                            pool["until"] = time.time() + USAGE_RETRY_SECONDS
-                            if not self._pickable(conn):
-                                self.paused_until = pool["until"]
-                                self.pause_reason = "usage"
-                            self._changed()
-                        if pool["retries"] == 1:
-                            # Say so at once, not hours later when the run stops.
-                            self._notify_usage_wait(attempt, pool["until"])
-                        continue
-                    pool["blocked"] = attempt.note
+                    self._usage_unknown(conn, attempt.agent, attempt.note)
                     continue
                 if attempt.result not in ("usage-unknown", "interrupted"):
                     pool["retries"] = 0
@@ -904,6 +925,30 @@ class Runner:
             self._drain(attempts)
         finally:
             self._finish(conn, attempts, started, ended or self._halt_reason(), trigger)
+
+    def _pool(self, agent) -> dict:
+        return self.pools.setdefault(agent, {"blocked": None, "until": None, "retries": 0})
+
+    def _usage_unknown(self, conn, agent, note) -> None:
+        """The usage of ``agent`` could not be read. nightshift, or the clock, already
+        waited out a short outage; wait some more here before giving up on this agent's
+        pool. Only its tasks wait; the other agent's may go on."""
+        pool = self._pool(agent)
+        if pool["retries"] >= USAGE_RETRIES:
+            pool["blocked"] = note
+            return
+        pool["retries"] += 1
+        logger.warning("%s usage could not be read; trying again in %d minutes (%d/%d)",
+                       agent, USAGE_RETRY_SECONDS // 60, pool["retries"], USAGE_RETRIES)
+        with self._lock:
+            pool["until"] = time.time() + USAGE_RETRY_SECONDS
+            if not self._pickable(conn):
+                self.paused_until = pool["until"]
+                self.pause_reason = "usage"
+            self._changed()
+        if pool["retries"] == 1:
+            # Say so at once, not hours later when the run stops.
+            self._notify_usage_wait(agent, pool["until"])
 
     def _drain(self, attempts, timeout=STOP_GRACE_SECONDS + 10) -> None:
         """Wait for the workers still running after the loop failed."""
@@ -946,14 +991,15 @@ class Runner:
             self.slots = {}
             self._wishes = {}
             self._held = {}
+            self.clock_held = {}
             self.paused_until = None
             self.last_stop = {"reason": reason, "at": ended, "trigger": trigger,
                               "tasks": len(attempts)}
             self._changed()
 
-    def _notify_usage_wait(self, attempt, until) -> None:
+    def _notify_usage_wait(self, agent, until) -> None:
         again = datetime.datetime.fromtimestamp(until).strftime("%H:%M")
-        who = "" if attempt.agent == "claude" else f" ({attempt.agent.capitalize()})"
+        who = "" if agent == "claude" else f" ({agent.capitalize()})"
         body = (f"Weekly usage{who} could not be read; trying again at {again} "
                 f"(up to {USAGE_RETRIES} times).")
         try:
@@ -974,20 +1020,53 @@ class Runner:
         """The agent ``task`` would start with now, or None when no pool it
         may use has room in this run. An "either" task moves to the other
         agent when its own pool has none (design section 15)."""
-        conf = conf or settings.get_all(conn)
+        return next(iter(self._agents_for(task, conf or settings.get_all(conn))), None)
+
+    def _agents_for(self, task, conf) -> list[str]:
+        """The agents whose pool has room in this run, of those that ``task`` may use,
+        its own first."""
         agent = tasks.agent_of(task, conf["default_agent"])
-        if self._pool_ready(agent):
-            return agent
-        chosen = task.get("agent") or conf["default_agent"]
-        other = tasks.other_agent(agent)
-        if chosen == "either" and self._pool_ready(other):
-            return other
-        return None
+        agents = [agent]
+        if (task.get("agent") or conf["default_agent"]) == "either":
+            agents.append(tasks.other_agent(agent))
+        return [agent for agent in agents if self._pool_ready(agent)]
+
+    def _agent_by_clock(self, conn, task, conf):
+        """The agent with which the queue itself would start ``task`` now, or None: as
+        _agent_for, but on automatic a task that has not begun also waits for the clock
+        of the 5 hours (design section 4). And whether that is known already. Only the
+        loop asks: it reads the usage."""
+        if conf["window_limit"] is not None or goes_on(conn, task):
+            return self._agent_for(conn, task, conf), True
+        for agent in self._agents_for(task, conf):
+            allowed = self._clocks.allows(agent)
+            if allowed:
+                return agent, True
+            self._clock_seen.add(agent)
+            if allowed is None:
+                return None, False  # only a pool that is held sends it to the other one
+            # An answer may have come in just now.
+            if (self._clocks.held(agent) or {}).get("code") == AHEAD:
+                self._pool(agent)["retries"] = 0  # the usage can be read
+        return None, True
+
+    def _note_clock(self, seen) -> None:
+        """``seen``: the pools that keep a task from starting now."""
+        self._clock_seen = seen
+        held = {agent: found for agent in sorted(seen)
+                if (found := self._clocks.held(agent))}
+        if held != self.clock_held:
+            with self._lock:
+                self.clock_held = held
+                self._changed()
 
     def _pickable(self, conn) -> bool:
         """Is there a runnable task whose agent's pool may start one now?"""
         conf = settings.get_all(conn)
-        return any(self._agent_for(conn, t, conf) for t in tasks.runnable(conn))
+        self._clock_seen = set()
+        found = any(self._agent_by_clock(conn, t, conf)[0] for t in tasks.runnable(conn))
+        self._note_clock(set() if found else self._clock_seen)
+        return found
 
     def _rest_or_halt(self, conn):
         """Nothing can start: wait for the first task that rests until its
@@ -1022,13 +1101,19 @@ class Runner:
     def _fill(self, conn) -> None:
         """Start the tasks I pressed Run now on, then others from the queue
         until every parallel slot is taken or none can start."""
-        parallel = settings.get(conn, "parallel")
+        conf = settings.get_all(conn)
+        if conf["window_limit"] is not None:
+            self._clocks.forget()  # back on automatic, the usage is read anew
+        parallel = conf["parallel"]
         self._start_wishes(conn, parallel + EXTRA_BY_HAND)
+        self._clock_seen = set()
         while len(self.slots) < parallel:
-            task = self._pick(conn, self._tasks(conn, self.slots))
+            task, agent = self._pick(conn, self._tasks(conn, self.slots), conf)
             if task is None:
-                return
-            self._start_task(conn, task)
+                break
+            self._start_task(conn, task, agent)
+        # Without a free place it is not the clock that a task waits for.
+        self._note_clock(self._clock_seen if len(self.slots) < parallel else set())
 
     def _start_wishes(self, conn, most) -> None:
         with self._lock:
@@ -1047,15 +1132,14 @@ class Runner:
                     and not self._shared_wait(agent)
                     and all(o["task_id"] in wish["confirmed"]
                             for o in self._overlaps(task, busy))):
-                self._start_task(conn, task)
+                self._start_task(conn, task, agent)
 
-    def _start_task(self, conn, task) -> None:
+    def _start_task(self, conn, task, agent) -> None:
         with self._lock:
             self._wishes.pop(task["id"], None)
             self._held.pop(task["id"], None)
             self.slots[task["id"]] = {"proc": None, "started_at": time.time(),
-                                      "run_key": None,
-                                      "agent": self._agent_for(conn, task)}
+                                      "run_key": None, "agent": agent}
             self._changed()
         threading.Thread(target=self._work, args=(task, self._finished),
                          name=f"backlog-{task['id']}", daemon=True).start()
@@ -1130,30 +1214,35 @@ class Runner:
                        note, slot.get("started_at") or ended, ended,
                        slot.get("log_path") or "")
 
-    def _pick(self, conn, busy):
-        """The next task: the first in the queue that can start now. An
+    def _pick(self, conn, busy, conf):
+        """The next task, the first in the queue that can start now, and its agent. An
         unfinished task keeps its place, so there are no turns (design section
         5). Left out are tasks that are running (``busy``), tasks in a folder
-        outside git that a running task works in, and tasks that may change
-        the same files as a running task of their repository.
+        outside git that a running task works in, tasks that may change
+        the same files as a running task of their repository, and those that wait for
+        the clock of the 5 hours.
         """
         held = dict(self._held)
-        chosen = None
+        chosen = agent = None
         for task in tasks.runnable(conn):
             held.pop(task["id"], None)
             if (any(_clash(task, other) for other in busy)
-                    or not self._agent_for(conn, task)):
+                    or not self._agent_for(conn, task, conf)):
                 continue
             overlaps = self._overlaps(task, busy)
-            if not overlaps:
+            if overlaps:
+                held[task["id"]] = overlaps
+                continue
+            agent, known = self._agent_by_clock(conn, task, conf)
+            if agent:
                 chosen = task
+            if agent or not known:  # it does not lose its place to a later one meanwhile
                 break
-            held[task["id"]] = overlaps
         with self._lock:
             if held != self._held:
                 self._held = held
                 self._changed()
-        return chosen
+        return chosen, agent
 
     def _overlaps(self, task, busy) -> list[dict]:
         """conflicts.Running.overlaps, for the loop, which asks twice a second:
@@ -1207,8 +1296,7 @@ class Runner:
             with contextlib.suppress(tasks.TaskError):
                 after_title = tasks.get(conn, task["after_task"])["title"]
         prompt = build_prompt(task, tdir, after_title, mode)
-        agent = self._agent_for(conn, task, conf) or tasks.agent_of(
-            task, conf["default_agent"])
+        agent = self._agent_of_attempt(conn, task, conf)
         resume, session_note = session_plan(conn, task, prompt, conf, agent)
         session_file = tdir / SESSION_FILE
         if resume is None:
@@ -1355,6 +1443,15 @@ class Runner:
                        mapping.counted, mapping.stop_queue, mapping.note, started, ended,
                        str(log_path), commit_count, ending.get("spent"), agent,
                        ending["waited"])
+
+    def _agent_of_attempt(self, conn, task, conf) -> str:
+        """The agent that was chosen at the start, unless I changed the task's agent or
+        its pool closed since."""
+        chosen = (self.slots.get(task["id"]) or {}).get("agent")
+        if chosen in self._agents_for(task, conf):
+            return chosen
+        return (self._agent_for(conn, task, conf)
+                or tasks.agent_of(task, conf["default_agent"]))
 
     def _switch_either(self, conn, task, agent, result):
         """The agent an "either" task goes on with after an attempt that

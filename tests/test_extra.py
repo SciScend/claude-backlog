@@ -345,6 +345,7 @@ def say_yes(tmp_path, **more):
 def test_nothing_is_started_when_the_rule_says_yes(conn, make_task, calls,  # noqa: F811
                                                    task_plans, tmp_path, monkeypatch):
     say_yes(tmp_path)
+    settings.update(conn, {"window_limit": 80})  # the clock asks nothing
     monkeypatch.setattr(history, "CONSIDER_EVERY", 0)
     monkeypatch.setattr(history, "TICK_SECONDS", 0.5)
     made = [make_task(n) for n in ("one", "two", "three")]
