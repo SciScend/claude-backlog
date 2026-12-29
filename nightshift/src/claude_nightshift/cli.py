@@ -329,9 +329,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="After N resumes, switch from full context (--resume "
                              "<session-id>) to compressed context via the status file "
                              "(default: 3)")
-    parser.add_argument("--after-compact", type=str, default=None, metavar="FILE",
-                        help="Give Claude the text of FILE each time its context was "
-                             "compacted, for rules that a summary loses. Claude only")
+    parser.add_argument("--reminder-file", type=str, default=None, metavar="FILE",
+                        help="Give Claude the text of FILE each time a session is "
+                             "continued or its context was compacted, for rules "
+                             "that it can lose. Claude only")
     parser.add_argument("--hard-stop", action="store_true",
                         help="Terminate a RUNNING session once --threshold (less what "
                              "--keep or --reserve keeps) is reached; off by default. With "
@@ -494,7 +495,7 @@ def build_base_flags(args, structured):
     return agents.current().base_flags(model=args.model, effort=args.effort,
                                        max_turns=args.max_turns,
                                        structured=structured,
-                                       after_compact=args.after_compact)
+                                       reminder_file=args.reminder_file)
 
 
 def build_claude_command(args, base_flags, structured):

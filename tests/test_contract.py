@@ -16,7 +16,7 @@ from test_runner import FakeInhibitor
 
 
 def test_both_speak_the_same_protocol():
-    assert usage.PROTOCOL == events.PROTOCOL == 10
+    assert usage.PROTOCOL == events.PROTOCOL == 11
 
 
 def test_the_real_nightshift_belongs_with_this_board():
@@ -221,7 +221,7 @@ def test_the_real_nightshift_accepts_what_the_runner_passes(conn, plain_dir, pla
     finally:
         agents.set_agent("claude")
     for one in args:
-        assert ("--after-compact" in one) == (fields.get("agent") != "codex")
+        assert ("--reminder-file" in one) == (fields.get("agent") != "codex")
     if fields.get("agent") == "codex":
         assert all(one[one.index("--agent") + 1] == "codex" for one in args)
 

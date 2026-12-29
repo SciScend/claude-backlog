@@ -577,7 +577,7 @@ Everything after `--` is passed to `claude` verbatim; nightshift only adds
 | `--resume` | off | Resume the last Claude session. |
 | `--resume-session ID` | - | Start by continuing Claude session ID; if that fails at once, start the task afresh. |
 | `--session-file FILE` | - | Write the id of the run's Claude session to FILE as soon as it is known. |
-| `--after-compact FILE` | - | Give Claude the text of FILE each time its context was compacted, for rules that a summary loses. Not for Codex. |
+| `--reminder-file FILE` | - | Give Claude the text of FILE each time a session is continued or its context was compacted, for rules that it can lose. Not for Codex. |
 | `--status-file FILE` | `.nightshift-status.md` | Where the progress summary between sessions goes. |
 | `--usage-json` | off | Print the current usage (and the shares, with `--keep` or `--reserve`) as JSON, then exit. |
 | `--usage-request` | always | With `--usage-json`: may it ask for the usage (`always`, `shared`, `never`)? |

@@ -37,11 +37,12 @@ CODEX_EFFORTS = {"low": "low", "medium": "medium", "high": "high",
                  "xhigh": "xhigh", "max": "xhigh"}
 
 
-def _compact_hook(path) -> str:
+def _reminder_hook(path) -> str:
     """Settings for ``claude``, besides the user's own: what the file ``path`` says
-    comes into the conversation each time the context was compacted."""
+    comes into the conversation each time the session is continued or its context was
+    compacted."""
     hook = {"type": "command", "command": f"cat {shlex.quote(os.path.abspath(path))}"}
-    return json.dumps({"hooks": {"SessionStart": [{"matcher": "compact",
+    return json.dumps({"hooks": {"SessionStart": [{"matcher": "compact|resume",
                                                    "hooks": [hook]}]}})
 
 
@@ -53,7 +54,7 @@ class ClaudeAgent:
     label = "Claude"
 
     def base_flags(self, model=None, effort=None, max_turns=None, structured=True,
-                   after_compact=None):
+                   reminder_file=None):
         flags = []
         if model:
             flags.extend(["--model", model])
@@ -63,8 +64,8 @@ class ClaudeAgent:
             flags.extend(["--max-turns", str(max_turns)])
         if structured:
             flags.extend(["--output-format", "stream-json", "--verbose"])
-        if after_compact:
-            flags.extend(["--settings", _compact_hook(after_compact)])
+        if reminder_file:
+            flags.extend(["--settings", _reminder_hook(reminder_file)])
         return flags
 
     def fresh_command(self, base_flags, prompt):
@@ -120,7 +121,7 @@ class CodexAgent:
     ACCESS_FLAGS = ("--sandbox", "danger-full-access", "-c", 'approval_policy="never"')
 
     def base_flags(self, model=None, effort=None, max_turns=None, structured=True,
-                   after_compact=None):
+                   reminder_file=None):
         flags = ["--skip-git-repo-check"]
         if structured:
             flags.append("--json")

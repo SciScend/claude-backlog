@@ -33,7 +33,7 @@ def nightshift_command() -> list[str]:
 # The protocol of nightshift's options, exit codes, files and JSON output
 # that this board is written for (claude_nightshift.events.PROTOCOL). Both
 # packages raise it together (design section 2, "The contract").
-PROTOCOL = 10
+PROTOCOL = 11
 
 
 class NoAnswer(RuntimeError):

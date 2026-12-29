@@ -981,13 +981,12 @@ def test_the_next_attempt_continues_an_unfinished_session(conn, plain_dir, plan,
                                               ("continued", "abc-1")]
 
 
-def test_claude_is_reminded_of_the_steps_after_a_compaction(conn, plain_dir, plan, calls,
-                                                            make_runner):
+def test_claude_is_reminded_of_the_steps(conn, plain_dir, plan, calls, make_runner):
     task = tasks.create(conn, "x", plain_dir)
     plan({"exit": 0, "summary": True})
     run_queue(make_runner())
     args, tdir = calls()[0]["args"], paths.task_dir(task["id"])
-    reminder = Path(args[args.index("--after-compact") + 1])
+    reminder = Path(args[args.index("--reminder-file") + 1])
     assert reminder.parent == tdir
     assert f"{tdir}/STATE.md" in reminder.read_text() and "## Steps" in reminder.read_text()
 

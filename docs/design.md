@@ -341,10 +341,10 @@ Changes backlog needed from nightshift so far, all made in nightshift:
    nightshift itself does nothing with it: a run is not held because of the clock.
    `--usage-request shared` now also takes a recent reading without a 5-hour figure
    for Codex, whose plan may have no such window; before, each call asked again.
-18. `--after-compact FILE` (protocol 10; section 6, "After a compaction"): Claude gets
-    the text of the file each time its context was compacted. nightshift passes a
-    `SessionStart` hook for `compact` with `--settings`, beside the user's own hooks.
-    It has no effect for Codex.
+18. `--reminder-file FILE` (protocol 11; section 6, "The reminder of the steps"): Claude
+    gets the text of the file each time a session is continued or its context was
+    compacted. nightshift passes a `SessionStart` hook for `compact` and `resume` with
+    `--settings`, beside the user's own hooks. It has no effect for Codex.
 
 ## 3. The board
 
@@ -2229,8 +2229,8 @@ How it is read:
 
 The rule is only text to a model, so the board also checks from outside whether
 the list is kept. That costs no tokens: the task is not stopped or restarted because
-of it, and its result stays the same. (The only reminder comes after a compaction,
-section 6.) The service looks at the list of each
+of it, and its result stays the same. (The only reminder comes after a compaction
+and when a session goes on, section 6.) The service looks at the list of each
 running task every 15 seconds, also when no page is open, and once more when the
 attempt ends. `runs.steps_log` keeps `[[time, ticked steps], ...]`: the first
 entry is when a valid list was first seen, the next ones when the number of
@@ -2590,11 +2590,11 @@ one. The database is the only source of truth; files are not watched.
      --events-file ~/.local/share/claude-backlog/tasks/<id>/logs/<run>.events.jsonl \
      --session-file ~/.local/share/claude-backlog/tasks/<id>/session-id \
      [--resume-session <id of the previous attempt's last session>] \
-     [--after-compact ~/.local/share/claude-backlog/tasks/<id>/after-compact.md]
+     [--reminder-file ~/.local/share/claude-backlog/tasks/<id>/reminder.md]
    ```
 
    For Codex, `--reserve <keep for me>` is in the place of `--keep`, and there is no
-   `--after-compact`.
+   `--reminder-file`.
    See "Continuing the session" below for `--session-file` and
    `--resume-session`, and section 4, "How long a task may work", for `-w`
    and `--windows-used`. `--compress-after` is so high that a task goes on
@@ -3203,15 +3203,18 @@ answers questions only in the way described here.
   the whole conversation again, so ticks in turns of their own would make a
   short task noticeably more expensive.
 
-### After a compaction
+### The reminder of the steps
 
 The rules above are at the start of the conversation, and the summary that takes its
 place in a long task can lose them: a task whose context was compacted 18 times wrote
-its notes to the end but ticked no step for hours. So after every compaction Claude
-gets a short text (`after-compact.md` in the task's folder, `--after-compact`): compare
-the list of steps with what is done, tick what is finished, in the same command as the
-next work, and go on ticking. There is no reminder by time: a task that was not
-compacted still has the rule. Codex gets none.
+its notes to the end but ticked no step for hours. So Claude gets a short text
+(`reminder.md` in the task's folder, `--reminder-file`) after every compaction, and each
+time a session goes on, after a limit, a pause or a restart of the service: tick what is
+really finished, leave open what is not sure, write the list when it is missing or from
+earlier work, in the same command as the next work. A session that goes on gets a message
+anyway, so this costs no turn. There is no reminder by time, and none in a fresh session,
+which has the rule: a small task that is done in one session gets none. Neither does
+Codex.
 
 ### Notes to a running task
 

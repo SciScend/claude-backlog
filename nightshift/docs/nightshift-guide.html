@@ -857,7 +857,7 @@ claude-nightshift <span class="flg">--log-file</span> run.log <span class="cmt">
             <tr><td><code>--status-file</code></td><td><code>.nightshift-status.md</code></td><td>Where the progress summary between sessions goes.</td></tr>
             <tr><td><code>--resume</code></td><td>off</td><td>Resume the last Claude session.</td></tr>
             <tr><td><code>--resume-session ID</code></td><td>-</td><td>Start by continuing Claude session ID; if that fails at once, start the task afresh.</td></tr>
-            <tr><td><code>--after-compact FILE</code></td><td>-</td><td>Give Claude the text of FILE each time its context was compacted, for rules that a summary loses. Not for Codex.</td></tr>
+            <tr><td><code>--reminder-file FILE</code></td><td>-</td><td>Give Claude the text of FILE each time a session is continued or its context was compacted, for rules that it can lose. Not for Codex.</td></tr>
             <tr><td><code>--session-file FILE</code></td><td>-</td><td>Write the id of the run's Claude session to FILE as soon as it is known.</td></tr>
             <tr><td><code>--usage-json</code></td><td>off</td><td>Print current usage (and the shares, with <code>--keep</code> or <code>--reserve</code>) as JSON, then exit.</td></tr>
             <tr><td><code>--usage-request</code></td><td>always</td><td>With <code>--usage-json</code>: may it ask for the usage (<code>always</code>, <code>shared</code>, <code>never</code>)?</td></tr>

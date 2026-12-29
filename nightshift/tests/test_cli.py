@@ -63,13 +63,13 @@ def test_simple_command():
     ]
 
 
-def test_a_text_for_claude_after_a_compaction(tmp_path):
+def test_a_reminder_for_claude(tmp_path):
     text = tmp_path / "it's a rule.md"
     text.write_text("Tick the steps.")
-    args = parse(["--after-compact", str(text), "do it"])
+    args = parse(["--reminder-file", str(text), "do it"])
     flags = build_base_flags(args, structured=True)
     found = json.loads(flags[flags.index("--settings") + 1])["hooks"]["SessionStart"]
-    assert [one["matcher"] for one in found] == ["compact"]
+    assert [one["matcher"] for one in found] == ["compact|resume"]
     command = found[0]["hooks"][0]["command"]
     assert subprocess.run(command, shell=True, capture_output=True,
                           text=True).stdout == "Tick the steps."
