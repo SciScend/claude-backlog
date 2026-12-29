@@ -658,6 +658,23 @@ independent: you can merge or drop each one on its own.
 On the phone one column fills the screen: slide to the next one, or tap its name.
 Each card in the queue has Top, Up, Down and Hold buttons.
 
+### Messages on your phone
+
+The board can tell your phone when a task is finished, needs attention, waits because of
+a limit or goes on again. It uses [ntfy](https://ntfy.sh) and does not need Tailscale.
+
+1. Install the ntfy app on the phone and subscribe to a topic with a long random name.
+   Who knows the name can read the messages, so treat it like a password.
+2. On the board, open Settings, "Messages on the phone", and enter the address of the
+   topic, such as `https://ntfy.sh/<the name>`.
+3. Press **Send a test**, choose what you want to hear about, and save.
+
+It is off until you enter an address. The messages go through the server in the address:
+the title of the task, what happened and a short note, but no prompts, files or questions.
+If you set a Tailscale login, a tap on a message opens the task, and the server also sees
+the board's address in your tailnet. You can run an ntfy server of your own and use its
+address.
+
 ## Safety
 
 Claude runs unattended with `--dangerously-skip-permissions`: nobody is

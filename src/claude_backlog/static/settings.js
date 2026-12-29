@@ -2,14 +2,14 @@
 // moment (design section 3, "Settings").
 "use strict";
 
-const TEXT_SETTINGS = ["default_agent", "decision_mode", "on_return", "model", "effort", "draft_model", "draft_effort", "tailscale_login", "prompt_template"];
+const TEXT_SETTINGS = ["default_agent", "decision_mode", "on_return", "model", "effort", "draft_model", "draft_effort", "tailscale_login", "push_url", "prompt_template"];
 const NUMBER_SETTINGS = ["keep", "budget", "window_limit", "window_margin", "week_margin", "codex_reserve", "away_minutes", "max_windows", "parallel"];
 const SWITCH_SETTINGS = ["away_enabled", "resume_session"];
 
 // Here "" is a value (Claude Code's own default), and in the form "" is always "Default".
 const EMPTY_IS_VALUE = { draft_model: "claude-code", draft_effort: "claude-code" };
 
-const ALL_SETTINGS = [...TEXT_SETTINGS, ...NUMBER_SETTINGS, ...SWITCH_SETTINGS, "project_roots"];
+const ALL_SETTINGS = [...TEXT_SETTINGS, ...NUMBER_SETTINGS, ...SWITCH_SETTINGS, "project_roots", "push_events"];
 
 let filledWith = null; // the settings that the form was filled with
 let filledOwn = {}; // and of them the values of their own, as in settingsInForm()
@@ -24,6 +24,7 @@ function ownSetting(name) {
   const value = state.settings[name];
   if (name === "prompt_template") return value;
   const own = !state.settings_saved || state.settings_saved.includes(name);
+  if (own && name === "push_events") return value; // none of them is a value too
   if (!own || value == null || (Array.isArray(value) && !value.length)) return null;
   return value === "" && !EMPTY_IS_VALUE[name] ? null : value;
 }
@@ -31,6 +32,7 @@ function ownSetting(name) {
 // A value of ownSetting() as its field has it.
 function fieldText(name, value) {
   if (value === null) return "";
+  if (name === "push_events") return value.join(" ") || "none";
   if (value === "" && EMPTY_IS_VALUE[name]) return EMPTY_IS_VALUE[name];
   if (name === "window_limit") return String(windowKept(value)); // the field is "keep for me"
   return name === "project_roots" ? value.join("\n") : String(value);
@@ -60,7 +62,7 @@ function nameSettingDefaults() {
   const form = $("#settings-form");
   for (const [name, value] of Object.entries(state.setting_defaults || {})) {
     const field = form[name];
-    if (!field || ["keep", "window_limit", "model", "effort", "prompt_template", "tailscale_login"].includes(name)) continue;
+    if (!field || ["keep", "window_limit", "model", "effort", "prompt_template", "tailscale_login", "push_url", "push_events"].includes(name)) continue;
     if (field.options) {
       const option = [...field.options].find((o) => o.value === String(value));
       nameDefault(field, option ? option.textContent : value);
@@ -110,6 +112,35 @@ function fillSettingsModels() {
     [EMPTY_IS_VALUE.draft_model, "Claude Code's default"]);
 }
 
+// The boxes show the hidden field "push_events": the names of the events, "none", or empty
+// for the default.
+const pushBoxes = () => [...$("#push-events").querySelectorAll('input[type="checkbox"]')];
+
+function showPushEvents(events) {
+  for (const box of pushBoxes()) box.checked = (events || []).includes(box.value);
+}
+
+function readPushEvents() {
+  const chosen = pushBoxes().filter((box) => box.checked).map((box) => box.value);
+  const usual = (state.setting_defaults || {}).push_events;
+  $("#settings-form").push_events.value = same(chosen, usual) ? "" : fieldText("push_events", chosen);
+}
+
+async function sendPushTest() {
+  const said = $("#push-said");
+  const button = $("#push-test");
+  button.disabled = true;
+  said.hidden = false;
+  said.textContent = "Sending...";
+  try {
+    await api("POST", "/api/push/test", { url: $("#settings-form").push_url.value });
+    said.textContent = "Sent. It should be on your phone in a moment.";
+  } catch (err) {
+    said.textContent = err.message;
+  }
+  button.disabled = false;
+}
+
 // The settings as they are in the form; null is an empty field: the default.
 function settingsInForm() {
   const form = $("#settings-form");
@@ -123,6 +154,8 @@ function settingsInForm() {
   for (const name of SWITCH_SETTINGS) values[name] = form[name].value === "" ? null : form[name].value === "true";
   const roots = form.project_roots.value.split("\n").map((s) => s.trim()).filter(Boolean);
   values.project_roots = roots.length ? roots : null;
+  const events = form.push_events.value;
+  values.push_events = events === "" ? null : events.split(" ").filter((event) => event !== "none");
   return values;
 }
 
@@ -168,6 +201,7 @@ function showSettingsChanges() {
   const form = $("#settings-form");
   const after = settingsAfterSave();
   slideParallel(after.parallel);
+  showPushEvents(after.push_events);
   fillSettingsModels();
   nameSettingDefaults();
   nameDefaults(form, {}, state.claude[""], agentNow(after.default_agent));
@@ -212,6 +246,9 @@ function inEffectHtml(dirty) {
   rows.push(["When you are away", !s.away_enabled ? "Nothing starts by itself; only Run now does."
     : `The queue starts after ${plural(s.away_minutes || 0, "minute")} of screensaver. When you come back, ${s.on_return === "stop" ? "the task stops and goes on next time" : "the task that runs is finished"}.`]);
   rows.push(["Codex", `${pct1(s.codex_reserve)} of its week is kept for you.`]);
+  const events = (s.push_events || []).length;
+  rows.push(["Messages on the phone", !s.push_url ? "None: there is no ntfy address."
+    : events ? `Sent for ${events} of ${pushBoxes().length} events.` : "None: no event is chosen."]);
   return `<div class="part-head"><h2>${dirty ? "In effect after Save" : "In effect now"}</h2>
       <button type="button" class="btn small" data-key="copy-settings" data-copy-settings title="The settings that are saved, for a note or another computer">${icon("copy")}Copy as JSON</button></div>
     <dl>${rows.map(([name, text]) => `<dt>${name}</dt><dd>${esc(text)}</dd>`).join("")}</dl>`;
@@ -276,6 +313,7 @@ function setupSettings() {
   const form = $("#settings-form");
   form.addEventListener("input", (e) => {
     if (e.target.id === "parallel-range") form.parallel.value = e.target.value;
+    if (pushBoxes().includes(e.target)) readPushEvents();
     showSettingsChanges();
   });
   form.addEventListener("change", showSettingsChanges);
@@ -298,6 +336,7 @@ function setupSettings() {
     form.keep.focus();
     showSettingsChanges();
   });
+  $("#push-test").addEventListener("click", sendPushTest);
   $("#template-reset").addEventListener("click", () => {
     form.prompt_template.value = state.default_prompt_template;
     showSettingsChanges();

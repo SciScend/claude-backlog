@@ -1,0 +1,300 @@
+"""Messages on the phone through ntfy (design section 8, "Messages on the phone")."""
+
+import http.server
+import json
+import logging
+import shutil
+import threading
+import time
+
+import pytest
+
+from claude_backlog import push, runner, settings, tasks
+from claude_backlog.runner import Runner
+from page import run_page
+from test_runner import FakeInhibitor, run_queue
+from test_server import client  # noqa: F401 (a fixture)
+
+TOPIC = "https://ntfy.example/secret-topic"
+
+
+@pytest.fixture
+def server():
+    """A stand-in for ntfy: what it got, and what it answers."""
+    got, answers = [], []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            got.append((self.path, json.loads(body)))
+            code = answers.pop(0) if answers else 200
+            self.send_response(code)
+            if 300 <= code < 400:
+                self.send_header("Location", "/elsewhere")
+            self.end_headers()
+
+        def log_message(self, *_):
+            pass
+
+    found = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=found.serve_forever, daemon=True).start()
+    found.got, found.answers = got, answers
+    found.url = f"http://127.0.0.1:{found.server_port}/secret-topic"
+    yield found
+    found.shutdown()
+    found.server_close()
+
+
+@pytest.fixture
+def sent():
+    return []
+
+
+@pytest.fixture
+def make_runner(sent, monkeypatch):
+    monkeypatch.setattr(runner, "TELL_CHECK_SECONDS", 0)
+
+    def make(deliver=None):
+        def note(url, event, title, message, link=None):
+            sent.append((event, title, message))
+        pusher = push.Pusher(deliver or note, link=lambda: None, retries=())
+        return Runner(inhibitor=FakeInhibitor(), notifier=lambda t, b: None, pusher=pusher)
+    return make
+
+
+def on(conn, **more):
+    settings.update(conn, {"push_url": TOPIC, "push_events": list(push.EVENTS), **more})
+
+
+def run(r, sent):
+    run_queue(r)
+    r.pusher.join()
+    return [event for event, *_ in sent]
+
+
+@pytest.mark.parametrize("step, event, words", [
+    ({"exit": 0, "summary": True}, "done", "Finished."),
+    ({"exit": 1}, "attention", "Needs attention: nightshift failed (exit 1): see the log"),
+    ({"exit": 3}, "waits", "Waits in the queue: the week is used up."),
+])
+def test_the_end_of_an_attempt(conn, plain_dir, plan, make_runner, sent, step, event,
+                               words):
+    on(conn)
+    tasks.create(conn, "work", plain_dir, title="My task")
+    plan(step)
+    assert run(make_runner(), sent) == ["started", event, "stopped"]
+    assert sent[1] == (event, "My task", words)
+
+
+def test_a_question(conn, plain_dir, plan, make_runner, sent):
+    on(conn)
+    tasks.create(conn, "work", plain_dir, decision_mode="ask")
+    plan({"exit": 0, "questions": [{"question": "Secret?", "answers": ["a", "b"],
+                                    "recommended": 1, "why": "w"}]})
+    assert run(make_runner(), sent) == ["started", "asked", "stopped"]
+    assert "Secret" not in str(sent)
+
+
+def test_a_task_that_could_not_be_prepared(conn, repo, make_runner, sent, monkeypatch):
+    on(conn)
+    tasks.create(conn, "work", repo)
+
+    def fails(*_):
+        raise OSError("disk full")
+    monkeypatch.setattr(Runner, "_prepare", fails)
+    assert run(make_runner(), sent) == ["attention", "stopped"]
+
+
+def test_a_wait_and_its_end_are_told_once(conn, plain_dir, plan, make_runner, sent):
+    on(conn)
+    tasks.create(conn, "work", plain_dir)
+    plan({"wait": {"reason": "5-hour", "seconds": 3.5}, "actions": [], "sleep": True,
+          "sleep_seconds": 0.1, "exit": 0, "summary": True})
+    assert run(make_runner(), sent)[:2] == ["started", "waits"]
+    assert [e for e, *_ in sent].count("waits") == 1
+    assert "Waits for the 5-hour reset. It goes on at about" in sent[1][2]
+
+
+def test_goes_on_only_when_it_works_again(conn, tmp_path, make_runner, sent):
+    on(conn)
+    r = make_runner()
+    log = tmp_path / "1.log"
+    slot = {"log_path": str(log)}
+
+    def event(name, **more):
+        with log.with_suffix(".events.jsonl").open("a") as f:
+            f.write(json.dumps({"time": time.time(), "event": name, **more}) + "\n")
+        r._push_wait(conn, slot, "t-1", "Task")
+        r.pusher.join()
+        return [e for e, *_ in sent]
+
+    soon = time.time() + 60
+    assert event("wait", reason="usage-endpoint", until=soon) == []
+    assert event("wait", reason="weekly", until=soon) == ["waits"]
+    assert event("wait-end") == ["waits"]
+    assert event("wait", reason="5-hour", until=soon) == ["waits"]
+    assert event("wait-end") == ["waits"]
+    assert event("session") == ["waits", "resumed"]
+    assert event("wait", reason="5-hour", until=soon) == ["waits", "resumed", "waits"]
+
+
+def test_the_next_attempt_goes_on(conn, plain_dir, plan, make_runner, sent):
+    on(conn)
+    task = tasks.create(conn, "work", plain_dir)
+    plan({"exit": 7}, {"exit": 0, "summary": True})
+    r = make_runner()
+    assert r.start()
+    deadline = time.time() + 20
+    while tasks.get(conn, task["id"])["rest_until"] is None and time.time() < deadline:
+        time.sleep(0.05)
+    tasks.set_status(conn, task["id"], "queued", rest_until=None)
+    r.wait(30)
+    r.pusher.join()
+    assert [e for e, *_ in sent] == ["started", "waits", "resumed", "done", "stopped"]
+    assert "It goes on at about" in sent[1][2]
+
+
+@pytest.mark.parametrize("change", [{"push_url": None}, {"push_events": []}])
+def test_nothing_without_an_address_or_an_event(conn, plain_dir, plan, make_runner, sent,
+                                                change):
+    on(conn, **change)
+    tasks.create(conn, "work", plain_dir)
+    assert run(make_runner(), sent) == []
+
+
+def test_only_the_chosen_events(conn, plain_dir, make_runner, sent):
+    on(conn, push_events=["done"])
+    tasks.create(conn, "work", plain_dir)
+    assert run(make_runner(), sent) == ["done"]
+
+
+def test_moves_by_hand_and_pause_are_not_told(conn, plain_dir, plan, make_runner, sent):
+    on(conn)
+    task = tasks.create(conn, "work", plain_dir)
+    tasks.move(conn, task["id"], "hold")
+    tasks.move(conn, task["id"], "queued")
+    plan({"sleep": True, "sleep_seconds": 20})
+    r = make_runner()
+    assert r.start()
+    deadline = time.time() + 20
+    while not (r.slots.get(task["id"]) or {}).get("proc") and time.time() < deadline:
+        time.sleep(0.05)
+    r.pause(task["id"])
+    r.wait(30)
+    r.pusher.join()
+    assert [e for e, *_ in sent] == ["started", "stopped"]
+
+
+def test_a_slow_or_broken_server_does_not_hold_up_the_queue(conn, plain_dir, make_runner):
+    on(conn)
+    task = tasks.create(conn, "work", plain_dir)
+    release = threading.Event()
+
+    def stuck(*_):
+        release.wait(30)
+        raise RuntimeError("broken")
+    r = make_runner(stuck)
+    run_queue(r)  # ends while the first message still hangs
+    assert not release.is_set() and tasks.get(conn, task["id"])["status"] == "done"
+    release.set()
+    r.pusher.join()
+
+
+# --- sending ------------------------------------------------------------------------
+
+
+def test_what_is_sent(server):
+    push.deliver(server.url + "?auth=abc", "asked", "Заглавие", "x" * 900,
+                 "https://pc.example/#/board/1")
+    path, body = server.got[0]
+    assert path == "/?auth=abc"
+    assert body["topic"] == "secret-topic" and body["title"] == "Заглавие"
+    assert len(body["message"]) == push.MAX_MESSAGE and body["priority"] == 4
+    assert body["click"] == "https://pc.example/#/board/1"
+
+
+@pytest.mark.parametrize("code, tries", [(503, 2), (403, 1), (301, 1)])
+def test_tries_again_only_when_it_may_help(server, caplog, code, tries):
+    server.answers.append(code)
+    pusher = push.Pusher(link=lambda: None, retries=(0,))
+    conf = {"push_url": server.url, "push_events": ["done"], "tailscale_login": ""}
+    with caplog.at_level(logging.DEBUG):
+        pusher.send(conf, "done", "T", "M")
+        pusher.join()
+    assert len(server.got) == tries
+    assert "secret-topic" not in caplog.text
+    assert bool(caplog.records) == (tries == 1)
+
+
+def test_the_link_opens_the_task():
+    seen = []
+    pusher = push.Pusher(lambda *a: seen.append(a[-1]), link=lambda: "https://pc.example")
+    for login in ("", "me@example.com"):
+        pusher.send({"push_url": TOPIC, "push_events": ["done"], "tailscale_login": login},
+                    "done", "T", "M", "t-1")
+    pusher.join()
+    assert seen == [None, "https://pc.example/#/board/t-1"]
+
+
+# --- settings -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("url", ["ntfy.sh/topic", "ftp://ntfy.sh/topic", "https://ntfy.sh",
+                                 "https://ntfy.sh/", "https://ntfy.sh/a/b", "file:///etc",
+                                 "https://me:pw@ntfy.sh/topic", "https://ntfy.sh/a b",
+                                 "https://ntfy.sh:x/topic", "https:///topic"])
+def test_an_address_that_is_no_topic(conn, url):
+    with pytest.raises(ValueError, match="ntfy address"):
+        settings.update(conn, {"push_url": url})
+
+
+def test_the_events_are_checked_and_can_be_none(conn):
+    assert settings.get(conn, "push_events") == list(push.DEFAULT_EVENTS)
+    with pytest.raises(ValueError, match="push_events"):
+        settings.update(conn, {"push_events": ["nothing"]})
+    assert settings.update(conn, {"push_events": ["usage", "done"]})["push_events"] == [
+        "done", "usage"]
+    assert settings.update(conn, {"push_events": []})["push_events"] == []
+
+
+def test_the_test_button(client, server):  # noqa: F811
+    assert client.post("/api/push/test", json={"url": server.url}).status_code == 200
+    assert server.got[0][1]["title"] == "claude-backlog"
+    server.answers.append(403)
+    refused = client.post("/api/push/test", json={"url": server.url})
+    assert refused.status_code == 400 and "status 403" in refused.json()["error"]
+    assert client.post("/api/push/test", json={"url": ""}).status_code == 400
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_boxes_in_settings(client):  # noqa: F811
+    board = {"state": client.get("/api/state").json(), "details": {}}
+    boxes, sends, none, back = run_page(board, """
+reply = async (method, path, data) => {
+  if (method !== "PUT") return undefined;
+  const own = Object.keys(data).filter((name) => data[name] != null);
+  board.state = { ...board.state, settings: { ...board.state.settings, ...data },
+    settings_saved: own };
+  return { settings: board.state.settings };
+};
+const saves = () => sent.filter(([method]) => method === "PUT").map(([, , data]) => data);
+location.hash = "#/settings"; route(); await settle();
+const checked = () => pushBoxes().filter((b) => b.checked).map((b) => b.value);
+const tick = (value, on) => {
+  const box = pushBoxes().find((b) => b.value === value);
+  box.checked = on;
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+};
+const first = checked();
+tick("done", false);
+const changes = settingsChanges();
+for (const b of pushBoxes()) tick(b.value, false);
+await saveSettings(); await settle();
+const none = [saves(), checked(), settingsChanges()];
+for (const event of first) tick(event, true);
+return [first, changes, none, settingsChanges()];""")
+    usual = list(push.DEFAULT_EVENTS)
+    assert boxes == usual
+    assert sends == {"push_events": usual[1:]}
+    assert none == [[{"push_events": []}], [], {}]
+    assert back == {"push_events": None}

@@ -1426,6 +1426,9 @@ Older defaults among them cannot be told from chosen values, and stay.
   The template of a prompt ("New task form"), with a button that restores the
   default one.
 - **Phone**: my Tailscale login, the phone address and its QR code.
+- **Messages on the phone**: the ntfy topic (`push_url`), a box for each event
+  (`push_events`) and "Send a test" (section 8). The boxes as they are by default are no
+  value of their own; none of them is one.
 
 The port (`port`, default 8765, from 1024 to 65534; the Tailscale port is the next one) has no field
 here; `claude-backlog serve --port N` uses another one for that start only, and the
@@ -3276,6 +3279,39 @@ three ways, from most to least help:
   `claude-backlog report` prints the latest one.
 - A desktop notification (`notify-send`) when the queue stops.
 
+### Messages on the phone
+
+The board can send a message to my phone through [ntfy](https://ntfy.sh): an app that
+shows what is posted to a topic. It is off until I set the address of a topic
+(`push_url`, for example `https://ntfy.sh/<a long random name>`, or a server of my own).
+What the messages are about is a list that I choose from (`push_events`):
+
+| Event | When | Default |
+|---|---|---|
+| `done` | a task is finished | on |
+| `attention` | a task needs attention, with the short note why | on |
+| `asked` | a task stopped to ask me something | on |
+| `waits` | a running task begins to wait for a limit (5 hours, the week, a ceiling), or an attempt ends at one and the task is back in the queue; with the time it goes on, when that is known | on |
+| `resumed` | a task goes on: after such a wait, or with a new attempt at unfinished work | on |
+| `started` | the first attempt at a task starts | off |
+| `stopped` | the queue stops (what the desktop shows) | on |
+| `usage` | the weekly usage could not be read and is tried again (what the desktop shows) | on |
+
+- What I do on the board myself (move, hold, pause, stop, archive) sends nothing. Neither
+  does a task that waits for the clock of the 5 hours: no limit is reached then.
+- A wait is told once. Between two waits nightshift only looks at the usage again; the
+  task goes on when a session starts. Waits for the usage service itself are not told.
+- A message has the task's title, the event and the short note: never a prompt, the text
+  of a question, a file or a diff. With a Tailscale login set, a tap opens the task on the
+  board, so the server also sees the board's address in my tailnet.
+- The address works like a password, since who knows it can read the messages. It is in no
+  log and no error message. A user name in it is refused; `?auth=` may carry a token.
+- The messages are sent by a thread of their own, with a time limit and two more tries when
+  the server cannot be reached. An error is only logged; it never changes a task or holds
+  up the queue. Redirects are not followed, because the message would be lost on the way.
+- "Send a test" in Settings sends one to the address in the field, saved or not, and says
+  what went wrong.
+
 ## 9. CLI
 
 ```
@@ -3390,10 +3426,9 @@ built in this order. It is implemented; what came after it is in section 14.
 9. One real run with several tasks while I am away, to check the away
    start, the stop when I come back, deferral, worktrees and inhibit.
 
-**Phase 2** (later, only if wanted): notifications on the phone (for
-example through ntfy) when the queue stops or a task needs attention, a
-"check this prompt" button. A merge button on the board was on this list too; it
-exists since (section 6, "After a task").
+**Phase 2** (later, only if wanted): a "check this prompt" button. A merge button on the
+board and messages on the phone were on this list too; they exist since (section 6,
+"After a task", and section 8, "Messages on the phone").
 
 ## 12. Open source
 
@@ -3420,7 +3455,7 @@ by others.
   a tutorial in Bulgarian besides. The UI texts stand in the page and its scripts;
   there are no translations of them.
 - **No telemetry.** The tool talks only to Claude Code (through
-  nightshift) and to the local machine.
+  nightshift) and to the local machine, and to the ntfy server if I set one (section 8).
 - **A live demo** of the board on GitHub Pages, linked from the README (section 10,
   "The live demo"): the real page with sample tasks, without an install.
 - **Repository files**: README with screenshots, CHANGELOG, CONTRIBUTING (how to run

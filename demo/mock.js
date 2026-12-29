@@ -718,6 +718,7 @@ const ROUTES = {
   "GET /api/project-changes": noCommit,
   "POST /api/project-commit": noCommit,
   "GET /api/phone": noPhone,
+  "POST /api/push/test": () => refuse(`${NOT_HERE}: a real board sends the message to your phone.`),
   "GET /api/phone/qr.svg": noPhone,
 };
 

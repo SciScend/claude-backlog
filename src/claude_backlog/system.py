@@ -6,10 +6,11 @@ another platform can be added next to the Linux one.
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 
-__all__ = ["Inhibitor", "notify"]
+__all__ = ["Inhibitor", "notify", "tailscale_status", "phone_url"]
 
 
 class Inhibitor:
@@ -47,3 +48,23 @@ def notify(title: str, body: str) -> None:
             ["notify-send", "--app-name=claude-backlog", title, body],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
         )
+
+
+def tailscale_status() -> dict | None:
+    """What ``tailscale status`` says, or None without Tailscale or an answer."""
+    if not shutil.which("tailscale"):
+        return None
+    try:
+        out = subprocess.run(["tailscale", "status", "--json"], capture_output=True,
+                             text=True, timeout=5)
+        found = json.loads(out.stdout or "{}")
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def phone_url(status=None) -> str | None:
+    """The board's address on the phone, or None when it is not known."""
+    status = status or tailscale_status() or {}
+    name = ((status.get("Self") or {}).get("DNSName") or "").rstrip(".")
+    return f"https://{name}" if name else None

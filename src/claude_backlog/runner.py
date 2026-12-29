@@ -33,6 +33,7 @@ from claude_backlog import (
 )
 from claude_backlog.clock import AHEAD, Clocks
 from claude_backlog.prompt import build_prompt, reminder
+from claude_backlog.push import Pusher
 from claude_backlog.system import Inhibitor, notify
 from claude_backlog.usage import (
     ask_usage,
@@ -42,6 +43,7 @@ from claude_backlog.usage import (
     read_runs,
     read_wait,
     resume_failed,
+    tail_events,
     worked_seconds,
 )
 
@@ -104,6 +106,10 @@ USAGE_RETRIES = 3
 # After I came back to a run that finishes its current tasks: how often the
 # log of a running task is read to see whether it only waits.
 WAIT_CHECK_SECONDS = 10
+# How often the log of a running task is read for the messages on the phone.
+TELL_CHECK_SECONDS = 10
+# The results after which a task is back in the queue because of a limit.
+LIMIT_RESULTS = {"limit", "week-ended", "budget"}
 # How many tasks Run now starts above "Parallel tasks" (design section 4).
 EXTRA_BY_HAND = 2
 # How long what is known of the running tasks' files is used again, while it
@@ -137,6 +143,8 @@ class Attempt:
     spent: float | None = None  # weekly percent, from nightshift's ledger
     agent: str = "claude"  # who did it (design section 15)
     waited: float = 0.0  # seconds nightshift waited out limits (events file)
+    switched: bool = False  # an "either" task that goes on with the other agent
+    rest_until: float | None = None  # when it may go on, if that is known
 
     @property
     def worked(self) -> float:
@@ -334,6 +342,13 @@ def _clock(at) -> str:
     return f"{datetime.datetime.fromtimestamp(at):%H:%M}"
 
 
+def _goes_on_at(at) -> str:
+    """The same in a sentence for the phone, with the day when it is not today."""
+    then = datetime.datetime.fromtimestamp(at)
+    day = "" if then.date() == datetime.date.today() else f"{then:%a %d %b} "
+    return f"It goes on at about {day}{then:%H:%M}."
+
+
 def _inside(a, b) -> bool:
     """Is folder ``a`` the folder ``b`` or inside it?"""
     return a == b or a.startswith(b.rstrip(os.sep) + os.sep)
@@ -400,10 +415,11 @@ class Runner:
     """
 
     def __init__(self, db_path=None, inhibitor=None, notifier=notify, on_change=None,
-                 ask=ask_usage, clock=time.time):
+                 ask=ask_usage, clock=time.time, pusher=None):
         self.db_path = db_path
         self.inhibitor = inhibitor or Inhibitor()
         self.notifier = notifier
+        self.pusher = pusher or Pusher()
         self.on_change = on_change or (lambda: None)
         self._lock = threading.RLock()
         self._thread = None
@@ -953,7 +969,7 @@ class Runner:
             self._changed()
         if pool["retries"] == 1:
             # Say so at once, not hours later when the run stops.
-            self._notify_usage_wait(agent, pool["until"])
+            self._notify_usage_wait(conn, agent, pool["until"])
 
     def _drain(self, attempts, timeout=STOP_GRACE_SECONDS + 10) -> None:
         """Wait for the workers still running after the loop failed."""
@@ -985,8 +1001,9 @@ class Runner:
             if attempts:
                 report.write(conn, started, ended, reason, trigger, attempts)
             if not quiet and self.stop_cause != "service":
-                self.notifier("claude-backlog stopped", report.summary_line(reason,
-                                                                           attempts))
+                line = report.summary_line(reason, attempts)
+                self._push(conn, "stopped", "claude-backlog stopped", line)
+                self.notifier("claude-backlog stopped", line)
         except Exception:
             logger.exception("could not write the report")
         if conn:  # None: it could not be opened
@@ -1003,11 +1020,69 @@ class Runner:
                               "tasks": len(attempts), "used_up": used_up}
             self._changed()
 
-    def _notify_usage_wait(self, agent, until) -> None:
+    def _push(self, conn, event, title, message, task_id=None) -> None:
+        """A message on the phone, if Settings wants one. Never an error, and it is sent
+        in the background. Not for a transaction that is open."""
+        if conn is None:  # without the database the address is not known
+            return
+        try:
+            self.pusher.send(settings.get_all(conn), event, title, message, task_id)
+        except Exception:
+            logger.exception("could not prepare a message for the phone")
+
+    def _push_start(self, conn, task, last, agent) -> None:
+        """An attempt at ``task`` begins; ``last`` is the one before it."""
+        if last is not None and _unfinished(last):
+            changed = (last["agent"] or "claude") != agent
+            with_agent = f" with {agent.capitalize()}" if changed else ""
+            self._push(conn, "resumed", task["title"], f"Goes on{with_agent}.", task["id"])
+        else:
+            self._push(conn, "started", task["title"], "Started.", task["id"])
+
+    def _push_end(self, conn, attempt) -> None:
+        """What an attempt came to. Nothing when I stopped or paused it."""
+        event = message = None
+        if attempt.status == "done":
+            event, message = "done", "Finished."
+        elif attempt.status == "attention":
+            event = "attention"
+            message = f"Needs attention: {attempt.note or 'see the log'}"
+        elif attempt.result == "asked":
+            event = "asked"
+            message = "Stopped to ask you something. It waits for your answer."
+        elif attempt.result in LIMIT_RESULTS and not attempt.switched:
+            event, message = "waits", f"Waits in the queue: {attempt.note}."
+            if attempt.rest_until:
+                message += f" {_goes_on_at(attempt.rest_until)}"
+        if event:
+            self._push(conn, event, attempt.title, message, attempt.task_id)
+
+    def _push_wait(self, conn, slot, task_id, title) -> None:
+        """Has a running task begun to wait for a limit, or gone on after it? Said once:
+        between two waits nightshift only looks at the usage again."""
+        now = time.time()
+        if now - slot.get("told_at", 0) < TELL_CHECK_SECONDS:
+            return
+        slot["told_at"] = now
+        wait = read_wait(slot.get("log_path"))
+        if not slot.get("told_wait"):
+            if wait and wait["reason"] in SHARED_WAITS:
+                slot["told_wait"] = True
+                self._push(conn, "waits", title,
+                           f"Waits for {SHARED_WAITS[wait['reason']]}. "
+                           f"{_goes_on_at(wait['until'])}", task_id)
+        elif wait is None:
+            last = tail_events(slot.get("log_path"))
+            if last and last[-1]["event"] != "wait-end":  # it works again
+                slot["told_wait"] = False
+                self._push(conn, "resumed", title, "Goes on after the limit.", task_id)
+
+    def _notify_usage_wait(self, conn, agent, until) -> None:
         again = datetime.datetime.fromtimestamp(until).strftime("%H:%M")
         who = "" if agent == "claude" else f" ({agent.capitalize()})"
         body = (f"Weekly usage{who} could not be read; trying again at {again} "
                 f"(up to {USAGE_RETRIES} times).")
+        self._push(conn, "usage", "claude-backlog is waiting", body)
         try:
             self.notifier("claude-backlog is waiting", body)
         except Exception:
@@ -1168,13 +1243,15 @@ class Runner:
             finished.put(not_started(db.why_not_open(exc)))
             return
         try:
-            # Without a claim I put it on hold or deleted it just now.
-            attempt = self._run_task(conn, claimed) if claimed else not_started("")
-            if attempt.status == "done":
-                self._tidy(conn, task["id"])
-        except Exception as exc:
-            logger.exception("the attempt at %s failed", task["id"])
-            attempt = self._end_with_error(conn, claimed, exc)
+            try:
+                # Without a claim I put it on hold or deleted it just now.
+                attempt = self._run_task(conn, claimed) if claimed else not_started("")
+                if attempt.status == "done":
+                    self._tidy(conn, task["id"])
+            except Exception as exc:
+                logger.exception("the attempt at %s failed", task["id"])
+                attempt = self._end_with_error(conn, claimed, exc)
+            self._push_end(conn, attempt)
         finally:
             conn.close()
         finished.put(attempt)
@@ -1315,6 +1392,7 @@ class Runner:
             session_note += (f"; without the model {' or '.join(left_out)}, "
                              f"which is not one of {agent.capitalize()}'s")
         effort = task["effort"] or conf["effort"]
+        last = _last_attempt(conn, task_id)
 
         with db.transaction(conn):
             cur = conn.execute(
@@ -1367,7 +1445,8 @@ class Runner:
                                        log_path=str(log_path))
             self._changed()
         console = tdir / "logs" / f"{run_id}.console.log"
-        code = self._run_nightshift(task_id, cmd, cwd, env, console)
+        self._push_start(conn, task, last, agent)
+        code = self._run_nightshift(conn, task, cmd, cwd, env, console)
         ended = time.time()
         slept = history.slept_between(ended - started, time.monotonic() - clock)
         with self._lock:  # for _end_with_error
@@ -1452,7 +1531,7 @@ class Runner:
         return Attempt(task_id, task["title"], code, mapping.result, mapping.status,
                        mapping.counted, mapping.stop_queue, mapping.note, started, ended,
                        str(log_path), commit_count, ending.get("spent"), agent,
-                       ending["waited"])
+                       ending["waited"], bool(switch), fields["rest_until"])
 
     def _agent_of_attempt(self, conn, task, conf) -> str:
         """The agent that was chosen at the start, unless I changed the task's agent or
@@ -1510,9 +1589,9 @@ class Runner:
         cwd.mkdir(parents=True, exist_ok=True)
         return cwd
 
-    def _run_nightshift(self, task_id, cmd, cwd, env, console_log) -> int:
+    def _run_nightshift(self, conn, task, cmd, cwd, env, console_log) -> int:
         with open(console_log, "ab") as out:
-            slot = self.slots[task_id]
+            slot = self.slots[task["id"]]
             with self._lock:  # Pause and Stop now come before it or find the process
                 if self.stop_mode == "now" or slot.get("paused_at"):
                     # It was only being prepared: there is nothing to stop.
@@ -1535,6 +1614,7 @@ class Runner:
                 except subprocess.TimeoutExpired:
                     pass
                 self._stop_if_waiting(slot, proc)
+                self._push_wait(conn, slot, task["id"], task["title"])
                 # When I asked it to stop (Stop now, Pause of this task, or I
                 # came back while it only waited).
                 now_at = self.stop_mode == "now" and self.stop_requested_at

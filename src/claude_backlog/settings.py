@@ -7,7 +7,7 @@ import os
 import sqlite3
 import time
 
-from claude_backlog import asking, db, models
+from claude_backlog import asking, db, models, push
 
 __all__ = ["DEFAULTS", "PROMPT_TEMPLATE", "WINDOW_CEILING", "end_keep", "get", "get_all",
            "update", "window_ceiling"]
@@ -92,6 +92,10 @@ DEFAULTS = {
     "prompt_template": PROMPT_TEMPLATE,
     # Phone access through tailscale serve: the Tailscale login allowed in.
     "tailscale_login": "",
+    # Messages on the phone (design section 8): the address of the ntfy topic, none
+    # without it, and what they are about (push.EVENTS).
+    "push_url": "",
+    "push_events": list(push.DEFAULT_EVENTS),
     "port": 8765,
 }
 
@@ -127,6 +131,10 @@ def _validate(key, value):
             raise ValueError("window_limit must be more than 0 and at most 100, or null "
                              "for automatic")
         return float(value)
+    if key == "push_events":
+        if not isinstance(value, list) or not set(map(str, value)) <= set(push.EVENTS):
+            raise ValueError(f"push_events must be a list of {', '.join(push.EVENTS)}")
+        return [event for event in push.EVENTS if event in value]
     default = DEFAULTS[key]
     if isinstance(default, bool):
         if not isinstance(value, bool):
@@ -155,6 +163,8 @@ def _validate(key, value):
         value = value.strip()
         if key in ("model", "draft_model"):
             value = models.clean(value) or ""
+        elif key == "push_url":
+            value = push.clean_url(value)
     if key in CHOICES and value not in CHOICES[key]:
         raise ValueError(f"{key} must be one of {sorted(CHOICES[key])}")
     return value

@@ -133,6 +133,7 @@ dialog.palette { width: min(600px, calc(100% - 24px)); margin-top: min(14vh, 120
 .part-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .phone-info { display: flex; flex-direction: column; gap: 12px; overflow-wrap: anywhere; }
 .phone-info img { padding: 8px; border-radius: var(--r2); background: #fff; }
+.push-events { display: flex; flex-direction: column; gap: 9px; }
 .save-bar { position: sticky; z-index: 5; bottom: 16px; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px 10px 18px; border: 1px solid var(--brand-line); border-radius: var(--r3); background: var(--raised); box-shadow: var(--shadow-high); font-size: var(--t2); }
 .save-bar > span { flex: 1; font-weight: 500; }
 .save-bar .form-error { flex-basis: 100%; }

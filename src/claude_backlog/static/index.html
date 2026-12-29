@@ -281,6 +281,28 @@
             <input name="tailscale_login" placeholder="you@example.com" autocomplete="off"></label>
           <div id="phone-info" class="phone-info"></div>
         </fieldset>
+        <fieldset class="card-box">
+          <legend>Messages on the phone</legend>
+          <label>Address of your ntfy topic
+            <input name="push_url" type="url" placeholder="https://ntfy.sh/a-long-random-name" autocomplete="off" spellcheck="false"></label>
+          <p class="hint">Install the app ntfy (ntfy.sh) on the phone and
+            subscribe there to a topic with a long random name: who knows the name can read the messages.
+            They pass through that server, with the task's title and what happened. Empty: nothing is sent.</p>
+          <div class="push-events" id="push-events" role="group" aria-label="Send a message when">
+            <span class="hint">Send a message when</span>
+            <input name="push_events" type="hidden">
+            <label class="inline"><input type="checkbox" value="done"> a task is finished</label>
+            <label class="inline"><input type="checkbox" value="attention"> a task needs attention</label>
+            <label class="inline"><input type="checkbox" value="asked"> a task asks me something</label>
+            <label class="inline"><input type="checkbox" value="waits"> a task waits because of a limit</label>
+            <label class="inline"><input type="checkbox" value="resumed"> a task goes on again</label>
+            <label class="inline"><input type="checkbox" value="started"> a task starts for the first time</label>
+            <label class="inline"><input type="checkbox" value="stopped"> the queue stops</label>
+            <label class="inline"><input type="checkbox" value="usage"> the usage cannot be read</label>
+          </div>
+          <div><button class="btn small" id="push-test" type="button">Send a test</button></div>
+          <p class="hint" id="push-said" role="status" hidden></p>
+        </fieldset>
       </aside>
       <footer class="save-bar" id="save-bar" hidden>
         <p class="form-error" id="settings-error" role="alert" hidden></p>

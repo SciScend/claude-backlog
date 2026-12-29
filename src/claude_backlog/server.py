@@ -43,10 +43,12 @@ from claude_backlog import (
     owner,
     paths,
     projects,
+    push,
     runner,
     settings,
     stats,
     steps,
+    system,
     task_usage,
     tasks,
 )
@@ -1234,25 +1236,26 @@ def project_commit(request, data):
 
 def phone_info(request, _):
     svc = _svc(request)
-    url = None
-    if shutil.which("tailscale"):
-        try:
-            out = subprocess.run(["tailscale", "status", "--json"], capture_output=True,
-                                 text=True, timeout=5)
-            data = json.loads(out.stdout or "{}")
-            name = (data.get("Self") or {}).get("DNSName", "").rstrip(".")
-            if name:
-                url = f"https://{name}"
-            login = None
-            users = data.get("User") or {}
-            uid = str((data.get("Self") or {}).get("UserID", ""))
-            if uid in users:
-                login = users[uid].get("LoginName")
-            return {"url": url, "login": login, "backend": data.get("BackendState"),
-                    "port": svc.phone_port}
-        except (OSError, subprocess.TimeoutExpired, ValueError):
-            pass
-    return {"url": None, "login": None, "backend": None, "port": svc.phone_port}
+    data = system.tailscale_status()
+    if data is None:
+        return {"url": None, "login": None, "backend": None, "port": svc.phone_port}
+    uid = str((data.get("Self") or {}).get("UserID", ""))
+    login = ((data.get("User") or {}).get(uid) or {}).get("LoginName")
+    return {"url": system.phone_url(data), "login": login,
+            "backend": data.get("BackendState"), "port": svc.phone_port}
+
+
+def push_test(request, data):
+    """Send a message to the ntfy address in the form, which may not be saved yet."""
+    try:
+        url = push.clean_url(str(data.get("url") or ""))
+        if not url:
+            raise ValueError("Enter the ntfy address first.")
+        push.deliver(url, "test", "claude-backlog",
+                     "Messages from the board arrive on this phone.")
+    except (ValueError, push.PushError) as exc:
+        raise tasks.TaskError(str(exc)) from None
+    return {"sent": True}
 
 
 def phone_qr(request, _):
@@ -1418,6 +1421,7 @@ def create_app(service: Service, on_shutdown=None) -> Starlette:
         Route("/api/project-changes", h(project_changes)),
         Route("/api/project-commit", h(project_commit), methods=["POST"]),
         Route("/api/phone", h(phone_info)),
+        Route("/api/push/test", h(push_test), methods=["POST"]),
         Route("/api/phone/qr.svg", h(phone_qr)),
         Mount("/static", StaticFiles(directory=STATIC), name="static"),
     ]
