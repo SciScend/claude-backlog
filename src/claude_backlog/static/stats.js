@@ -1,4 +1,4 @@
-// The view Statistics: what the tasks cost and how the 5-hour windows were used
+// The view Statistics: how the 5-hour windows were used and what the tasks cost
 // (design section 3, "Statistics"). All figures come from the service.
 "use strict";
 
@@ -98,21 +98,22 @@ function drawStats() {
   const old = ["old", error && `<p class="line tone-amber" role="status">${icon("alert")}<span>These figures are old, they cannot be read now: ${esc(error)}</span></p>`];
   if (!data.totals.attempts && !data.windows.length && !data.weeks.length) {
     const some = state.tasks.length && (stats.days || project);
-    setChildren(box, [old, ["none", `<div class="empty">${icon("chart")}<h2>${some ? "Nothing ran in this time" : "Nothing to count yet"}</h2><p>${some ? "Choose a longer period or another project." : "What the tasks cost, how long they worked and how the limits were used will be here after the first one has run."}</p></div>`]].filter(([, html]) => html));
+    setChildren(box, [old, ["none", `<div class="empty">${icon("chart")}<h2>${some ? "Nothing ran in this time" : "Nothing to count yet"}</h2><p>${some ? "Choose a longer period or another project." : "How the 5-hour windows were used, and what the tasks cost and how long they worked, will be here after the first one has run."}</p></div>`]].filter(([, html]) => html));
     return;
   }
   setChildren(box, [
     old,
-    ["totals", totalsHtml(data)],
+    // First the 5-hour windows and how they fill the week, then what the tasks cost.
     ...data.weeks.map((w) => [`week-${w.agent}`, weekHtml(w, data.weeks.length > 1)]),
+    ...["claude", "codex"].map((agent) => [`windows-${agent}`, windowsHtml(agent, data)]),
+    ["extra", extraHtml(data.extra)],
+    ["totals", totalsHtml(data)],
     ["days", daysHtml(data)],
     ["projects", project ? "" : groupsHtml("projects", "By project", data.projects, (g) => projectMark(g.project_dir), data.totals)],
     ["models", groupsHtml("models", data.agents.length > 1 ? "By model and agent" : "By model", data.models, (g) => `<span class="mono">${esc((g.model || "unknown model").replace(/^claude-/, ""))}</span>${data.agents.length > 1 ? ` <span class="hint">${esc(AGENT_NAMES[g.agent] || g.agent)}</span>` : ""}`, data.totals,
       data.agents.length > 1 ? data.agents.map((g) => ({ ...g, name: `All of ${AGENT_NAMES[g.agent] || g.agent}` })) : [])],
     ["outcomes", groupsHtml("outcomes", "By result of the attempt", data.outcomes, (g) => esc(OUTCOME_NAMES[g.outcome] || g.outcome || "Unknown"), data.totals)],
     ["tasks", topTasksHtml(data.tasks)],
-    ...["claude", "codex"].map((agent) => [`windows-${agent}`, windowsHtml(agent, data)]),
-    ["extra", extraHtml(data.extra)],
     ["about", aboutHtml(data.totals)],
   ].filter(([, html]) => html), moveNow);
 }

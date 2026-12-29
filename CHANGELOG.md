@@ -26,6 +26,8 @@
   was open. Before, they were bars next to each other, without the hours between them.
 - Claude's usage is read by Claude Code itself (`claude -p "/usage"`). The board and
   nightshift no longer use your login for it, and cclimits is needed only for Codex.
+- Statistics begins with the 5-hour windows and how they fill the week; cost, time and
+  finished tasks are under them.
   It is read every 90 seconds instead of every 2 minutes while tasks run. When it cannot
   be read, the board says why.
 - While a task runs, the board shows the usage that the tasks go by, at most about 20

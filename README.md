@@ -177,14 +177,14 @@ two usage limits and what the tasks cost.
 - **Live runs**: the running tasks next to each other, with their steps and what
   they do, action by action.
 - **Statistics**: how many 5-hour windows fit in your week, and at
-  which hours of each day they were open and how full they got; cost, time and
-  finished tasks by day, project, model and result; the most expensive tasks; and
-  how each 5-hour window was used. The cost is what the tokens would cost at the
-  prices of the API. With a subscription it is not a bill, only a measure to
+  which hours of each day they were open and how full they got, and how each
+  window was used; under that cost, time and finished tasks by day, project, model
+  and result, and the most expensive tasks. The cost is what the tokens would cost
+  at the prices of the API. With a subscription it is not a bill, only a measure to
   compare by.
 - **Settings**.
 
-![Statistics: the totals, and the 5-hour windows of the last 7 days on a clock, a row for each day](docs/images/statistics.png)
+![Statistics: the 5-hour windows of the last 7 days on a clock, a row for each day, and how much of each window was used](docs/images/statistics.png)
 
 The menu can also show one project only. **Ctrl+K** (Cmd+K on a Mac) finds a task,
 a view or an action as you type; "?" lists the other keys. The board has a dark

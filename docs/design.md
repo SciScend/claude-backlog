@@ -1316,11 +1316,11 @@ starts, or offers New task.
 
 ### Statistics
 
-What the tasks cost and how the limits were used, for the last 7, 30 (default)
-or 90 days or all of it, and for all projects or the chosen one.
+How the limits were used and what the tasks cost, for the last 7, 30 (default)
+or 90 days or all of it, and for all projects or the chosen one. What concerns the
+5-hour windows and how they fill the week comes first, because the limits decide how
+much can be done; cost, time and finished tasks are under it.
 
-- **At the top**: cost, time worked, tasks finished and cost of a finished task
-  (the median), each with the figure of the same time before, when there is one.
 - **5-hour windows this week**, of everything I use and not only of the tasks:
   how many so far and how full, how many full ones that is, how many fit in a
   week, when each one was open, and the weeks before (section 5, "The windows of
@@ -1335,12 +1335,6 @@ or 90 days or all of it, and for all projects or the chosen one.
   the next row; an early reset ends one where the next begins; lines mark now
   and the start of the week, and stripes the time before the record. Under it, how
   long no window was open.
-- **By day** (by week above 90 days): a bar for each, of the cost, the time or
-  the finished tasks. The value is in the tooltip and in a table that can be
-  opened.
-- **Where it went**: by project, by model (with a sum for each agent when there
-  are two) and by result of the attempt, each with cost, time and attempts.
-- **The most expensive tasks**, ten of them; a click opens one.
 - **5-hour windows**: for each recorded window how much of it was used at its
   reset, and how its 300 minutes were spent (worked, waited, idle, not known);
   and why nothing more was started, when something was left (section 5, "The
@@ -1350,6 +1344,14 @@ or 90 days or all of it, and for all projects or the chosen one.
   5, "Extra tasks near the end of a window"): "Last 14 days: 41 windows with
   tasks. Extra tasks would have started in 3 and saved ~2% of the week (~4% more
   only moved forward)." A click opens the list of these windows.
+- **In all**: cost, time worked, tasks finished and cost of a finished task
+  (the median), each with the figure of the same time before, when there is one.
+- **By day** (by week above 90 days): a bar for each, of the cost, the time or
+  the finished tasks. The value is in the tooltip and in a table that can be
+  opened.
+- **Where it went**: by project, by model (with a sum for each agent when there
+  are two) and by result of the attempt, each with cost, time and attempts.
+- **The most expensive tasks**, ten of them; a click opens one.
 
 **What the cost is** stands here, once: the tokens of the attempts at the prices
 of the API. With a subscription nobody pays this sum; it is a measure that can
