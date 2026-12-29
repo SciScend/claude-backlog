@@ -91,8 +91,8 @@ A reminder from the board: keep the list under "## Steps" in
 {task_dir}/STATE.md, which the user sees, in step with the work. Tick every
 step that is really finished; leave it open when you are not sure. If there
 is no list, or it is from earlier work, write one for the work you do now.
-Do this in the same command as your next work, never in a turn of its own,
-and go on ticking each step as soon as it is done.
+Do this now, in your first command, together with your next work and not in a
+turn of its own, and go on ticking each step as soon as it is done.
 """
 
 GIT_RULES = """\

@@ -343,8 +343,9 @@ Changes backlog needed from nightshift so far, all made in nightshift:
    for Codex, whose plan may have no such window; before, each call asked again.
 18. `--reminder-file FILE` (protocol 11; section 6, "The reminder of the steps"): Claude
     gets the text of the file each time a session is continued or its context was
-    compacted. nightshift passes a `SessionStart` hook for `compact` and `resume` with
-    `--settings`, beside the user's own hooks. It has no effect for Codex.
+    compacted. In a session that goes on it is a part of the message, after "continue";
+    after a compaction there is no message, so nightshift passes a `SessionStart` hook for
+    `compact` with `--settings`, beside the user's own hooks. It has no effect for Codex.
 
 ## 3. The board
 
@@ -3212,8 +3213,9 @@ its notes to the end but ticked no step for hours. So Claude gets a short text
 (`reminder.md` in the task's folder, `--reminder-file`) after every compaction, and each
 time a session goes on, after a limit, a pause or a restart of the service: tick what is
 really finished, leave open what is not sure, write the list when it is missing or from
-earlier work, in the same command as the next work. A session that goes on gets a message
-anyway, so this costs no turn. There is no reminder by time, and none in a fresh session,
+earlier work, now, in the first command, together with the next work. A session that goes
+on gets a message anyway, so this costs no turn. There the text is in that message: when
+it came from a hook beside a bare "continue", a task read its list and ticked nothing. There is no reminder by time, and none in a fresh session,
 which has the rule: a small task that is done in one session gets none. Neither does
 Codex.
 

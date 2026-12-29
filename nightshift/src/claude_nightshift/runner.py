@@ -14,6 +14,7 @@ from claude_nightshift.status import (
     extract_task_from_command,
     inject_prompt,
     read_status_file,
+    reminder,
     status_instruction,
 )
 from claude_nightshift.timeutil import fmt_epoch
@@ -500,7 +501,7 @@ def resolve_wait_target(session):
 def build_session_resume_command(session_id, base_flags, prompt="continue"):
     """The command that continues the agent's session ``session_id``."""
     return agents.current().resume_command(session_id, base_flags,
-                                           prompt + status_instruction())
+                                           prompt + reminder() + status_instruction())
 
 
 def build_resume_command(retries, compress_after, session_id, original_task, base_flags):
@@ -515,7 +516,7 @@ def build_resume_command(retries, compress_after, session_id, original_task, bas
     if retries < compress_after:
         # No session id captured; fall back to "most recent in this directory".
         cmd = agent.unattended(agent.continue_last_command(
-            base_flags, "continue" + status_instruction()))
+            base_flags, "continue" + reminder() + status_instruction()))
         return cmd, "full context (-c)"
 
     # Compressed context resume - fresh start seeded with the status summary.

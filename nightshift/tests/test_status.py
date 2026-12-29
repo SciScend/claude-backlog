@@ -1,9 +1,13 @@
+from claude_nightshift import agents
+from claude_nightshift.runner import build_resume_command, build_session_resume_command
 from claude_nightshift.status import (
     STATUS_FILE,
     STATUS_INSTRUCTION,
     extract_task_from_command,
     inject_prompt,
     read_status_file,
+    reminder,
+    set_reminder_file,
     set_status_file,
     status_file,
     status_instruction,
@@ -52,3 +56,23 @@ def test_set_status_file_changes_the_instruction_and_the_reader(tmp_path):
     assert read_status_file() == "done: B"
     set_status_file(None)
     assert status_file() == STATUS_FILE
+
+
+def test_a_session_that_goes_on_gets_the_reminder_in_its_message(tmp_path):
+    path = tmp_path / "reminder.md"
+    path.write_text("Tick the steps.\n")
+    set_reminder_file(str(path))
+    want = "continue\n\nTick the steps." + status_instruction()
+    for session_id in ("s-1", None):
+        cmd, _ = build_resume_command(1, 3, session_id, "do it", [])
+        assert extract_task_from_command(cmd) == want
+    agents.set_agent("codex")
+    assert "Tick" not in " ".join(build_session_resume_command("s-1", []))
+
+
+def test_a_missing_or_empty_reminder_changes_nothing(tmp_path):
+    path = tmp_path / "reminder.md"
+    set_reminder_file(str(path))
+    assert reminder() == ""
+    path.write_text("\n")
+    assert reminder() == ""

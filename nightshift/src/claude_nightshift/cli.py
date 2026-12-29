@@ -35,7 +35,7 @@ from claude_nightshift.runner import (
 )
 from claude_nightshift.session import set_session_file
 from claude_nightshift.share import AUTO
-from claude_nightshift.status import set_status_file
+from claude_nightshift.status import reminder, set_reminder_file, set_status_file
 from claude_nightshift.timeutil import fmt_epoch, parse_duration
 from claude_nightshift.usage import Usage, fetch_usage, usage_error, usage_unreachable
 
@@ -514,7 +514,7 @@ def build_claude_command(args, base_flags, structured):
         return cmd
 
     if args.resume:
-        return agent.continue_last_command(base_flags)
+        return agent.continue_last_command(base_flags, "continue" + reminder())
 
     if not args.task:
         return None
@@ -658,6 +658,7 @@ def main(argv=None) -> int:
         parser.error("--resume-session needs a session id")
 
     set_status_file(args.status_file)
+    set_reminder_file(args.reminder_file)
     set_session_file(args.session_file)
     events.set_events_file(args.events_file)
 

@@ -39,10 +39,10 @@ CODEX_EFFORTS = {"low": "low", "medium": "medium", "high": "high",
 
 def _reminder_hook(path) -> str:
     """Settings for ``claude``, besides the user's own: what the file ``path`` says
-    comes into the conversation each time the session is continued or its context was
-    compacted."""
+    comes into the conversation each time its context was compacted. A session that is
+    continued gets the text in its message (``status.reminder``)."""
     hook = {"type": "command", "command": f"cat {shlex.quote(os.path.abspath(path))}"}
-    return json.dumps({"hooks": {"SessionStart": [{"matcher": "compact|resume",
+    return json.dumps({"hooks": {"SessionStart": [{"matcher": "compact",
                                                    "hooks": [hook]}]}})
 
 

@@ -69,11 +69,11 @@ def test_a_reminder_for_claude(tmp_path):
     args = parse(["--reminder-file", str(text), "do it"])
     flags = build_base_flags(args, structured=True)
     found = json.loads(flags[flags.index("--settings") + 1])["hooks"]["SessionStart"]
-    assert [one["matcher"] for one in found] == ["compact|resume"]
+    assert [one["matcher"] for one in found] == ["compact"]
     command = found[0]["hooks"][0]["command"]
     assert subprocess.run(command, shell=True, capture_output=True,
                           text=True).stdout == "Tick the steps."
-    # Also when the session is continued.
+    # Also in a session that is continued.
     assert "--settings" in agents.current().resume_command("s-1", flags, "continue")
     agents.set_agent("codex")
     try:

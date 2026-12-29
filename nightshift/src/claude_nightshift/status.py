@@ -8,6 +8,8 @@ __all__ = [
     "extract_task_from_command",
     "inject_prompt",
     "read_status_file",
+    "reminder",
+    "set_reminder_file",
     "set_status_file",
     "status_file",
     "status_instruction",
@@ -17,6 +19,9 @@ STATUS_FILE = ".nightshift-status.md"
 
 # The file actually used; --status-file changes it.
 _status_path = STATUS_FILE
+
+# The text for a session that goes on; --reminder-file sets it.
+_reminder_path = None
 
 
 def _instruction(path):
@@ -43,6 +48,27 @@ def status_file():
 def status_instruction():
     """The instruction appended to prompts, naming the status file in use."""
     return _instruction(_status_path)
+
+
+def set_reminder_file(path=None):
+    """Use ``path`` as the reminder of sessions that go on (``None``: no reminder)."""
+    global _reminder_path
+    _reminder_path = path
+
+
+def reminder():
+    """What goes after "continue" when a session goes on: the text of the reminder
+    file, or nothing without one. Not for Codex."""
+    from claude_nightshift import agents
+
+    if not _reminder_path or agents.current().name != "claude":
+        return ""
+    try:
+        with open(_reminder_path, encoding="utf-8") as f:
+            text = f.read().strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return f"\n\n{text}" if text else ""
 
 
 def read_status_file(path=None):

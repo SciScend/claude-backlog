@@ -20,11 +20,13 @@ def isolated_state(tmp_path, monkeypatch):
     control.reset()
     agents.set_agent("claude")
     status.set_status_file(None)
+    status.set_reminder_file(None)
     session.set_session_file(None)
     events.set_events_file(None)
     yield path
     agents.set_agent("claude")
     control.reset()
     status.set_status_file(None)
+    status.set_reminder_file(None)
     session.set_session_file(None)
     events.set_events_file(None)
