@@ -1245,6 +1245,22 @@ def phone_info(request, _):
             "backend": data.get("BackendState"), "port": svc.phone_port}
 
 
+def push_info(request, _):
+    """The ntfy topic for the phone: its name, and the link and QR code that open it."""
+    url = settings.get(_svc(request).conn(), "push_url")
+    if not url:
+        return {"topic": None, "link": None, "qr": None}
+    link = push.phone_link(url)
+    return {"topic": push.topic_of(url), "link": link, "qr": _qr(link).decode()}
+
+
+def push_setup(request, _):
+    """Make a topic with a new random name and use it from now on."""
+    conn = _svc(request).conn()
+    settings.update(conn, {"push_url": push.new_url(settings.get(conn, "push_url"))})
+    return push_info(request, None)
+
+
 def push_test(request, data):
     """Send a message to the ntfy address in the form, which may not be saved yet."""
     try:
@@ -1258,19 +1274,23 @@ def push_test(request, data):
     return {"sent": True}
 
 
-def phone_qr(request, _):
+def _qr(text) -> bytes:
+    """The QR code of ``text``, as SVG."""
     import io
 
     import qrcode
     import qrcode.image.svg
 
+    out = io.BytesIO()
+    qrcode.make(text, image_factory=qrcode.image.svg.SvgPathImage, border=1).save(out)
+    return out.getvalue()
+
+
+def phone_qr(request, _):
     info = phone_info(request, None)
     if not info["url"]:
         return Response(status_code=404)
-    out = io.BytesIO()
-    qrcode.make(info["url"], image_factory=qrcode.image.svg.SvgPathImage,
-                border=1).save(out)
-    return Response(out.getvalue(), media_type="image/svg+xml")
+    return Response(_qr(info["url"]), media_type="image/svg+xml")
 
 
 async def events(request: Request):
@@ -1421,6 +1441,8 @@ def create_app(service: Service, on_shutdown=None) -> Starlette:
         Route("/api/project-changes", h(project_changes)),
         Route("/api/project-commit", h(project_commit), methods=["POST"]),
         Route("/api/phone", h(phone_info)),
+        Route("/api/push", h(push_info)),
+        Route("/api/push/setup", h(push_setup), methods=["POST"]),
         Route("/api/push/test", h(push_test), methods=["POST"]),
         Route("/api/phone/qr.svg", h(phone_qr)),
         Mount("/static", StaticFiles(directory=STATIC), name="static"),

@@ -126,17 +126,70 @@ function readPushEvents() {
   $("#settings-form").push_events.value = same(chosen, usual) ? "" : fieldText("push_events", chosen);
 }
 
+// The topic that is saved, for the phone. `pushShown` is the address it was read for.
+let pushShown = null;
+
+async function showPush() {
+  const url = state.settings.push_url || "";
+  if (url === pushShown) return;
+  pushShown = url;
+  let info = { topic: null };
+  try {
+    if (url) info = await api("GET", "/api/push");
+  } catch (err) {
+    pushShown = null;
+    sayPush(err.message);
+    return;
+  }
+  if (url !== pushShown) return; // changed again meanwhile
+  const { topic, link, qr } = info;
+  $("#push-phone").hidden = !topic;
+  $("#push-topic").textContent = topic || "";
+  if (!topic) return;
+  $("#push-link").setAttribute("href", link);
+  $("#push-qr").setAttribute("src", `data:image/svg+xml,${encodeURIComponent(qr)}`);
+}
+
+// Set up is for a board without an address, New name for the one that is saved. An address
+// that is typed is only saved or tested.
+function showPushButtons() {
+  const saved = Boolean(state.settings.push_url);
+  const typed = $("#settings-form").push_url.value !== (state.settings.push_url || "");
+  $("#push-setup").hidden = saved || typed;
+  $("#push-new").hidden = !saved || typed;
+  $("#push-test").hidden = !saved && !typed;
+}
+
+function sayPush(text) {
+  $("#push-said").textContent = text;
+  $("#push-said").hidden = !text;
+}
+
+async function makePush(e) {
+  const again = Boolean(state.settings.push_url);
+  if (again && !(await confirmIt({ title: "Use a new name?", ok: "New name",
+    text: "The messages go to the new name at once. On the phone, scan the new code and remove the old topic." }))) return;
+  const button = e.target.closest("button");
+  button.disabled = true;
+  try {
+    await api("POST", "/api/push/setup");
+    sayPush(again ? "The name is new. Scan the code again on the phone." : "It is on. Do the steps on the phone, then send a test.");
+    await refresh();
+  } catch (err) {
+    sayPush(err.message);
+  }
+  button.disabled = false;
+}
+
 async function sendPushTest() {
-  const said = $("#push-said");
   const button = $("#push-test");
   button.disabled = true;
-  said.hidden = false;
-  said.textContent = "Sending...";
+  sayPush("Sending...");
   try {
     await api("POST", "/api/push/test", { url: $("#settings-form").push_url.value });
-    said.textContent = "Sent. It should be on your phone in a moment.";
+    sayPush("Sent. It should be on your phone in a moment.");
   } catch (err) {
-    said.textContent = err.message;
+    sayPush(err.message);
   }
   button.disabled = false;
 }
@@ -194,6 +247,7 @@ function renderSettings() {
     ? `Detected: ${p.detector}. ${p.away_seconds ? `The screensaver has been on for ${roughly(p.away_seconds)}.` : "The screensaver is off."}`
     : p.read_at ? "No screensaver could be detected on this desktop, so starting when away does not work here." : "";
   showSettingsChanges();
+  showPush();
 }
 
 function showSettingsChanges() {
@@ -202,6 +256,7 @@ function showSettingsChanges() {
   const after = settingsAfterSave();
   slideParallel(after.parallel);
   showPushEvents(after.push_events);
+  showPushButtons();
   fillSettingsModels();
   nameSettingDefaults();
   nameDefaults(form, {}, state.claude[""], agentNow(after.default_agent));
@@ -247,7 +302,7 @@ function inEffectHtml(dirty) {
     : `The queue starts after ${plural(s.away_minutes || 0, "minute")} of screensaver. When you come back, ${s.on_return === "stop" ? "the task stops and goes on next time" : "the task that runs is finished"}.`]);
   rows.push(["Codex", `${pct1(s.codex_reserve)} of its week is kept for you.`]);
   const events = (s.push_events || []).length;
-  rows.push(["Messages on the phone", !s.push_url ? "None: there is no ntfy address."
+  rows.push(["Messages on the phone", !s.push_url ? "None: they are not set up."
     : events ? `Sent for ${events} of ${pushBoxes().length} events.` : "None: no event is chosen."]);
   return `<div class="part-head"><h2>${dirty ? "In effect after Save" : "In effect now"}</h2>
       <button type="button" class="btn small" data-key="copy-settings" data-copy-settings title="The settings that are saved, for a note or another computer">${icon("copy")}Copy as JSON</button></div>
@@ -337,6 +392,8 @@ function setupSettings() {
     showSettingsChanges();
   });
   $("#push-test").addEventListener("click", sendPushTest);
+  for (const id of ["#push-make", "#push-new"]) $(id).addEventListener("click", makePush);
+  $("#push-copy").addEventListener("click", () => copyText($("#push-topic").textContent, "Name copied"));
   $("#template-reset").addEventListener("click", () => {
     form.prompt_template.value = state.default_prompt_template;
     showSettingsChanges();

@@ -15,6 +15,7 @@ from page import run_page
 from test_runner import FakeInhibitor, run_queue
 from test_server import client  # noqa: F401 (a fixture)
 
+TITLE = "\u0417\u0430\u0434\u0430\u0447\u0430"  # a header could not carry it
 TOPIC = "https://ntfy.example/secret-topic"
 
 
@@ -204,11 +205,11 @@ def test_a_slow_or_broken_server_does_not_hold_up_the_queue(conn, plain_dir, mak
 
 
 def test_what_is_sent(server):
-    push.deliver(server.url + "?auth=abc", "asked", "Заглавие", "x" * 900,
+    push.deliver(server.url + "?auth=abc", "asked", TITLE, "x" * 900,
                  "https://pc.example/#/board/1")
     path, body = server.got[0]
     assert path == "/?auth=abc"
-    assert body["topic"] == "secret-topic" and body["title"] == "Заглавие"
+    assert body["topic"] == "secret-topic" and body["title"] == TITLE
     assert len(body["message"]) == push.MAX_MESSAGE and body["priority"] == 4
     assert body["click"] == "https://pc.example/#/board/1"
 
@@ -264,6 +265,53 @@ def test_the_test_button(client, server):  # noqa: F811
     refused = client.post("/api/push/test", json={"url": server.url})
     assert refused.status_code == 400 and "status 403" in refused.json()["error"]
     assert client.post("/api/push/test", json={"url": ""}).status_code == 400
+
+
+def test_set_up_makes_a_name_that_nobody_can_guess(client, conn):  # noqa: F811
+    assert client.get("/api/push").json() == {"topic": None, "link": None, "qr": None}
+    first = client.post("/api/push/setup", json={}).json()
+    url = settings.get(conn, "push_url")
+    assert url == f"https://ntfy.sh/{first['topic']}" == push.clean_url(url)
+    assert len(first["topic"]) == len("backlog-") + 24
+    assert first["link"] == f"ntfy://ntfy.sh/{first['topic']}?display=claude-backlog"
+    assert "<svg" in first["qr"] and client.get("/api/push").json() == first
+    assert client.post("/api/push/setup", json={}).json()["topic"] != first["topic"]
+
+
+def test_a_new_name_stays_on_my_own_server():
+    url = push.new_url("http://ntfy.lan:8080/old?auth=abc")
+    assert url.startswith("http://ntfy.lan:8080/backlog-") and url.endswith("?auth=abc")
+    link = push.phone_link(url)
+    assert link.endswith("?display=claude-backlog&secure=false") and "abc" not in link
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_set_up_and_new_name_in_settings(client):  # noqa: F811
+    board = {"state": client.get("/api/state").json(), "details": {}}
+    assert run_page(board, """
+let made = 0;
+const info = () => ({ topic: `name-${made}`, link: `ntfy://s/name-${made}`, qr: "<svg/>" });
+reply = async (method, path) => {
+  if (path === "/api/push") return info();
+  if (path !== "/api/push/setup") return undefined;
+  made += 1;
+  board.state = { ...board.state, settings_saved: ["push_url"],
+    settings: { ...board.state.settings, push_url: `https://s/name-${made}` } };
+  return info();
+};
+confirmIt = async () => true;
+location.hash = "#/settings"; route(); await settle();
+const form = $("#settings-form");
+const seen = () => [$("#push-setup").hidden, $("#push-phone").hidden, $("#push-new").hidden,
+  $("#push-test").hidden, $("#push-topic").textContent, form.push_url.value,
+  $("#save-bar").hidden];
+const out = [seen()];
+await press("#push-make"); await settle(); out.push(seen());
+await press("#push-new"); await settle(); out.push(seen());
+return out;""") == [
+        [False, True, True, True, "", "", True],
+        [True, False, False, False, "name-1", "https://s/name-1", True],
+        [True, False, False, False, "name-2", "https://s/name-2", True]]
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")

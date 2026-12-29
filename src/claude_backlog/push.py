@@ -12,6 +12,7 @@ import json
 import logging
 import queue
 import re
+import secrets
 import threading
 import time
 import urllib.error
@@ -20,7 +21,8 @@ import urllib.request
 
 from claude_backlog import system
 
-__all__ = ["EVENTS", "DEFAULT_EVENTS", "PushError", "Pusher", "clean_url", "deliver"]
+__all__ = ["EVENTS", "DEFAULT_EVENTS", "PushError", "Pusher", "clean_url", "deliver",
+           "new_url", "topic_of", "phone_link"]
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +32,7 @@ DEFAULT_EVENTS = tuple(e for e in EVENTS if e != "started")
 # These wait for the user: ntfy's "high" makes the phone say so.
 URGENT = {"attention", "asked"}
 
+SERVER = "https://ntfy.sh"
 TIMEOUT = 10
 # How long after a failed try the message is tried again.
 RETRIES = (5, 30)
@@ -70,6 +73,26 @@ def clean_url(value: str) -> str:
     return value
 
 
+def new_url(old="") -> str:
+    """The address of a topic with a name that nobody can guess, on the server of the
+    ``old`` address, with its token."""
+    parts = urllib.parse.urlsplit(old or SERVER)
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc,
+                                    f"/backlog-{secrets.token_hex(12)}", parts.query, ""))
+
+
+def topic_of(url) -> str:
+    return urllib.parse.urlsplit(url).path.strip("/")
+
+
+def phone_link(url) -> str:
+    """What opens the topic in the ntfy app and subscribes to it (Android). Without the
+    token of the address: a QR code is easily seen by others."""
+    parts = urllib.parse.urlsplit(url)
+    query = "display=claude-backlog" + ("&secure=false" if parts.scheme == "http" else "")
+    return f"ntfy://{parts.netloc}/{topic_of(url)}?{query}"
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """After a redirect urllib would send a GET without the message, and call it sent."""
 
@@ -80,7 +103,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 def deliver(url, event, title, message, link=None, timeout=TIMEOUT) -> None:
     """Send one message now. Raises PushError, whose text never has the address."""
     parts = urllib.parse.urlsplit(url)
-    body = {"topic": parts.path.strip("/"), "title": _cut(title, MAX_TITLE),
+    body = {"topic": topic_of(url), "title": _cut(title, MAX_TITLE),
             "message": _cut(message, MAX_MESSAGE),
             "priority": 4 if event in URGENT else 3}
     if link:

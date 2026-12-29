@@ -4,8 +4,8 @@
 
 - Messages on your phone, through ntfy: when a task is finished, needs attention, asks you
   something, waits because of a limit or goes on again, and when the queue stops. Settings
-  has a box for each of them and "Send a test". It is off until you enter the address of
-  an ntfy topic there. Restart the service after the update.
+  has a box for each of them and "Send a test". It is off until you press "Set up" there,
+  which makes a secret name and shows a QR code for the ntfy app. Restart the service after the update.
 - The queue no longer uses up your 5-hour window early. "5 hours" has an automatic mode,
   the default: the next task waits while more of the window is used than of its time
   has passed (under 20% nothing waits), and 20% is kept for you. A running or an unfinished

@@ -283,11 +283,26 @@
         </fieldset>
         <fieldset class="card-box">
           <legend>Messages on the phone</legend>
-          <label>Address of your ntfy topic
-            <input name="push_url" type="url" placeholder="https://ntfy.sh/a-long-random-name" autocomplete="off" spellcheck="false"></label>
-          <p class="hint">Install the app ntfy (ntfy.sh) on the phone and
-            subscribe there to a topic with a long random name: who knows the name can read the messages.
-            They pass through that server, with the task's title and what happened. Empty: nothing is sent.</p>
+          <div id="push-setup" class="phone-info">
+            <p class="hint">The board can tell your phone when a task is finished, waits or needs you, through
+              ntfy, a free app. Set up makes a secret name for your messages and shows what to do on the phone.
+              The title of the task and what happened then go through the server ntfy.sh.</p>
+            <div><button class="btn primary small" id="push-make" type="button">Set up</button></div>
+          </div>
+          <div id="push-phone" class="phone-info" hidden>
+            <p class="hint">On the phone: install the app ntfy, allow its notifications, then scan this code with the
+              camera. If nothing opens, tap + in the app and enter the name.</p>
+            <img id="push-qr" alt="QR code that opens your messages in the ntfy app" width="168" height="168">
+            <p class="hint">Reading this on the phone? <a id="push-link">Open it in ntfy</a>.</p>
+            <div class="push-topic"><span class="mono" id="push-topic"></span>
+              <button class="btn small" id="push-copy" type="button">Copy</button></div>
+            <p class="hint">Who knows the name can read the messages.</p>
+          </div>
+          <div class="push-buttons">
+            <button class="btn small" id="push-test" type="button">Send a test</button>
+            <button class="btn small ghost" id="push-new" type="button" hidden title="When somebody else may know the name">New name</button>
+          </div>
+          <p class="hint" id="push-said" role="status" hidden></p>
           <div class="push-events" id="push-events" role="group" aria-label="Send a message when">
             <span class="hint">Send a message when</span>
             <input name="push_events" type="hidden">
@@ -300,8 +315,10 @@
             <label class="inline"><input type="checkbox" value="stopped"> the queue stops</label>
             <label class="inline"><input type="checkbox" value="usage"> the usage cannot be read</label>
           </div>
-          <div><button class="btn small" id="push-test" type="button">Send a test</button></div>
-          <p class="hint" id="push-said" role="status" hidden></p>
+          <label>Address of the ntfy topic
+            <input name="push_url" type="url" placeholder="https://ntfy.sh/a-long-random-name" autocomplete="off" spellcheck="false"></label>
+          <p class="hint">Set up fills it in. Change it only for a topic or an ntfy server of your own. Empty:
+            nothing is sent.</p>
         </fieldset>
       </aside>
       <footer class="save-bar" id="save-bar" hidden>

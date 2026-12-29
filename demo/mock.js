@@ -682,6 +682,7 @@ function stats(query) {
 }
 
 const noPhone = () => refuse(`${NOT_HERE}: a real board can be opened on your phone through your own Tailscale network, and shows its address and a QR code here.`);
+const noPush = () => refuse(`${NOT_HERE}: a real board sends messages to your phone.`);
 const noCommit = () => refuse(`${NOT_HERE}: there is no repository here to commit in.`);
 
 // The routes of the service (create_app in server.py), in the same words.
@@ -718,7 +719,9 @@ const ROUTES = {
   "GET /api/project-changes": noCommit,
   "POST /api/project-commit": noCommit,
   "GET /api/phone": noPhone,
-  "POST /api/push/test": () => refuse(`${NOT_HERE}: a real board sends the message to your phone.`),
+  "GET /api/push": noPush,
+  "POST /api/push/setup": noPush,
+  "POST /api/push/test": noPush,
   "GET /api/phone/qr.svg": noPhone,
 };
 

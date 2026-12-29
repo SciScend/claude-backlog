@@ -1426,7 +1426,8 @@ Older defaults among them cannot be told from chosen values, and stay.
   The template of a prompt ("New task form"), with a button that restores the
   default one.
 - **Phone**: my Tailscale login, the phone address and its QR code.
-- **Messages on the phone**: the ntfy topic (`push_url`), a box for each event
+- **Messages on the phone**: "Set up", then the name, its QR code and "New name"; the
+  address of the ntfy topic (`push_url`), a box for each event
   (`push_events`) and "Send a test" (section 8). The boxes as they are by default are no
   value of their own; none of them is one.
 
@@ -3309,6 +3310,11 @@ What the messages are about is a list that I choose from (`push_events`):
 - The messages are sent by a thread of their own, with a time limit and two more tries when
   the server cannot be reached. An error is only logged; it never changes a task or holds
   up the queue. Redirects are not followed, because the message would be lost on the way.
+- **Set up** in Settings makes the topic: a long random name on ntfy.sh, saved at once. It
+  is a button and not the default, because from then on titles go through that server.
+  Then Settings shows the name, a link and a QR code: `ntfy://<server>/<topic>`, which opens
+  the app on Android and subscribes. They leave out a token of the address. **New name**
+  makes another one, on the same server, for when the name is known to others.
 - "Send a test" in Settings sends one to the address in the field, saved or not, and says
   what went wrong.
 

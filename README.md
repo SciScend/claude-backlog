@@ -663,17 +663,18 @@ Each card in the queue has Top, Up, Down and Hold buttons.
 The board can tell your phone when a task is finished, needs attention, waits because of
 a limit or goes on again. It uses [ntfy](https://ntfy.sh) and does not need Tailscale.
 
-1. Install the ntfy app on the phone and subscribe to a topic with a long random name.
-   Who knows the name can read the messages, so treat it like a password.
-2. On the board, open Settings, "Messages on the phone", and enter the address of the
-   topic, such as `https://ntfy.sh/<the name>`.
-3. Press **Send a test**, choose what you want to hear about, and save.
+1. On the board, open Settings and press **Set up** under "Messages on the phone". It makes
+   a long random name for your messages. Who knows the name can read them, so treat it
+   like a password; **New name** replaces it.
+2. Install the ntfy app on the phone, allow its notifications, and scan the QR code on the
+   board with the camera. If nothing opens, tap + in the app and enter the name.
+3. Press **Send a test**, and choose what you want to hear about.
 
-It is off until you enter an address. The messages go through the server in the address:
+It is off until you set it up. The messages go through the server in the address:
 the title of the task, what happened and a short note, but no prompts, files or questions.
 If you set a Tailscale login, a tap on a message opens the task, and the server also sees
-the board's address in your tailnet. You can run an ntfy server of your own and use its
-address.
+the board's address in your tailnet. For an ntfy server of your own, enter
+the address of a topic there.
 
 ## Safety
 
