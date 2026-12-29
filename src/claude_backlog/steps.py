@@ -208,7 +208,9 @@ def unticked(runs, now) -> float:
     steps last changed. ``runs`` are its attempts, the newest first."""
     total, ticked = 0.0, None
     for run in runs:
-        log = json.loads(run["steps_log"] or "[]")
+        log = run["steps_log"] and json.loads(run["steps_log"])
+        if log == []:
+            continue  # it ended before the list was seen, for example at a limit
         if not log or (ticked is not None and log[-1][1] != ticked):
             break
         ticked = log[-1][1]

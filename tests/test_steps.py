@@ -408,6 +408,9 @@ def test_the_hint_of_a_running_task_that_ticks_nothing(client, plain_dir, state_
     assert hint(log((9, 0), (7, 1)), log((1.5, 1), (1, 2))) is None  # ticked now
     assert hint(log((9, 0)), seen) is None  # ticked between the two
     assert hint(None, seen) is None
+    at_a_limit = add_run(conn, t, now - 4 * hour, ended_at=now - 4 * hour, result="limit")
+    assert hint(log((9, 0), (7, 1)), seen) == text.format(3)
+    conn.execute("DELETE FROM runs WHERE id = ?", (at_a_limit,))
     # A wait is no work.
     conn.execute("UPDATE runs SET log_path = ? WHERE id = ?",
                  (waits(tmp_path / "1.log", (now - 1.4 * hour, now - 60)), last))
