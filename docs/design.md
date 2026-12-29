@@ -1664,6 +1664,12 @@ video players keep it off, so watching something does not count as away.
   queue, nightshift sees it and exits 3 at once, without
   starting Claude. Nothing is spent; the board and the notification say
   "the week is used up".
+- The queue starts once for each time I am away, with one exception: when it
+  stopped because the week was used up and that week resets while I am still
+  away, it starts again 2 minutes after the reset. The watcher takes the time
+  of the reset from nightshift's last reading (`--usage-request never`), so
+  it makes no request. With two agents the first reset counts. A run that I
+  stopped, or whose "until" time has passed, does not start again this way.
 
 Things that would stop it from working, and what to do:
 
@@ -1817,7 +1823,7 @@ A pool without a 5-hour window (some Codex plans) has no 5-hour rules.
 |---|---|---|
 | 5-hour ceiling | waits in its slot (`window-limit`): every task would | at the window's reset |
 | Weekly line, some of it kept for me | waits in its slot (`reserve`) until the plan leaves 2 points free; with a value set by hand, until the weekly reset | at that time, or when I change the value |
-| The week is used up (less than 2 points would be free with nothing kept: above 97% with the default margin) | exit `3`, back to the queue; the queue stops | after the reset, with Run now or when I am away |
+| The week is used up (less than 2 points would be free with nothing kept: above 97% with the default margin) | exit `3`, back to the queue; the queue stops | after the reset: by itself when I am away then, else with Run now or when I leave |
 | The task's weekly budget | exit `7`, rests; the next task starts | at the weekly reset; with "Use what I leave unused" it does not stop here |
 | The weekly limit of the task's model (Claude has one for some models) | exit `7`, rests; the next task starts | when that limit resets, or when I give the task another model |
 

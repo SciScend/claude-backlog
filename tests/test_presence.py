@@ -30,10 +30,12 @@ class FakeRunner:
         self.starts = []
         self.can_start = True
         self.stops = []
+        self.last_stop = None
 
     def status(self):
         return {"state": self.state, "trigger": self.trigger,
-                "stop_mode": self.stop_mode, "stop_cause": self.stop_cause}
+                "stop_mode": self.stop_mode, "stop_cause": self.stop_cause,
+                "last_stop": self.last_stop}
 
     def start(self, trigger="run-now", until=None):
         self.starts.append(trigger)
@@ -81,6 +83,79 @@ def test_starts_only_once_per_absence(conn, setup):
     detector.value = 0
     watcher.tick(conn)
     detector.value = 20 * 60
+    watcher.tick(conn)
+    assert runner.starts == ["away", "away"]
+
+
+@pytest.fixture
+def used_up(conn, setup):
+    """I am away, and the queue started and stopped at time 1000."""
+    detector, runner, watcher = setup
+    watcher.now = lambda: watcher.time
+    watcher.time = 1000
+    watcher.asked = []
+    watcher.answers = {"claude": {"weekly_resets": 5000}}
+
+    def ask(args):
+        agent = args[args.index("--agent") + 1] if "--agent" in args else "claude"
+        assert args[-2:] == ["--usage-request", "never"]
+        watcher.asked.append(agent)
+        return watcher.answers.get(agent)
+
+    watcher.ask = ask
+    detector.value = 20 * 60
+    watcher.tick(conn)
+
+    def stop(at=1000, agents=("claude",)):
+        runner.state = "idle"
+        runner.last_stop = {"reason": "the week is used up", "at": at,
+                            "used_up": list(agents)}
+    runner.ends = stop
+    stop()
+    return detector, runner, watcher
+
+
+def test_starts_again_after_the_weekly_reset(conn, used_up):
+    _detector, runner, watcher = used_up
+    for watcher.time in (1030, 4999, 5060):
+        watcher.tick(conn)
+    assert runner.starts == ["away"]
+    assert watcher.asked == ["claude"], "the time is asked for once"
+    watcher.time = 5120
+    watcher.tick(conn)
+    assert runner.starts == ["away", "away"]
+    # It stops at once again, and the reading is still the old one: no loop.
+    runner.ends(at=5125)
+    for watcher.time in range(5130, 9000, 30):
+        watcher.tick(conn)
+    assert runner.starts == ["away", "away"]
+    assert len(watcher.asked) < 10
+
+
+def test_the_first_reset_of_two_agents_counts(conn, used_up):
+    _detector, runner, watcher = used_up
+    runner.ends(agents=("claude", "codex"))
+    watcher.answers["codex"] = {"weekly_resets": 3000}
+    watcher.time = 3120
+    watcher.tick(conn)
+    assert runner.starts == ["away", "away"]
+
+
+def test_no_new_start_after_the_reset_for_another_stop(conn, used_up):
+    _detector, runner, watcher = used_up
+    runner.ends(agents=())
+    watcher.time = 9000
+    watcher.tick(conn)
+    assert runner.starts == ["away"] and watcher.asked == []
+
+
+def test_the_time_of_the_reset_is_asked_for_again(conn, used_up):
+    _detector, runner, watcher = used_up
+    answers, watcher.answers = watcher.answers, {}
+    watcher.tick(conn)
+    watcher.answers = answers
+    watcher.tick(conn)
+    watcher.time = 5120
     watcher.tick(conn)
     assert runner.starts == ["away", "away"]
 

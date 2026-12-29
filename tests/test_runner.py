@@ -165,6 +165,15 @@ def test_weekly_limit_stops_the_queue(conn, plain_dir, plan, calls, make_runner)
     assert tasks.get(conn, first["id"])["attempts"] == 0
     assert tasks.get(conn, second["id"])["status"] == "queued"
     assert r.last_stop["reason"] == "the week is used up"
+    assert r.last_stop["used_up"] == ["claude"]
+
+
+def test_another_end_of_the_run_is_not_a_used_up_week(conn, plain_dir, plan, make_runner):
+    tasks.create(conn, "x", plain_dir)
+    plan({"exit": 0, "summary": True})
+    r = make_runner()
+    run_queue(r)
+    assert r.last_stop["used_up"] == []
 
 
 @pytest.fixture

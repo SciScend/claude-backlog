@@ -16,6 +16,7 @@ import threading
 import time
 
 from claude_backlog import db, settings, tasks
+from claude_backlog.usage import ask_usage
 
 __all__ = [
     "Detector",
@@ -31,6 +32,11 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 POLL_SECONDS = 30
+# After the weekly reset the queue starts this much later: the reset times that are
+# read differ by seconds.
+AFTER_RESET_SECONDS = 120
+# How often the time of the reset is asked for when there is no answer.
+RESET_TRIES = 5
 
 
 def _run(cmd, timeout=5) -> str | None:
@@ -154,8 +160,10 @@ class Watcher:
     """Starts the runner when I am away and stops it when I am back."""
 
     def __init__(self, runner, db_path=None, detector=None, find=find_detector,
-                 on_change=None):
+                 on_change=None, ask=ask_usage, now=time.time):
         self.runner = runner
+        self.ask = ask
+        self.now = now
         self.db_path = db_path
         self.detector = detector
         self.find = find
@@ -164,6 +172,7 @@ class Watcher:
         self.read_at = None
         self.came_back_at = None  # when the screensaver last went off
         self.started_this_time = False
+        self._reset = None  # of the last stop: {"stop", "tries", "at"}
         self._stop = threading.Event()
         self._thread = None
 
@@ -207,11 +216,37 @@ class Watcher:
             return
 
         if (conf["away_enabled"] and away >= conf["away_minutes"] * 60
-                and status["state"] == "idle" and not self.started_this_time
-                and tasks.next_queued(conn) is not None):
+                and status["state"] == "idle"
+                and tasks.next_queued(conn) is not None
+                and (not self.started_this_time or self._week_reset(status))):
             logger.info("away for %ss; starting the queue", away)
             # When nightshift does not answer now, the next poll tries again.
             self.started_this_time = self.runner.start(trigger="away")
+
+    def _week_reset(self, status) -> bool:
+        """Did the queue stop because the week was used up, and has that week reset
+        since? The time of the reset is in nightshift's last reading: no request."""
+        last = status.get("last_stop") or {}
+        if not last.get("used_up"):
+            return False
+        if self._reset is None or self._reset["stop"] != last["at"]:
+            self._reset = {"stop": last["at"], "tries": 0, "at": None}
+        known = self._reset
+        if known["at"] is None and known["tries"] < RESET_TRIES:
+            known["tries"] += 1
+            found = []
+            for agent in last["used_up"]:
+                args = [] if agent == "claude" else ["--agent", agent]
+                data = self.ask([*args, "--usage-request", "never"]) or {}
+                # A reset before the stop is not the one that the queue waits for.
+                if (data.get("weekly_resets") or 0) > last["at"]:
+                    found.append(data["weekly_resets"])
+            if found:
+                known["at"] = min(found)
+                logger.info("the week is used up; the queue starts again after the "
+                            "reset at %s if you are still away",
+                            time.strftime("%a %H:%M", time.localtime(known["at"])))
+        return known["at"] is not None and self.now() >= known["at"] + AFTER_RESET_SECONDS
 
     def _loop(self) -> None:
         conn = db.connect(self.db_path)

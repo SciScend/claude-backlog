@@ -381,8 +381,9 @@ starts at 40% stops at 65%, and one that starts at 70% stops near 80%.
 - **A little early**: usage is read every 90 seconds, so the tasks stop 3
   points before the 5-hour ceiling and 1 before what is kept for you (both in
   Settings). When nothing is kept any more they stop at 99%. With fewer than
-  2 points free below that, the week is used up: the queue stops, and goes on
-  after the reset with Run now or when you are away.
+  2 points free below that, the week is used up: the queue stops. After the
+  reset it goes on by itself if you are away then, also when you have been away
+  since before it; otherwise with Run now or when you leave.
 - **Weekly budget** of a task (default 25%): how much of the week the task
   may use, over all its attempts. At its budget the task rests ("Weekly
   budget or model limit reached; tries again Mon 09:00") and the next one

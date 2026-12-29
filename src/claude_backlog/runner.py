@@ -418,7 +418,9 @@ class Runner:
         self.stop_mode = None  # None, after, now
         self.stop_cause = None  # "you", "back", "service"
         self.stop_requested_at = None
-        self.last_stop = None  # {"reason", "at", "trigger"}
+        # {"reason", "at", "trigger", "tasks", "used_up": the agents whose week was
+        # used up, when nothing else ended the run}
+        self.last_stop = None
         self._halted = None  # why this run starts no new task any more
         # Set while no new task starts because the weekly usage could not be
         # read: when to try again.
@@ -429,6 +431,7 @@ class Runner:
         # wait because its usage could not be read ("until"), and how many
         # such waits came in a row ("retries").
         self.pools = {}
+        self._used_up = set()  # the agents whose week is used up (exit 3)
         # "either" tasks: the agents that gave a SWITCH_RESULTS exit this run.
         self._either_tried = {}
         # Run now on a task while others run: the loop starts these next,
@@ -481,6 +484,7 @@ class Runner:
             self._halted = None
             self.paused_until = None
             self.pools = {}
+            self._used_up = set()
             self._either_tried = {}
             self._wishes = {}
             self._held = {}
@@ -910,6 +914,7 @@ class Runner:
                     # The week is used up in this agent's pool: no new task
                     # of that agent starts; the other agent's tasks go on.
                     pool["blocked"] = attempt.note
+                    self._used_up.add(attempt.agent)
                     continue
                 if attempt.stop_queue and not halt:
                     if attempt.result != "interrupted":
@@ -993,8 +998,9 @@ class Runner:
             self._held = {}
             self.clock_held = {}
             self.paused_until = None
+            used_up = [] if self._halt_reason() else sorted(self._used_up)
             self.last_stop = {"reason": reason, "at": ended, "trigger": trigger,
-                              "tasks": len(attempts)}
+                              "tasks": len(attempts), "used_up": used_up}
             self._changed()
 
     def _notify_usage_wait(self, agent, until) -> None:
