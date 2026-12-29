@@ -404,7 +404,9 @@ def test_the_hint_of_a_running_task_that_ticks_nothing(client, plain_dir, state_
             "than this list shows.")
     seen = log((1.5, 1))
     assert hint(log((9, 0), (7, 1)), seen) == text.format(3)  # 2 and 1.5, no pause
+    assert detail_of(client, t)["steps_behind"] is True  # shown as a warning
     assert hint(log((9, 0), (5.1, 1)), seen) is None  # less than 2 hours
+    assert detail_of(client, t)["steps_behind"] is False
     assert hint(log((9, 0), (7, 1)), log((1.5, 1), (1, 2))) is None  # ticked now
     assert hint(log((9, 0)), seen) is None  # ticked between the two
     assert hint(None, seen) is None
@@ -459,7 +461,7 @@ def ended(client, plain_dir, state_file, *, text, log, worked, status="done",
 def test_the_hint_of_a_done_task(client, plain_dir, state_file, text, log, worked,
                                  expected):
     data = ended(client, plain_dir, state_file, text=text, log=log, worked=worked)
-    assert data["steps_note"] == expected
+    assert data["steps_note"] == expected and data["steps_behind"] is False
     assert data["task"]["status"] == "done" and data["task"]["note"] is None
 
 

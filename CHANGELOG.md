@@ -22,7 +22,7 @@
   weekly reset, if you are still away. Before, it waited until you came back and left again.
 - Long tasks keep their list of steps better: Claude is reminded of it each time its
   context was compacted or its session goes on, for example after a limit. When a running task has
-  ticked nothing in 2 hours of work or more, Overview says that it may be further than
+  ticked nothing in 2 hours of work or more, Overview warns that it may be further than
   the list shows.
 - A live demo of the board in the browser, with sample tasks and nothing to install:
   https://sciscend.github.io/claude-backlog/ . It is the real page on a stand-in for the

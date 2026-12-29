@@ -572,9 +572,11 @@ function stepsHtml(detail) {
     return `<li class="${kind}"><span class="step-mark" role="img" aria-label="${says}">${s.done ? icon("tick") : ""}</span><span>${esc(s.name)}</span></li>`;
   });
   const count = steps ? `<span class="hint">${steps.filter((s) => s.done).length} of ${steps.length} done</span>` : "";
+  const behind = note && detail.steps_behind;
   return `<div class="part-head"><h3>Steps</h3>${count}</div>
+    ${behind ? `<p class="steps-behind">${icon("alert")}<span>${esc(note)}</span></p>` : ""}
     ${steps ? `<ol class="steps-list">${items.join("")}</ol>` : running ? '<p class="hint">No steps yet: the task writes them at the start.</p>' : ""}
-    ${note ? `<p class="hint">${esc(note)}</p>` : ""}`;
+    ${note && !behind ? `<p class="hint">${esc(note)}</p>` : ""}`;
 }
 
 function usageLink(text = "Usage") {

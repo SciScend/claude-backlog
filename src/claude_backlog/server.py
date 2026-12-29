@@ -621,14 +621,16 @@ def _steps(svc: Service, task, rows, worked) -> dict:
     note = steps.note(task["status"], last, found, worked)
     if note == steps.NOT_WRITTEN:
         found = None  # an old finished list, which the attempt did not touch
+    behind = None
     if running and not note:
-        note = steps.stale_note(found, steps.unticked(rows, time.time()))
+        note = behind = steps.stale_note(found, steps.unticked(rows, time.time()))
     text = _read(paths.task_dir(task["id"]) / "STATE.md")
     # A half written file has no steps to leave out, although the last good list
     # is still shown.
     if found and text and steps.parse(text):
         text = steps.without(text)
-    return {"steps": found, "steps_note": note, "state_md": text}
+    return {"steps": found, "steps_note": note, "steps_behind": bool(behind),
+            "state_md": text}
 
 
 def _report(conn, task_id) -> decisions.Report | None:
@@ -680,6 +682,7 @@ def _detail(svc: Service, task_id) -> dict:
         "state_md": None,
         "steps": None,  # the list of steps, and the hint that it is not kept
         "steps_note": None,
+        "steps_behind": False,  # the hint is a warning: the list may be behind
         "runs": runs,
         "usage": _usage(svc, task, runs),
         "commits": [],

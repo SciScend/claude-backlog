@@ -103,6 +103,8 @@ details[open] > summary { margin-bottom: 10px; }
 .steps-list .now .step-mark { border-color: var(--fill); }
 .steps-list .now .step-mark::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--fill); }
 .steps-list + .hint { margin-top: 10px; }
+.steps-behind { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 8px; padding: 8px 11px; border: 1px solid var(--amber-line); border-radius: var(--r2); background: var(--amber-soft); color: var(--amber); font-size: var(--t2); line-height: 1.45; }
+.steps-behind .icon { flex: none; margin-top: 2px; }
 
 .files { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
 .files > .hint:first-child { width: 58px; }

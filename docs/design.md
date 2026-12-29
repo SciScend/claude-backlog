@@ -2238,7 +2238,8 @@ ticked steps changed (the time is that of the file). It is `[]` while no list
 was seen, and empty for an attempt from before this rule.
 
 From the last attempt, Overview shows the first of these that applies, as a
-hint, never as a warning:
+hint under the list. Only the second is a warning (`steps_behind`), in amber with an
+icon above the list: the count beside it is probably wrong, and the task still runs.
 
 | When | Text |
 |---|---|
