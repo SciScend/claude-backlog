@@ -606,10 +606,12 @@ def _usage(svc: Service, task, runs) -> dict:
     return task_usage.describe(conn, task, runs, readings, conf)
 
 
-def _steps(svc: Service, task, last, worked) -> dict:
+def _steps(svc: Service, task, rows, worked) -> dict:
     """The task's list of steps for Overview, the hint that it is not kept, and
-    the notes, without the steps when they are shown as a list. ``last`` is the
-    task's last attempt, ``worked`` how long it worked when it runs."""
+    the notes, without the steps when they are shown as a list. ``rows`` are the
+    task's attempts, the newest first, ``worked`` how long the last one worked when
+    it runs."""
+    last = rows[0] if rows else None
     running = last is not None and last["ended_at"] is None
     if running:
         found = svc.steps.running(task["id"], last["started_at"])
@@ -619,6 +621,8 @@ def _steps(svc: Service, task, last, worked) -> dict:
     note = steps.note(task["status"], last, found, worked)
     if note == steps.NOT_WRITTEN:
         found = None  # an old finished list, which the attempt did not touch
+    if running and not note:
+        note = steps.stale_note(found, steps.unticked(rows, time.time()))
     text = _read(paths.task_dir(task["id"]) / "STATE.md")
     # A half written file has no steps to leave out, although the last good list
     # is still shown.
@@ -703,7 +707,7 @@ def _detail(svc: Service, task_id) -> dict:
         detail["worked_at"] = time.time()
         detail["worked"] = worked_seconds(runs[0]["log_path"], runs[0]["started_at"],
                                           detail["worked_at"])
-    detail.update(_steps(svc, task, rows[0] if rows else None, detail["worked"]))
+    detail.update(_steps(svc, task, rows, detail["worked"]))
     tips = conflicts.Tips()
     detail["deleted_branch"] = conflicts.deleted_branch(task, tips)
     found = conflicts.work(task, tips[task["repo_root"]]) if task["repo_root"] else None

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-__all__ = ["build_prompt", "decisions_count"]
+__all__ = ["after_compact", "build_prompt", "decisions_count"]
 
 HEAD = """\
 This is an unattended run. Nobody will answer questions or approve anything.
@@ -82,6 +82,16 @@ INTRO = """\
   when the plan changes. Never use a turn only for the list: write it
   together with your first notes, and chain each tick with && to the command
   that checks or commits the step. Later sessions go on with this list.
+"""
+
+# What Claude is told each time its context was compacted: the summary can lose the
+# rule about the list (design section 6, "After a compaction").
+AFTER_COMPACT = """\
+Your context was just compacted. Compare the list under "## Steps" in
+{task_dir}/STATE.md, which the board shows to the user, with what is done:
+tick every step that is really finished, and change the list if the plan
+changed. Do it in the same command as your next work, not in a turn of its
+own, and go on ticking each step as soon as it is done.
 """
 
 GIT_RULES = """\
@@ -213,6 +223,10 @@ def build_prompt(task: dict, task_dir, after_title=None, mode="auto") -> str:
         if any(q.get("asked") and q.get("answer") for q in task.get("questions") or ()):
             start += ANSWERS_RULE
     return (start + INTRO + rules + OUTRO).format(**values) + task["prompt"].strip() + "\n"
+
+
+def after_compact(task_dir) -> str:
+    return AFTER_COMPACT.format(task_dir=task_dir)
 
 
 _LIST_ITEM = re.compile(r"^([-*+]|\d+[.)])\s+\S")

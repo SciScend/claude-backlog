@@ -10,8 +10,10 @@ import threading
 import time
 
 from claude_backlog import paths
+from claude_backlog.usage import worked_seconds
 
-__all__ = ["Reader", "note", "parse", "record", "record_all", "saved", "without"]
+__all__ = ["Reader", "note", "parse", "record", "record_all", "saved", "unticked",
+           "without"]
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +28,8 @@ NOTE_SECONDS = 600
 # The last minute of an attempt, and the fewest steps, for "only at the end".
 END_SECONDS = 60
 END_STEPS = 3
+# Work without a tick after which the list of a running task may be behind.
+STALE_SECONDS = 2 * 3600
 NOT_WRITTEN = "This task has not written its list of steps."
 
 _STEPS_HEADING = re.compile(r" {0,3}#{1,6}[ \t]+steps[ \t]*#*[ \t]*$", re.IGNORECASE)
@@ -197,6 +201,33 @@ def record_all(conn) -> None:
     for row in conn.execute("SELECT id FROM runs WHERE ended_at IS NULL "
                             "AND steps_log IS NOT NULL").fetchall():
         record(conn, row["id"])
+
+
+def unticked(runs, now) -> float:
+    """How many seconds the running task worked since the number of its ticked
+    steps last changed. ``runs`` are its attempts, the newest first."""
+    total, ticked = 0.0, None
+    for run in runs:
+        log = json.loads(run["steps_log"] or "[]")
+        if not log or (ticked is not None and log[-1][1] != ticked):
+            break
+        ticked = log[-1][1]
+        # The first entry is when the list was seen, not a tick.
+        changed = len(log) > 1
+        total += worked_seconds(run["log_path"],
+                                log[-1][0] if changed else run["started_at"],
+                                run["ended_at"] or now)
+        if changed:
+            break
+    return total
+
+
+def stale_note(found, seconds) -> str | None:
+    """The hint that the list of a running task may be behind, or None."""
+    if not found or all(s["done"] for s in found) or seconds < STALE_SECONDS:
+        return None
+    return (f"No step was ticked in the last {int(seconds // 3600)} hours of work, so "
+            "the task may be further than this list shows.")
 
 
 def note(status, run, found, worked) -> str | None:

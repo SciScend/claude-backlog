@@ -1,9 +1,10 @@
 import io
 import json
+import subprocess
 
 import pytest
 
-from claude_nightshift import __version__, cli, status
+from claude_nightshift import __version__, agents, cli, status
 from claude_nightshift.cli import (
     build_base_flags,
     build_claude_command,
@@ -60,6 +61,25 @@ def test_simple_command():
         "-p",
         "do it",
     ]
+
+
+def test_a_text_for_claude_after_a_compaction(tmp_path):
+    text = tmp_path / "it's a rule.md"
+    text.write_text("Tick the steps.")
+    args = parse(["--after-compact", str(text), "do it"])
+    flags = build_base_flags(args, structured=True)
+    found = json.loads(flags[flags.index("--settings") + 1])["hooks"]["SessionStart"]
+    assert [one["matcher"] for one in found] == ["compact"]
+    command = found[0]["hooks"][0]["command"]
+    assert subprocess.run(command, shell=True, capture_output=True,
+                          text=True).stdout == "Tick the steps."
+    # Also when the session is continued.
+    assert "--settings" in agents.current().resume_command("s-1", flags, "continue")
+    agents.set_agent("codex")
+    try:
+        assert "--settings" not in build_base_flags(args, structured=True)
+    finally:
+        agents.set_agent("claude")
 
 
 def test_resume_command():

@@ -1237,6 +1237,7 @@ this task was running". За край на опита се брои послед
 | Бележка | Какво значи |
 |---|---|
 | "This task has not written its list of steps." | След 10 минути работа още няма списък. |
+| "No step was ticked in the last 5 hours of work, ..." | Задачата работи поне 2 часа, без да отметне стъпка. Може да е по-напред, отколкото показва списъкът: виж бележките ѝ. |
 | "The task is done, but 2 of 6 steps are not ticked." | Задачата е завършена, но има неотметнати стъпки. Провери в `SUMMARY.md` дали са свършени. |
 | "The steps were ticked only at the end, ..." | Всичко е отметнато в последната минута, затова напредъкът не се е виждал. |
 

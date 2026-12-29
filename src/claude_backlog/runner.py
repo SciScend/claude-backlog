@@ -32,7 +32,7 @@ from claude_backlog import (
     tasks,
 )
 from claude_backlog.clock import AHEAD, Clocks
-from claude_backlog.prompt import build_prompt
+from claude_backlog.prompt import after_compact, build_prompt
 from claude_backlog.system import Inhibitor, notify
 from claude_backlog.usage import (
     ask_usage,
@@ -1354,6 +1354,10 @@ class Runner:
         cmd += budget_args(conf, task, limits_file, agent)
         if resume:
             cmd += ["--resume-session", resume]
+        if agent == "claude":
+            reminder = tdir / "after-compact.md"
+            reminder.write_text(after_compact(tdir), encoding="utf-8")
+            cmd += ["--after-compact", str(reminder)]
 
         env = dict(os.environ)
         if task["worktree"]:

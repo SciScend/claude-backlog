@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Protocol 10: `--after-compact FILE` gives Claude the text of FILE each time its context
+  was compacted, for rules that a summary loses. It has no effect for Codex.
 - Protocol 9: `next_task` in `--usage-json` says whether the clock of the 5-hour window
   allows a next task: not while more of the window is used than of its time has passed,
   unless less than 20% is used. It also gives the clock's percent and the time at which the

@@ -16,10 +16,14 @@
   that. Your value also holds after a reset of the window.
 - Everybody starts on automatic: the update removes a ceiling that you had saved, once.
   Set it again if you want the queue to go on without waiting.
-- This needs the claude-nightshift of the same version (protocol 9), which is installed
+- This needs the claude-nightshift of the same version (protocol 10), which is installed
   with claude-backlog. Restart the service: the database has a new schema.
 - When the week is used up while you are away, the queue starts again by itself after the
   weekly reset, if you are still away. Before, it waited until you came back and left again.
+- Long tasks keep their list of steps better: Claude is reminded of it each time its
+  context was compacted, when the rule about it can get lost. When a running task has
+  ticked nothing in 2 hours of work or more, Overview says that it may be further than
+  the list shows.
 - A live demo of the board in the browser, with sample tasks and nothing to install:
   https://sciscend.github.io/claude-backlog/ . It is the real page on a stand-in for the
   service, and it sends nothing anywhere.

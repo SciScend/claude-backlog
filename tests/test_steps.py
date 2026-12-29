@@ -381,6 +381,42 @@ def test_the_hint_of_a_running_task_without_a_list(client, plain_dir, state_file
     assert data["steps"] is None and data["steps_note"] is None  # it was written
 
 
+def test_the_hint_of_a_running_task_that_ticks_nothing(client, plain_dir, state_file,
+                                                       tmp_path):
+    conn = client.service.conn()
+    t = tasks.create(conn, "x", plain_dir)["id"]
+    now, hour = time.time(), 3600
+    state_file(many(4, 1), t)
+
+    def log(*entries):
+        return json.dumps([[now - at * hour, n] for at, n in entries])
+
+    first = add_run(conn, t, now - 9 * hour, ended_at=now - 5 * hour, result="paused",
+                    worked=4 * hour)
+    last = start(client, t, now - 1.5 * hour)
+
+    def hint(before, after):
+        conn.execute("UPDATE runs SET steps_log = ? WHERE id = ?", (before, first))
+        conn.execute("UPDATE runs SET steps_log = ? WHERE id = ?", (after, last))
+        return detail_of(client, t)["steps_note"]
+
+    text = ("No step was ticked in the last {} hours of work, so the task may be further "
+            "than this list shows.")
+    seen = log((1.5, 1))
+    assert hint(log((9, 0), (7, 1)), seen) == text.format(3)  # 2 and 1.5, no pause
+    assert hint(log((9, 0), (5.1, 1)), seen) is None  # less than 2 hours
+    assert hint(log((9, 0), (7, 1)), log((1.5, 1), (1, 2))) is None  # ticked now
+    assert hint(log((9, 0)), seen) is None  # ticked between the two
+    assert hint(None, seen) is None
+    # A wait is no work.
+    conn.execute("UPDATE runs SET log_path = ? WHERE id = ?",
+                 (waits(tmp_path / "1.log", (now - 1.4 * hour, now - 60)), last))
+    assert hint(log((9, 0), (6.5, 1)), seen) is None
+    assert hint(log((9, 0), (7, 1)), seen) == text.format(2)
+    state_file(many(4, 4), t)
+    assert hint(log((9, 0), (7, 1)), seen) is None  # nothing is open
+
+
 def ended(client, plain_dir, state_file, *, text, log, worked, status="done",
           result="done", ago=3600):
     """The detail of a task whose attempt ended, with ``log`` in seconds before
