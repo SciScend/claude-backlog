@@ -17,6 +17,8 @@ SERVICE = r"""
 const sent = [], questions = [], said = [], answers = [];
 let reply = () => undefined;
 globalThis.fetch = async (path, { method, body }) => {
+  // As the service does (AccessGuard in server.py).
+  if (method !== "GET" && body === undefined) throw new Error(`${path} got no JSON`);
   const data = body && JSON.parse(body);
   if (method !== "GET") sent.push([method, path, data]);
   let [status, found] = [200, await reply(method, path, data)];

@@ -172,7 +172,7 @@ async function makePush(e) {
   const button = e.target.closest("button");
   button.disabled = true;
   try {
-    await api("POST", "/api/push/setup");
+    await api("POST", "/api/push/setup", {});
     sayPush(again ? "The name is new. Scan the code again on the phone." : "It is on. Do the steps on the phone, then send a test.");
     await refresh();
   } catch (err) {
