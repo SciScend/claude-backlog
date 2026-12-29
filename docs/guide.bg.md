@@ -1451,7 +1451,7 @@ branch е независим и можеш да слееш или откажеш
 | `prompt_template` (Template of a prompt) | шаблонът с Goal, Context, Constraints, Done when, Milestones, When unsure | Какво се слага в полето за prompt. Има бутон **Restore the default template**. |
 | `tailscale_login` (Your Tailscale login) | празно | Логинът, на който е разрешен телефонният достъп. |
 | `push_url` (Address of your ntfy topic) | празно | Адресът на ntfy темата, до която се пращат известия на телефона, например `https://ntfy.sh/<дълго случайно име>`. Бутонът **Set up** го създава и показва QR код за приложението ntfy. Празно: не се праща нищо. Който знае адреса, може да чете известията. |
-| `push_events` (Send a message when) | всички без `started` | За кои събития се праща известие: `done`, `attention`, `asked`, `waits` (чака заради лимит), `resumed` (продължава), `started`, `stopped`, `usage`. |
+| `push_events` (Send a message when) | всички без `started` | За кои събития се праща известие: `done`, `attention`, `asked`, `waits` (чака заради лимит), `resumed` (продължава), `started`, `window` и `week` (5-те часа или седмицата стигнаха до пазеното за теб), `stopped`, `usage`. |
 | `port` | 8765 | Порт на дъската; телефонният е следващият. Няма поле на страницата; `serve --port N` пуска дъската на друг порт само за този път. |
 
 Агент, модел, effort, 5-часовите прозорци, седмичният бюджет и продължаването на сесията могат да се

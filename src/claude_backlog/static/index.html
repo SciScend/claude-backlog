@@ -283,7 +283,7 @@
         </fieldset>
         <fieldset class="card-box">
           <legend>Messages on the phone</legend>
-          <div id="push-setup" class="phone-info">
+          <div id="push-setup" class="phone-info" hidden>
             <p class="hint">The board can tell your phone when a task is finished, waits or needs you, through
               ntfy, a free app. Set up makes a secret name for your messages and shows what to do on the phone.
               The title of the task and what happened then go through the server ntfy.sh.</p>
@@ -299,7 +299,7 @@
             <p class="hint">Who knows the name can read the messages.</p>
           </div>
           <div class="push-buttons">
-            <button class="btn small" id="push-test" type="button">Send a test</button>
+            <button class="btn small" id="push-test" type="button" hidden>Send a test</button>
             <button class="btn small ghost" id="push-new" type="button" hidden title="When somebody else may know the name">New name</button>
           </div>
           <p class="hint" id="push-said" role="status" hidden></p>
@@ -312,6 +312,8 @@
             <label class="inline"><input type="checkbox" value="waits"> a task waits because of a limit</label>
             <label class="inline"><input type="checkbox" value="resumed"> a task goes on again</label>
             <label class="inline"><input type="checkbox" value="started"> a task starts for the first time</label>
+            <label class="inline"><input type="checkbox" value="window"> the 5 hours reach what is kept for me</label>
+            <label class="inline"><input type="checkbox" value="week"> the week reaches what is kept for me</label>
             <label class="inline"><input type="checkbox" value="stopped"> the queue stops</label>
             <label class="inline"><input type="checkbox" value="usage"> the usage cannot be read</label>
           </div>

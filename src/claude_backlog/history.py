@@ -114,12 +114,14 @@ class Recorder:
     (``could_start``). ``share_args`` gives nightshift's options for an agent's
     usage, ``cached`` what the board has read of it, which costs nothing, and
     ``came_back_at`` when the user last came back, or None. ``watch``: read the
-    usage also when the queue is off, for the windows of the week.
+    usage also when the queue is off, for the windows of the week. ``on_reading`` gets
+    each reading of the usage, also one that it had before.
     """
 
     def __init__(self, conn, runner, share_args, cached=lambda agent: None,
                  ask=ask_usage, clock=time.time, monotonic=time.monotonic,
-                 came_back_at=lambda: None, watch=False):
+                 came_back_at=lambda: None, watch=False,
+                 on_reading=lambda agent, data: None):
         self.conn = conn
         self.runner = runner
         self.share_args = share_args
@@ -129,6 +131,7 @@ class Recorder:
         self.monotonic = monotonic
         self.came_back_at = came_back_at
         self.watch = watch
+        self.on_reading = on_reading
         self._watched = {}  # agent -> when the usage was last asked for the week
         self._current = {}  # agent -> (id, state) of its interval going on
         self._seen = None  # (clock, monotonic) of the last look
@@ -236,6 +239,7 @@ class Recorder:
         conn = self.conn()
         cached = self.cached(agent) or {}
         week.note(conn, agent, cached)
+        self._guarded(self.on_reading, agent, cached)
         if not self.watch:
             return
         read = max(_number(cached.get("five_hour_at")) or 0, self._watched.get(agent, 0))
@@ -250,9 +254,11 @@ class Recorder:
         self._watched[agent] = now
         # A reading of a run or of the board that is fresh enough costs no request.
         ends = window is not None and 0 < window["resets_at"] - now <= WATCH_LAST
-        week.note(conn, agent, self.ask([
+        data = self.ask([
             *self.share_args(agent), "--usage-request", "shared",
-            "--usage-max-age", str(60 if ends else WATCH_EVERY)]))
+            "--usage-max-age", str(60 if ends else WATCH_EVERY)])
+        week.note(conn, agent, data)
+        self._guarded(self.on_reading, agent, data)
 
     # --- which window ---------------------------------------------------------
 

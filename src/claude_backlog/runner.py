@@ -33,7 +33,7 @@ from claude_backlog import (
 )
 from claude_backlog.clock import AHEAD, Clocks
 from claude_backlog.prompt import build_prompt, reminder
-from claude_backlog.push import Pusher
+from claude_backlog.push import Pusher, at_time
 from claude_backlog.system import Inhibitor, notify
 from claude_backlog.usage import (
     ask_usage,
@@ -343,10 +343,7 @@ def _clock(at) -> str:
 
 
 def _goes_on_at(at) -> str:
-    """The same in a sentence for the phone, with the day when it is not today."""
-    then = datetime.datetime.fromtimestamp(at)
-    day = "" if then.date() == datetime.date.today() else f"{then:%a %d %b} "
-    return f"It goes on at about {day}{then:%H:%M}."
+    return f"It goes on at about {at_time(at)}."
 
 
 def _inside(a, b) -> bool:

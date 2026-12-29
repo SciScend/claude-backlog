@@ -10,10 +10,12 @@ import time
 import pytest
 
 from claude_backlog import push, runner, settings, tasks
+from claude_backlog.reached import Reached
 from claude_backlog.runner import Runner
+from claude_backlog.server import Service
 from page import run_page
 from test_runner import FakeInhibitor, run_queue
-from test_server import client  # noqa: F401 (a fixture)
+from test_server import NoUsage, client  # noqa: F401 (a fixture)
 
 TITLE = "\u0417\u0430\u0434\u0430\u0447\u0430"  # a header could not carry it
 TOPIC = "https://ntfy.example/secret-topic"
@@ -61,6 +63,12 @@ def make_runner(sent, monkeypatch):
         pusher = push.Pusher(deliver or note, link=lambda: None, retries=())
         return Runner(inhibitor=FakeInhibitor(), notifier=lambda t, b: None, pusher=pusher)
     return make
+
+
+def make_idle(sent):
+    return Runner(inhibitor=FakeInhibitor(), notifier=lambda t, b: None, pusher=push.Pusher(
+        lambda url, event, title, message, link=None: sent.append((event, title, message)),
+        link=lambda: None, retries=()))
 
 
 def on(conn, **more):
@@ -199,6 +207,77 @@ def test_a_slow_or_broken_server_does_not_hold_up_the_queue(conn, plain_dir, mak
     assert not release.is_set() and tasks.get(conn, task["id"])["status"] == "done"
     release.set()
     r.pusher.join()
+
+
+# --- what is kept for me is reached ----------------------------------------------------
+
+
+@pytest.fixture
+def reading(conn, sent):
+    """Note one reading after another; gives the titles of the messages so far."""
+    told = Reached(lambda: settings.get_all(conn), lambda conf, *said: sent.append(said))
+    now = time.time()
+    count = iter(range(1, 100))
+
+    def read(window=None, week=None, ceiling=57.0, resets=0, agent="claude", at=None):
+        at = now + (next(count) if at is None else at)
+        told.note(agent, {
+            "five_hour_pct": window, "five_hour_at": at, "five_hour_resets": now + resets,
+            "weekly_pct": week, "weekly_at": at, "weekly_resets": now + 86400,
+            "shares": {"ceiling": ceiling}})
+        return [title for _, title, _ in sent]
+    return read
+
+
+def test_the_five_hours_are_told_once_in_each_window(reading, sent):
+    assert reading(70) == reading(76.9) == []
+    assert reading(77.2) == ["5 hours: 77% used"]
+    assert sent[0][0] == "window"
+    assert sent[0][2].startswith("The tasks stop at 77%; 20% is kept for you. It resets at")
+    assert len(reading(76)) == len(reading(80)) == 1
+    assert len(reading(90, at=-5)) == 1  # an old reading
+    assert len(reading(3, resets=18000)) == 1
+    assert len(reading(78, resets=18005)) == 2
+
+
+def test_the_week_is_told_again_when_more_of_it_is_free(reading, sent):
+    assert reading(week=50) == []
+    assert reading(week=56) == ["Week: 56% used"] == reading(week=57)
+    assert "stop at 56%; 43% is kept for you" in sent[0][2]
+    assert len(reading(week=60, ceiling=71.0)) == 1
+    assert reading(week=70, ceiling=71.0)[1:] == ["Week: 70% used"]
+
+
+def test_what_was_over_it_or_a_line_that_moved_is_not_told(conn, reading):
+    assert reading(90) == []  # the first reading
+    assert reading(20, resets=18000) == reading(50, resets=18000) == []
+    settings.update(conn, {"window_limit": 40})
+    assert reading(51, resets=18000) == []
+
+
+def test_nothing_kept_and_codex(conn, reading, sent):
+    settings.update(conn, {"window_limit": 100})
+    assert reading(99, 10, agent="codex") == []
+    assert reading(100, 60, agent="codex") == [
+        "5 hours (Codex): 100% used", "Week (Codex): 60% used"]
+    assert "nothing is kept for you" in sent[0][2]
+
+
+def test_the_service_tells_it(backlog_home, conn, sent, monkeypatch):
+    on(conn)
+    service = Service(runner_=make_idle(sent), usage=NoUsage())
+    monkeypatch.setattr("claude_backlog.server.Recorder.start", lambda self: None)
+    monkeypatch.setattr("claude_backlog.history.ask_usage", lambda *_, **__: None)
+    service.start_recorder()
+    now = time.time()
+    for pct in (50, 78):
+        service.usage.value = {"five_hour_pct": pct, "five_hour_at": now + pct,
+                               "five_hour_resets": now + 9000}
+        service._recorder.ask = lambda *_, **__: None
+        service._recorder.tick()
+    service.runner.pusher.join()
+    assert [event for event, *_ in sent] == ["window"]
+    service.close()
 
 
 # --- sending ------------------------------------------------------------------------

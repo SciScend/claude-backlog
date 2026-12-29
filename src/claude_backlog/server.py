@@ -56,6 +56,7 @@ from claude_backlog.catalog import Catalog
 from claude_backlog.history import Recorder
 from claude_backlog.presence import Watcher
 from claude_backlog.prompt import decisions_count
+from claude_backlog.reached import Reached
 from claude_backlog.runner import WEEK_LIMIT, Runner, current_limits, keep_args
 from claude_backlog.usage import (
     RunsCache,
@@ -240,10 +241,18 @@ class Service:
         """Keep the history of the usage (design section 5) in the background,
         until close()."""
         read = {"claude": self.usage, "codex": self.codex_usage}
+        told = Reached(lambda: settings.get_all(self.conn()), self.runner.pusher.send)
+
+        def cached(agent):
+            conf = settings.get_all(self.conn())
+            if conf["push_url"] and {"window", "week"} & set(conf["push_events"]):
+                self.look_at_usage()  # no open page may do it
+            return getattr(read[agent], "value", None)
+
         self._recorder = Recorder(
-            self.conn, self.runner, self._recorder_args,
-            lambda agent: getattr(read[agent], "value", None),
-            came_back_at=lambda: getattr(self.watcher, "came_back_at", None), watch=True)
+            self.conn, self.runner, self._recorder_args, cached,
+            came_back_at=lambda: getattr(self.watcher, "came_back_at", None), watch=True,
+            on_reading=told.note)
         self.runner.on_change = self._recorder.wake
         self._recorder.start()
 

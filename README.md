@@ -661,7 +661,7 @@ Each card in the queue has Top, Up, Down and Hold buttons.
 ### Messages on your phone
 
 The board can tell your phone when a task is finished, needs attention, waits because of
-a limit or goes on again. It uses [ntfy](https://ntfy.sh) and does not need Tailscale.
+a limit or goes on again, and when the 5 hours or the week reach what is kept for you. It uses [ntfy](https://ntfy.sh) and does not need Tailscale.
 
 1. On the board, open Settings and press **Set up** under "Messages on the phone". It makes
    a long random name for your messages. Who knows the name can read them, so treat it

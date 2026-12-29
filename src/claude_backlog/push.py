@@ -7,6 +7,7 @@ in no log and in no error.
 
 from __future__ import annotations
 
+import datetime
 import http.client
 import json
 import logging
@@ -22,12 +23,13 @@ import urllib.request
 from claude_backlog import system
 
 __all__ = ["EVENTS", "DEFAULT_EVENTS", "PushError", "Pusher", "clean_url", "deliver",
-           "new_url", "topic_of", "phone_link"]
+           "at_time", "new_url", "topic_of", "phone_link"]
 
 logger = logging.getLogger(__name__)
 
 # What a message can be about, in the order of Settings.
-EVENTS = ("done", "attention", "asked", "waits", "resumed", "started", "stopped", "usage")
+EVENTS = ("done", "attention", "asked", "waits", "resumed", "started", "window",
+          "week", "stopped", "usage")
 DEFAULT_EVENTS = tuple(e for e in EVENTS if e != "started")
 # These wait for the user: ntfy's "high" makes the phone say so.
 URGENT = {"attention", "asked"}
@@ -71,6 +73,13 @@ def clean_url(value: str) -> str:
         raise ValueError("the ntfy address cannot have a user name in it; add an access "
                          "token as ?auth=... (see the ntfy documentation)")
     return value
+
+
+def at_time(at) -> str:
+    """The unix time ``at`` as HH:MM, with the day when it is not today."""
+    then = datetime.datetime.fromtimestamp(at)
+    day = "" if then.date() == datetime.date.today() else f"{then:%a %d %b} "
+    return f"{day}{then:%H:%M}"
 
 
 def new_url(old="") -> str:

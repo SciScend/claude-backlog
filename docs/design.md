@@ -3295,6 +3295,8 @@ What the messages are about is a list that I choose from (`push_events`):
 | `waits` | a running task begins to wait for a limit (5 hours, the week, a ceiling), or an attempt ends at one and the task is back in the queue; with the time it goes on, when that is known | on |
 | `resumed` | a task goes on: after such a wait, or with a new attempt at unfinished work | on |
 | `started` | the first attempt at a task starts | off |
+| `window` | the usage of the 5 hours reaches the point where the tasks stop: what is kept for me, less the margin | on |
+| `week` | the same for the week, also Codex's | on |
 | `stopped` | the queue stops (what the desktop shows) | on |
 | `usage` | the weekly usage could not be read and is tried again (what the desktop shows) | on |
 
@@ -3302,6 +3304,11 @@ What the messages are about is a list that I choose from (`push_events`):
   does a task that waits for the clock of the 5 hours: no limit is reached then.
 - A wait is told once. Between two waits nightshift only looks at the usage again; the
   task goes on when a session starts. Waits for the usage service itself are not told.
+- `window` and `week` compare each reading of the usage with the one before. Only a rise
+  over the line is told, by the tasks or by me: not a line that I moved, and not what was
+  over it when the service started. Once for each window or week, and again when the line
+  has gone up since (each day, on automatic) and is reached too. While no task runs and the
+  board is closed, the usage is read every 20 minutes, so the message can be that late.
 - A message has the task's title, the event and the short note: never a prompt, the text
   of a question, a file or a diff. With a Tailscale login set, a tap opens the task on the
   board, so the server also sees the board's address in my tailnet.
