@@ -339,7 +339,9 @@ def test_the_events_are_checked_and_can_be_none(conn):
 
 def test_the_test_button(client, server):  # noqa: F811
     assert client.post("/api/push/test", json={"url": server.url}).status_code == 200
-    assert server.got[0][1]["title"] == "claude-backlog"
+    example = server.got[0][1]
+    assert example["title"] == "Example task (a test)"
+    assert example["message"].startswith("Waits for the 5-hour reset. It goes on at about")
     server.answers.append(403)
     refused = client.post("/api/push/test", json={"url": server.url})
     assert refused.status_code == 400 and "status 403" in refused.json()["error"]

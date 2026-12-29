@@ -3322,8 +3322,8 @@ What the messages are about is a list that I choose from (`push_events`):
   Then Settings shows the name, a link and a QR code: `ntfy://<server>/<topic>`, which opens
   the app on Android and subscribes. They leave out a token of the address. **New name**
   makes another one, on the same server, for when the name is known to others.
-- "Send a test" in Settings sends one to the address in the field, saved or not, and says
-  what went wrong.
+- "Send a test" in Settings sends an example, which looks like a real one, to the address
+  in the field, saved or not, and says what went wrong.
 
 ## 9. CLI
 

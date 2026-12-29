@@ -1276,8 +1276,9 @@ def push_test(request, data):
         url = push.clean_url(str(data.get("url") or ""))
         if not url:
             raise ValueError("Enter the ntfy address first.")
-        push.deliver(url, "test", "claude-backlog",
-                     "Messages from the board arrive on this phone.")
+        push.deliver(url, "test", "Example task (a test)",
+                     "Waits for the 5-hour reset. It goes on at about "
+                     f"{push.at_time(time.time() + 3600)}.")
     except (ValueError, push.PushError) as exc:
         raise tasks.TaskError(str(exc)) from None
     return {"sent": True}
