@@ -215,7 +215,11 @@ def test_a_slow_or_broken_server_does_not_hold_up_the_queue(conn, plain_dir, mak
 @pytest.fixture
 def reading(conn, sent):
     """Note one reading after another; gives the titles of the messages so far."""
-    told = Reached(lambda: settings.get_all(conn), lambda conf, *said: sent.append(said))
+    def send(conf, event, *said):
+        if event in conf["push_events"]:
+            sent.append((event, *said))
+    settings.update(conn, {"push_events": ["window", "week"]})
+    told = Reached(lambda: settings.get_all(conn), send)
     now = time.time()
     count = iter(range(1, 100))
 
@@ -261,6 +265,49 @@ def test_nothing_kept_and_codex(conn, reading, sent):
     assert reading(100, 60, agent="codex") == [
         "5 hours (Codex): 100% used", "Week (Codex): 60% used"]
     assert "nothing is kept for you" in sent[0][2]
+
+
+def test_it_is_told_before_the_tasks_stop(conn, reading, sent):
+    settings.update(conn, {"push_events": None})
+    assert reading(60, 45) == reading(66.9, 50.9) == []
+    assert reading(67, 51) == ["5 hours: 67% used, the tasks stop at 77%",
+                               "Week: 51% used, the tasks stop at 56%"]
+    assert [event for event, *_ in sent] == ["window_near", "week_near"]
+    assert sent[0][2].startswith("The tasks stop at 77%; 20% is kept for you. It")
+    assert len(reading(76, 55)) == 2
+    assert reading(77, 56)[2:] == ["5 hours: 77% used", "Week: 56% used"]
+
+
+@pytest.mark.parametrize("events, told", [
+    (None, "window"), (["window_near"], "window_near"), (["window"], "window")])
+def test_one_message_when_a_reading_passes_both(conn, reading, sent, events, told):
+    settings.update(conn, {"push_events": events})
+    reading(50)
+    reading(80)
+    reading(85)
+    assert [event for event, *_ in sent] == [told]
+
+
+def test_how_near_is_a_setting(conn, reading):
+    settings.update(conn, {"push_events": None, "window_near_points": 20,
+                           "week_near_points": 2})
+    assert reading(56, 53) == []
+    assert reading(57, 53.9) == ["5 hours: 57% used, the tasks stop at 77%"]
+    settings.update(conn, {"window_near_points": 5})  # a later point is told too
+    assert reading(72, 54)[1:] == ["5 hours: 72% used, the tasks stop at 77%",
+                                   "Week: 54% used, the tasks stop at 56%"]
+    for wrong in (0, 51, "10"):
+        with pytest.raises(ValueError, match="week_near_points"):
+            settings.update(conn, {"week_near_points": wrong})
+
+
+def test_a_line_that_rises_slowly_is_near_once(conn, reading):
+    settings.update(conn, {"push_events": ["week_near"]})
+    reading(week=50)
+    assert len(reading(week=51)) == 1
+    for step in range(1, 5):
+        assert len(reading(week=51 + step / 2, ceiling=57 + step / 2)) == 1
+    assert len(reading(week=65, ceiling=71)) == 2
 
 
 def test_the_service_tells_it(backlog_home, conn, sent, monkeypatch):

@@ -312,10 +312,16 @@
             <label class="inline"><input type="checkbox" value="waits"> a task waits because of a limit</label>
             <label class="inline"><input type="checkbox" value="resumed"> a task goes on again</label>
             <label class="inline"><input type="checkbox" value="started"> a task starts for the first time</label>
+            <label class="inline"><input type="checkbox" value="window_near"> the 5 hours come near where the tasks stop</label>
             <label class="inline"><input type="checkbox" value="window"> the 5 hours reach what is kept for me</label>
+            <label class="inline"><input type="checkbox" value="week_near"> the week comes near where the tasks stop</label>
             <label class="inline"><input type="checkbox" value="week"> the week reaches what is kept for me</label>
             <label class="inline"><input type="checkbox" value="stopped"> the queue stops</label>
             <label class="inline"><input type="checkbox" value="usage"> the usage cannot be read</label>
+          </div>
+          <div class="fields">
+            <label>5 hours: near is, points before the stop <input name="window_near_points" type="number" min="1" max="50" step="any"></label>
+            <label>Week: near is, points before the stop <input name="week_near_points" type="number" min="1" max="50" step="any"></label>
           </div>
           <label>Address of the ntfy topic
             <input name="push_url" type="url" placeholder="https://ntfy.sh/a-long-random-name" autocomplete="off" spellcheck="false"></label>

@@ -96,6 +96,11 @@ DEFAULTS = {
     # without it, and what they are about (push.EVENTS).
     "push_url": "",
     "push_events": list(push.DEFAULT_EVENTS),
+    # How many points before the tasks stop the messages "window_near" and "week_near"
+    # come. At the usual pace of one task, 10 points of the 5 hours are about a quarter of
+    # an hour, and 5 of the week over an hour.
+    "window_near_points": 10.0,
+    "week_near_points": 5.0,
     "port": 8765,
 }
 
@@ -148,6 +153,8 @@ def _validate(key, value):
             raise ValueError("budget must be more than 0 and at most 100")
         if key in ("window_margin", "week_margin") and not 0 <= value <= 50:
             raise ValueError(f"{key} must be between 0 and 50")
+        if key in ("window_near_points", "week_near_points") and not 1 <= value <= 50:
+            raise ValueError(f"{key} must be between 1 and 50")
         if key in ("away_minutes", "max_windows", "parallel") and value < 1:
             raise ValueError(f"{key} must be at least 1")
         # Below 1024 only root may listen, and the phone port is the next one.

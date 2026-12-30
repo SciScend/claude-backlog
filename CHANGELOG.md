@@ -3,8 +3,8 @@
 ## Unreleased
 
 - Messages on your phone, through ntfy: when a task is finished, needs attention, asks you
-  something, waits because of a limit or goes on again, when the 5 hours or the week reach what
-  is kept for you, and when the queue stops. Settings
+  something, waits because of a limit or goes on again, when the 5 hours or the week come
+  near what is kept for you (10% and 5% before the tasks stop, or as you set it) or reach it, and when the queue stops. Settings
   has a box for each of them and "Send a test". It is off until you press "Set up" there,
   which makes a secret name and shows a QR code for the ntfy app. Restart the service after the update.
 - The queue no longer uses up your 5-hour window early. "5 hours" has an automatic mode,

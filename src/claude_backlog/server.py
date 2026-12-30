@@ -245,7 +245,8 @@ class Service:
 
         def cached(agent):
             conf = settings.get_all(self.conn())
-            if conf["push_url"] and {"window", "week"} & set(conf["push_events"]):
+            limits = {"window_near", "window", "week_near", "week"}
+            if conf["push_url"] and limits & set(conf["push_events"]):
                 self.look_at_usage()  # no open page may do it
             return getattr(read[agent], "value", None)
 

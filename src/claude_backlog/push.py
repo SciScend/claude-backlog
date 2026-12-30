@@ -28,8 +28,8 @@ __all__ = ["EVENTS", "DEFAULT_EVENTS", "PushError", "Pusher", "clean_url", "deli
 logger = logging.getLogger(__name__)
 
 # What a message can be about, in the order of Settings.
-EVENTS = ("done", "attention", "asked", "waits", "resumed", "started", "window",
-          "week", "stopped", "usage")
+EVENTS = ("done", "attention", "asked", "waits", "resumed", "started",
+          "window_near", "window", "week_near", "week", "stopped", "usage")
 DEFAULT_EVENTS = tuple(e for e in EVENTS if e != "started")
 # These wait for the user: ntfy's "high" makes the phone say so.
 URGENT = {"attention", "asked"}

@@ -3,7 +3,7 @@
 "use strict";
 
 const TEXT_SETTINGS = ["default_agent", "decision_mode", "on_return", "model", "effort", "draft_model", "draft_effort", "tailscale_login", "push_url", "prompt_template"];
-const NUMBER_SETTINGS = ["keep", "budget", "window_limit", "window_margin", "week_margin", "codex_reserve", "away_minutes", "max_windows", "parallel"];
+const NUMBER_SETTINGS = ["keep", "budget", "window_limit", "window_margin", "week_margin", "window_near_points", "week_near_points", "codex_reserve", "away_minutes", "max_windows", "parallel"];
 const SWITCH_SETTINGS = ["away_enabled", "resume_session"];
 
 // Here "" is a value (Claude Code's own default), and in the form "" is always "Default".

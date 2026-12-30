@@ -1428,7 +1428,8 @@ Older defaults among them cannot be told from chosen values, and stay.
 - **Phone**: my Tailscale login, the phone address and its QR code.
 - **Messages on the phone**: "Set up", then the name, its QR code and "New name"; the
   address of the ntfy topic (`push_url`), a box for each event
-  (`push_events`) and "Send a test" (section 8). The boxes as they are by default are no
+  (`push_events`), how many points before the stop "near" is (`window_near_points`,
+  `week_near_points`) and "Send a test" (section 8). The boxes as they are by default are no
   value of their own; none of them is one.
 
 The port (`port`, default 8765, from 1024 to 65534; the Tailscale port is the next one) has no field
@@ -3295,8 +3296,10 @@ What the messages are about is a list that I choose from (`push_events`):
 | `waits` | a running task begins to wait for a limit (5 hours, the week, a ceiling), or an attempt ends at one and the task is back in the queue; with the time it goes on, when that is known | on |
 | `resumed` | a task goes on: after such a wait, or with a new attempt at unfinished work | on |
 | `started` | the first attempt at a task starts | off |
+| `window_near` | the usage of the 5 hours comes near the point where the tasks stop: `window_near_points` before it (default 10, from 1 to 50) | on |
 | `window` | the usage of the 5 hours reaches the point where the tasks stop: what is kept for me, less the margin | on |
-| `week` | the same for the week, also Codex's | on |
+| `week_near` | the same for the week, also Codex's: `week_near_points` before it (default 5) | on |
+| `week` | the same as `window` for the week, also Codex's | on |
 | `stopped` | the queue stops (what the desktop shows) | on |
 | `usage` | the weekly usage could not be read and is tried again (what the desktop shows) | on |
 
@@ -3309,6 +3312,12 @@ What the messages are about is a list that I choose from (`push_events`):
   over it when the service started. Once for each window or week, and again when the line
   has gone up since (each day, on automatic) and is reached too. While no task runs and the
   board is closed, the usage is read every 20 minutes, so the message can be that late.
+- `window_near` and `week_near` follow the same rules, for the point before
+  that line that Settings gives. The defaults are 10 and 5 points: in the runs measured in December 2026 a task used about 47 points of the 5
+  hours and 4 of the week in an hour of work, so that is about a quarter of an hour and
+  over an hour before the stop. They are told again only when that point has gone up by at
+  least 2.5, since Codex's line rises all the time. A reading that passes
+  both points sends one message, that the line is reached.
 - A message has the task's title, the event and the short note: never a prompt, the text
   of a question, a file or a diff. With a Tailscale login set, a tap opens the task on the
   board, so the server also sees the board's address in my tailnet.
