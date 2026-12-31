@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Log of a task that was stopped while it only waited for a limit, for example because
+  you came back, ends with "Stopped while it waited". Before, it said "Goes on".
 - The prompt and the title of a task are written in English, whatever language you use: by
   `/backlog` and from your description in New task. The questions to you stay in your
   language. Run `claude-backlog install` to update the skill, and restart the service.

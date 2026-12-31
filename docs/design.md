@@ -2389,6 +2389,10 @@ events that nightshift writes next to the attempt's log.
 file on, so a page that follows an attempt reads only what is new. Paths inside
 the worktree are shown relative to it. Nothing of it goes into the database.
 
+The end of a wait is shown as "Goes on". When it is the last event of an attempt
+that has ended, the attempt was stopped during the wait (I came back, Stop now,
+Pause), so it is shown as "Stopped while it waited".
+
 ### The forecast
 
 Before a task starts for the first time, its Usage tab says what it will

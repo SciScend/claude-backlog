@@ -76,7 +76,8 @@ const ACTIVITY_FILTERS = {
   failed: ["Failed", (i) => i.kind === "action" && i.failed],
 };
 
-function activityRow(item, live) {
+// live: the attempt runs. last: nothing came after this item.
+function activityRow(item, live, last = false) {
   const time = `<time datetime="${new Date(item.time * 1000).toISOString()}">${clockTime(item.time, true)}</time>`;
   if (item.kind === "action") {
     const works = live && item.took == null;
@@ -86,7 +87,9 @@ function activityRow(item, live) {
   }
   if (item.kind === "say") return `<li class="say${item.agent ? " by-agent" : ""}">${time}<p>${esc(item.text)}</p></li>`;
   const text = { session: "A session started", "resume-failed": "The previous session could not be continued, so a new one started",
-    wait: `Waits${item.until ? ` until ${when(item.until)}` : ""}${WAIT_REASONS[item.reason] ? `, ${WAIT_REASONS[item.reason]}` : ""}`, "wait-end": "Goes on" }[item.kind];
+    wait: `Waits${item.until ? ` until ${when(item.until)}` : ""}${WAIT_REASONS[item.reason] ? `, ${WAIT_REASONS[item.reason]}` : ""}`,
+    // A wait also ends when the attempt is stopped during it: then nothing comes after it.
+    "wait-end": last && !live ? "Stopped while it waited" : "Goes on" }[item.kind];
   return `<li class="event">${time}<p>${esc(text)}</p></li>`;
 }
 
@@ -95,7 +98,7 @@ function activityRows(activity, most, only = "all") {
   const test = ACTIVITY_FILTERS[only][1];
   const found = [];
   for (let i = activity.items.length - 1; i >= 0 && found.length < most; i--) {
-    if (test(activity.items[i])) found.push([String(i), activityRow(activity.items[i], activity.running)]);
+    if (test(activity.items[i])) found.push([String(i), activityRow(activity.items[i], activity.running, i === activity.items.length - 1)]);
   }
   return found.reverse();
 }
