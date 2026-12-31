@@ -108,8 +108,11 @@ How to write it:
    important is open.
 5. Leave out rules every task gets anyway: working without questions,
    STATE.md, SUMMARY.md, git branches and commits, not weakening tests.
-6. Write in the language of the description. "title": a short imperative
-   title, at most 60 characters, in the same language.
+6. Write the prompt in English, whatever the language of the description is.
+   Only text that the task must quote or produce in another language stays in
+   that language. "title": a short imperative title, at most 60 characters,
+   also in English. Write "questions" in the language of the description: the
+   user reads them.
 """
 
 

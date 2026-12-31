@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The prompt and the title of a task are written in English, whatever language you use: by
+  `/backlog` and from your description in New task. The questions to you stay in your
+  language. Run `claude-backlog install` to update the skill, and restart the service.
 - The cost of a task is right when its session was continued: each attempt counts only what
   it used itself, at the current prices of the models. Before, the earlier cost of the
   session was added again. Attempts that have ended keep the cost that was recorded.

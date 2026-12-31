@@ -39,7 +39,9 @@ next agent session will know, so it must stand on its own.
    the files and folders involved, how the project is built and tested (the
    exact commands), conventions that matter, and anything decided in this
    conversation that is not written down anywhere.
-5. **Write the prompt**, in the language of the conversation, following the
+5. **Write the prompt**, in English whatever the language of the conversation is
+   (the title too; only text that the task must quote or produce in another
+   language stays in that language), following the
    user's prompt template: run `claude-backlog template` and keep its
    headings, replacing every line in angle brackets with real content (or
    deleting it where the template says a section is optional). With the
