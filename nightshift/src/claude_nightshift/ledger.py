@@ -7,8 +7,8 @@ budget (``--spend``), every run with a ``--run-id`` keeps these numbers in a
 shared ledger file:
 
 - its *weight*: the tokens it has used, priced per model in approximate
-  US dollars (replaced by Claude's exact ``total_cost_usd`` when a session
-  ends), and
+  US dollars (replaced by the exact cost, from Claude's own count, when a
+  session ends; see :meth:`Ledger.begin`), and
 - its *spent* share of the weekly pool, in weekly percent, and the part of
   it spent since the last weekly reset (*week_spent*), and
 - its *window_spent* share of the current 5-hour window, in percent of the
@@ -40,6 +40,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import threading
 import time
 
@@ -90,16 +91,50 @@ BREAK_SECONDS = 120
 # Weight is written to the ledger at most this often while tokens stream in.
 FLUSH_SECONDS = 20
 
-# US dollars per million tokens (input, output) by model family. Only the
-# ratios between runs matter; exact prices come from each session's result.
+# US dollars per million tokens: input, cache write for 5 minutes, cache write
+# for 1 hour, cache read, output. From
+# https://platform.claude.com/docs/en/about-claude/pricing. The first version of a
+# family is the newest: it also prices the bare name and versions not listed.
 MODEL_PRICES = {
-    "opus": (5.0, 25.0),
-    "sonnet": (3.0, 15.0),
-    "haiku": (1.0, 5.0),
+    "opus": {
+        "5.6": (4.0, 5.0, 8.0, 0.20, 20.0),
+        "5.5": (4.0, 5.0, 8.0, 0.20, 20.0),
+        "5": (5.0, 6.25, 10.0, 0.50, 25.0),
+        "4.8": (5.0, 6.25, 10.0, 0.50, 25.0),
+        "4.7": (5.0, 6.25, 10.0, 0.50, 25.0),
+        "4.6": (5.0, 6.25, 10.0, 0.50, 25.0),
+        "4.5": (5.0, 6.25, 10.0, 0.50, 25.0),
+    },
+    "sonnet": {
+        "5.6": (2.0, 2.50, 4.0, 0.10, 10.0),
+        "5.5": (2.0, 2.50, 4.0, 0.10, 10.0),
+        "5": (2.0, 2.50, 4.0, 0.20, 10.0),
+        "4.6": (3.0, 3.75, 6.0, 0.30, 15.0),
+        "4.5": (3.0, 3.75, 6.0, 0.30, 15.0),
+    },
+    "haiku": {
+        "5.5": (0.10, 0.125, 0.20, 0.01, 0.50),
+        "4.5": (1.0, 1.25, 2.0, 0.10, 5.0),
+    },
+    "fable": {
+        "5.2": (8.0, 10.0, 16.0, 0.20, 40.0),
+        "5.1": (10.0, 12.50, 20.0, 0.25, 50.0),
+        "5": (10.0, 12.50, 20.0, 1.0, 50.0),
+    },
 }
-DEFAULT_PRICE = MODEL_PRICES["sonnet"]
-CACHE_WRITE_FACTOR = 1.25
-CACHE_READ_FACTOR = 0.1
+# Prices of a request whose whole prompt (cached or not) has more tokens than this.
+LONG_PROMPT_PRICES = {
+    ("haiku", "5.5"): (100_000, (0.50, 0.625, 1.0, 0.05, 2.50)),
+}
+# Codex names no model. Its weight only compares Codex runs with each other, so this
+# must stay as it is, or new runs no longer compare with recorded ones.
+CODEX_PRICES = (3.0, 3.75, 6.0, 0.30, 15.0)
+DEFAULT_FAMILY = "sonnet"  # for a name of no known family
+
+# "claude-opus-5-6", "claude-haiku-4-5-20251001", "opus": the family and, if it is
+# there, the version, but not the date.
+_MODEL_RE = re.compile("(" + "|".join(MODEL_PRICES) + ")"
+                       r"(?:-(\d{1,2})(?:[-.](\d{1,2}))?(?!\d))?")
 
 
 def ledger_path(agent=None) -> str:
@@ -112,25 +147,50 @@ def ledger_path(agent=None) -> str:
     return pool_path(base, agent)
 
 
+def _prices(model, prompt_tokens) -> tuple:
+    """The prices of ``model`` for a request with ``prompt_tokens`` in all."""
+    name = (model or "").lower()
+    if name == "codex":
+        return CODEX_PRICES
+    found = _MODEL_RE.search(name)
+    family = found[1] if found else DEFAULT_FAMILY
+    version = ".".join(filter(None, found.groups()[1:])) if found else ""
+    versions = MODEL_PRICES[family]
+    if version not in versions:
+        version = next(iter(versions))
+    limit, long_prices = LONG_PROMPT_PRICES.get((family, version), (None, None))
+    if limit is not None and prompt_tokens > limit:
+        return long_prices
+    return versions[version]
+
+
 def message_cost(model, usage) -> float:
     """Approximate cost in US dollars of one assistant message's ``usage``."""
-    name = (model or "").lower()
-    price_in, price_out = next(
-        (p for family, p in MODEL_PRICES.items() if family in name), DEFAULT_PRICE
-    )
+    usage = usage if isinstance(usage, dict) else {}
+    split = usage.get("cache_creation")
+    split = split if isinstance(split, dict) else {}
 
-    def tokens(key):
+    def tokens(key, source=usage):
         try:
-            return float((usage or {}).get(key) or 0)
+            return float(source.get(key) or 0)
         except (TypeError, ValueError):
             return 0.0
 
-    cost_in = (
-        tokens("input_tokens")
-        + tokens("cache_creation_input_tokens") * CACHE_WRITE_FACTOR
-        + tokens("cache_read_input_tokens") * CACHE_READ_FACTOR
-    ) * price_in
-    return (cost_in + tokens("output_tokens") * price_out) / 1e6
+    fresh, read = tokens("input_tokens"), tokens("cache_read_input_tokens")
+    hour = tokens("ephemeral_1h_input_tokens", split)
+    # What the split does not name, or all without a split, was for 5 minutes.
+    minutes = max(tokens("ephemeral_5m_input_tokens", split),
+                  tokens("cache_creation_input_tokens") - hour)
+    counts = (fresh, minutes, hour, read, tokens("output_tokens"))
+    prices = _prices(model, fresh + minutes + hour + read)
+    return sum(n * price for n, price in zip(counts, prices, strict=True)) / 1e6
+
+
+def _saved_cost(session_id) -> float | None:
+    """The agent's own count of what the conversation has cost, or None."""
+    from claude_nightshift import agents
+
+    return agents.current().saved_cost(session_id)
 
 
 def _pid_alive(pid) -> bool:
@@ -475,6 +535,13 @@ class Ledger:
         self._lock = threading.Lock()
         self._base = 0.0  # weight of the sessions that have ended
         self._messages = {}  # message id -> cost, for the session running now
+        # Of the session running now: its id, whether it continues an earlier one,
+        # and Claude's count of the cost when it began (None: not known) and last.
+        self._session_id = None
+        self._resumed = False
+        self._cost_before = 0.0
+        self._cost_now = None
+        self._costs = {}  # session id -> Claude's count, when nothing came after it
         self._flushed_at = 0.0
         self.cap = None
         self.model = None  # what the sessions reported
@@ -567,12 +634,16 @@ class Ledger:
         """:func:`week_summary` of the ledger as it is now."""
         return week_summary(_load(self.path), self.clock())
 
-    def session(self, active) -> None:
-        """Mark the start or the end of a Claude session."""
-        if not active:
-            # The exact cost, when known, has replaced the estimates already.
-            self._base += sum(self._messages.values())
-            self._messages = {}
+    def session(self, active, resumed=False) -> None:
+        """Mark the start or the end of a Claude session. ``resumed``: it
+        continues an earlier one, so Claude's count of its cost goes on too."""
+        if active:
+            self._session_id = None
+            self._resumed = resumed
+            self._cost_before = None if resumed else 0.0
+            self._cost_now = None
+        else:
+            self._session_over()
 
         def change(data, run):
             if active and not run.get("active"):
@@ -582,6 +653,49 @@ class Ledger:
             run["active"] = active
 
         self._safe_update(change)
+
+    def begin(self, session_id) -> None:
+        """The id of the session that is starting; repeats are ignored.
+
+        Claude restores the cost of a conversation when it is resumed, so
+        ``total_cost_usd`` covers all of it since its first start, also what
+        earlier runs used. Only the difference to the count from before this
+        session is this run's: the one Claude saved in the conversation, else
+        the one this run saw last. With neither, the estimates stay.
+        """
+        if not session_id or self._session_id:
+            return
+        self._session_id = session_id
+        seen = self._costs.pop(session_id, None)
+        saved = _saved_cost(session_id)
+        if saved is not None:
+            self._cost_before = saved
+        elif self._resumed:
+            self._cost_before = seen
+
+    def _session_over(self) -> None:
+        """Add the session to the weight, with its exact cost when Claude saved it:
+        a session that was stopped sends no result, but saves its count."""
+        if self._session_id:
+            saved = _saved_cost(self._session_id)
+            if saved is not None and saved > (self._cost_now or self._cost_before or 0.0):
+                self._count(saved)
+        self._base += sum(self._messages.values())
+        self._messages = {}
+        self._session_id = None
+
+    def _count(self, cost) -> None:
+        """Claude's count of the conversation's cost is now ``cost``: what it rose
+        by in this session replaces the estimates."""
+        self._cost_now = cost
+        if self._session_id:
+            self._costs[self._session_id] = cost
+        if self._cost_before is None:
+            # The estimates stay for what came so far; from here on it is exact.
+            self._base += sum(self._messages.values())
+            self._cost_before = cost
+        if cost >= self._cost_before:
+            self._messages = {"result": cost - self._cost_before}
 
     def set_model(self, model) -> None:
         """The model a session says it runs on; written with the next update."""
@@ -596,18 +710,21 @@ class Ledger:
         key = message.get("id") or f"anon-{len(self._messages)}"
         cost = message_cost(message.get("model"), usage)
         self._messages[key] = max(cost, self._messages.get(key, 0.0))
+        self._costs.pop(self._session_id, None)  # no longer all of its cost
         if self.clock() - self._flushed_at >= FLUSH_SECONDS:
             self._flushed_at = self.clock()
             self._safe_update(lambda data, run: None)
 
     def result(self, result) -> None:
-        """A session's result: its exact cost replaces the estimates."""
+        """A session's result: its exact cost replaces the estimates. There can be
+        several in one session, also one at its start with only the restored cost."""
         try:
             cost = float(result.get("total_cost_usd"))
         except (TypeError, ValueError):
             return
         if cost > 0:
-            self._messages = {"result": cost}
+            self.begin(result.get("session_id"))
+            self._count(cost)
 
     def observe(self, usage) -> float:
         """Take a usage reading into account. Returns this run's spend so far."""

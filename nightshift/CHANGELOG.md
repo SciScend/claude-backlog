@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `weight` in `--runs-json` is only what the run itself used. Claude restores the cost of
+  a session that is resumed, and nightshift counted all of it again, for each session of
+  a run and also what earlier runs had used. A session that was stopped now has its exact
+  cost too, when Claude saved it. `spent` and `window_spent` of runs that worked at the
+  same time are split by the weight, so they are right again as well.
+- New prices for the tokens: per version of a model, with Fable, one-hour cache writes and
+  the long prompts of Haiku 5.5. The figure for Codex is worked out as before.
 - Protocol 11: `--reminder-file FILE` gives Claude the text of FILE each time a session is
   continued or its context was compacted, for rules that it can lose. It has no effect
   for Codex.

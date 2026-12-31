@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from claude_nightshift import cli, control, runner
+from claude_nightshift import agents, cli, control, runner
 from claude_nightshift import ledger as ledger_module
 from claude_nightshift.budget import Budget, spend_arg
 from claude_nightshift.ledger import (
@@ -53,13 +53,66 @@ def test_spend_arg():
             spend_arg(bad)
 
 
-def test_message_cost_is_priced_by_model():
-    usage = {"input_tokens": 1_000_000, "output_tokens": 1_000_000,
-             "cache_read_input_tokens": 1_000_000}
-    assert message_cost("claude-opus-5-5", usage) == pytest.approx(5 + 25 + 0.5)
-    assert message_cost("claude-haiku-5-5", usage) == pytest.approx(1 + 5 + 0.1)
-    # An unknown family is priced like the middle one.
-    assert message_cost("something-new", usage) == message_cost("claude-sonnet-5", usage)
+M = 1_000_000
+
+
+@pytest.mark.parametrize("model, prices", [
+    ("claude-opus-5-6", (4, 5, 8, 0.20, 20)),
+    ("claude-opus-5-5", (4, 5, 8, 0.20, 20)),
+    ("claude-opus-5-20260101", (5, 6.25, 10, 0.50, 25)),
+    ("claude-opus-4-5-20251101", (5, 6.25, 10, 0.50, 25)),
+    ("claude-sonnet-5-6", (2, 2.50, 4, 0.10, 10)),
+    ("claude-sonnet-5", (2, 2.50, 4, 0.20, 10)),
+    ("claude-sonnet-4-6", (3, 3.75, 6, 0.30, 15)),
+    ("claude-fable-5-2", (8, 10, 16, 0.20, 40)),
+    ("claude-fable-5-1", (10, 12.50, 20, 0.25, 50)),
+    ("claude-fable-5", (10, 12.50, 20, 1, 50)),
+    ("claude-haiku-4-5-20251001", (1, 1.25, 2, 0.10, 5)),
+    # The newest version prices the bare name, and versions that are not listed.
+    ("opus", (4, 5, 8, 0.20, 20)),
+    ("claude-opus-9-1", (4, 5, 8, 0.20, 20)),
+    ("claude-opus-5-6[1m]", (4, 5, 8, 0.20, 20)),
+    ("something-new", (2, 2.50, 4, 0.10, 10)),
+    (None, (2, 2.50, 4, 0.10, 10)),
+    ("codex", (3, 3.75, 6, 0.30, 15)),
+])
+def test_a_message_is_priced_by_its_model(model, prices):
+    usages = (
+        {"input_tokens": M},
+        {"cache_creation_input_tokens": M,
+         "cache_creation": {"ephemeral_5m_input_tokens": M}},
+        {"cache_creation_input_tokens": M,
+         "cache_creation": {"ephemeral_1h_input_tokens": M}},
+        {"cache_read_input_tokens": M},
+        {"output_tokens": M},
+    )
+    assert tuple(message_cost(model, u) for u in usages) == pytest.approx(prices)
+
+
+def test_cache_writes_are_for_five_minutes_unless_it_is_said():
+    total = {"cache_creation_input_tokens": M}
+    assert message_cost("opus", total) == pytest.approx(5)
+    assert message_cost("opus", {**total, "cache_creation": None}) == pytest.approx(5)
+    both = {**total, "cache_creation": {"ephemeral_1h_input_tokens": M / 2,
+                                        "ephemeral_5m_input_tokens": M / 2}}
+    assert message_cost("opus", both) == pytest.approx(4 + 2.5)
+    part = {**total, "cache_creation": {"ephemeral_1h_input_tokens": M / 2}}
+    assert message_cost("opus", part) == pytest.approx(4 + 2.5)
+
+
+def test_a_long_prompt_costs_haiku_more():
+    usage = {"input_tokens": 40_000, "cache_read_input_tokens": 30_000,
+             "cache_creation_input_tokens": 30_000, "output_tokens": 1000}
+    short = (40_000 * 0.10 + 30_000 * 0.01 + 30_000 * 0.125 + 1000 * 0.50) / M
+    assert message_cost("claude-haiku-5-5", usage) == pytest.approx(short)
+    usage["input_tokens"] += 1
+    long = (40_001 * 0.50 + 30_000 * 0.05 + 30_000 * 0.625 + 1000 * 2.50) / M
+    assert message_cost("claude-haiku-5-5", usage) == pytest.approx(long)
+
+
+def test_a_message_without_usable_figures_costs_nothing():
+    assert message_cost("opus", None) == 0
+    assert message_cost("opus", {"input_tokens": "x", "cache_creation": 3}) == 0
 
 
 def test_a_rise_is_split_by_the_weight_each_run_gained():
@@ -93,6 +146,131 @@ def test_the_result_cost_replaces_the_estimates():
     a.result({"total_cost_usd": 2.5})
     a.session(False)
     assert a.weight == 2.5
+
+
+# --- the cost of a conversation that is resumed ---
+
+
+def save_cost(cost, session_id="s-1"):
+    """What Claude Code adds to a conversation's file when a session ends."""
+    folder = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "projects", "-work")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, session_id + ".jsonl"), "a") as f:
+        for line in ({"type": "cost-state", "sessionId": session_id, "totalCostUSD": cost},
+                     # Only a text about such a line.
+                     {"type": "user", "text": '{"type":"cost-state","totalCostUSD":9999}'}):
+            f.write(json.dumps(line, separators=(",", ":")) + "\n")
+
+
+def work(ledger, resumed, result=None, saved=None, output=100_000, session_id="s-1"):
+    """One session: a message, then its result and what Claude saves, if any."""
+    ledger.session(True, resumed=resumed)
+    ledger.begin(session_id)
+    ledger.message(message(f"m{time.monotonic()}", output))
+    if result is not None:
+        ledger.result({"total_cost_usd": result, "session_id": session_id})
+    if saved is not None:
+        save_cost(saved, session_id)
+    ledger.session(False)
+
+
+ESTIMATE = message_cost("claude-sonnet-5-5", {"output_tokens": 100_000})
+
+
+def test_a_resumed_session_adds_only_what_the_cost_rose_by():
+    save_cost(24.0)
+    save_cost(169.43)
+    a = Ledger("a")
+    a.start()
+    work(a, resumed=True, result=172.70, saved=172.70)
+    assert a.weight == pytest.approx(3.27)
+    work(a, resumed=True, result=191.49, saved=191.49)
+    assert a.weight == pytest.approx(22.06)
+    assert read_runs()["a"]["weight"] == pytest.approx(22.06)
+
+
+def test_a_session_that_was_stopped_counts_with_the_cost_claude_saved():
+    a = Ledger("a")
+    a.start()
+    work(a, resumed=False, saved=5.0)
+    assert a.weight == pytest.approx(5)
+    work(a, resumed=True, saved=7.5)
+    assert a.weight == pytest.approx(7.5)
+
+
+def test_a_killed_session_keeps_its_estimate_and_is_not_counted_twice():
+    save_cost(10.0)
+    a = Ledger("a")
+    a.start()
+    work(a, resumed=True)  # killed: nothing was saved, so Claude goes on from 10
+    assert a.weight == pytest.approx(ESTIMATE)
+    work(a, resumed=True, result=12.0, saved=12.0)
+    assert a.weight == pytest.approx(ESTIMATE + 2)
+
+
+def test_the_restored_cost_at_the_start_of_a_session_is_not_this_runs():
+    """Claude can begin a resumed session with a result of 0 turns."""
+    save_cost(50.0)
+    a = Ledger("a")
+    a.start()
+    a.session(True, resumed=True)
+    a.begin("s-1")
+    a.result({"total_cost_usd": 50.0, "session_id": "s-1"})
+    assert a.weight == 0
+    a.message(message("m1", 100_000))
+    assert a.weight == pytest.approx(ESTIMATE)
+    a.result({"total_cost_usd": 53.0, "session_id": "s-1"})
+    a.session(False)
+    assert a.weight == pytest.approx(3)
+
+
+def test_without_a_saved_cost_the_count_this_run_saw_last_is_used():
+    a = Ledger("a")
+    a.start()
+    work(a, resumed=False, result=4.0)
+    work(a, resumed=True, result=6.0)
+    assert a.weight == pytest.approx(6)
+    work(a, resumed=True)  # stopped: from here on the count is not known
+    work(a, resumed=True, result=9.0)
+    assert a.weight == pytest.approx(6 + 2 * ESTIMATE)
+
+
+def test_when_the_earlier_cost_is_not_known_the_estimate_stays():
+    a = Ledger("a")
+    a.start()
+    a.session(True, resumed=True)
+    a.message(message("m1", 100_000))
+    a.result({"total_cost_usd": 100.0, "session_id": "s-1"})
+    assert a.weight == pytest.approx(ESTIMATE)
+    a.message(message("m2", 100_000))
+    a.result({"total_cost_usd": 102.5, "session_id": "s-1"})  # known from here on
+    a.session(False)
+    assert a.weight == pytest.approx(ESTIMATE + 2.5)
+
+
+def test_a_fresh_session_after_a_resumed_one_counts_in_full():
+    """As after a resume that fails, or with a compressed context."""
+    save_cost(100.0, "old")
+    a = Ledger("a")
+    a.start()
+    a.session(True, resumed=True)
+    a.result({"total_cost_usd": 0, "session_id": "old"})  # no such conversation
+    a.session(False)
+    assert a.weight == 0
+    work(a, resumed=False, result=3.0, saved=3.0, session_id="new")
+    assert a.weight == pytest.approx(3)
+
+
+@pytest.mark.parametrize("text", [
+    "", '{"type":"cost-state","totalCos', '{"type":"cost-state"}\n',
+    '{"type":"cost-state","totalCostUSD":"x"}\n', '{"type":"user"}\n'])
+def test_a_saved_cost_that_cannot_be_read_is_not_known(text):
+    folder = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "projects", "-work")
+    os.makedirs(folder)
+    with open(os.path.join(folder, "s-1.jsonl"), "w") as f:
+        f.write(text)
+    assert agents.get("claude").saved_cost("s-1") is None
+    assert agents.get("claude").saved_cost("other") is None
 
 
 def test_without_weight_the_rise_goes_to_the_runs_in_a_session():

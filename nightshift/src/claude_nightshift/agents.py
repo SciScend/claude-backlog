@@ -9,7 +9,9 @@ per agent (``--agent``, design section 15).
 
 from __future__ import annotations
 
+import glob
 import json
+import mmap
 import os
 import shlex
 import shutil
@@ -106,6 +108,39 @@ class ClaudeAgent:
             return cmd, None
         return [*cmd[:idx], *cmd[idx + 1:]], cmd[idx]
 
+    def resumes(self, cmd):
+        """Does ``cmd`` continue an earlier conversation?"""
+        return any(arg in ("-c", "--continue", "-r", "--resume")
+                   or arg.startswith("--resume=") for arg in cmd)
+
+    def saved_cost(self, session_id):
+        """What the conversation has cost since its first start, in US dollars, as
+        Claude Code saved it when its last session ended; it goes on from there when
+        the conversation is resumed. None when it is not known.
+
+        It is the last ``cost-state`` line of the conversation's file. The format
+        is not documented, so anything unexpected is None.
+        """
+        root = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+        paths = glob.glob(os.path.join(glob.escape(root), "projects", "*",
+                                       glob.escape(str(session_id)) + ".jsonl"))
+        try:
+            with open(max(paths, key=os.path.getmtime), "rb") as f, mmap.mmap(
+                    f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+                # From the end, as the file can have hundreds of MB. In a text the
+                # quotes would be escaped, so this finds only a line of that type.
+                at = data.rfind(b'"type":"cost-state"')
+                if at < 0:
+                    return None
+                end = data.find(b"\n", at)
+                line = data[data.rfind(b"\n", 0, at) + 1:end if end >= 0 else len(data)]
+            cost = json.loads(line).get("totalCostUSD")
+        except (OSError, ValueError, AttributeError):
+            return None  # no such file, an empty one, or half a line
+        if isinstance(cost, bool) or not isinstance(cost, (int, float)):
+            return None
+        return float(cost) if 0 <= cost < float("inf") else None
+
 
 class CodexAgent:
     """OpenAI's Codex CLI: ``codex exec --json ... PROMPT``.
@@ -169,6 +204,14 @@ class CodexAgent:
         if idx is None:
             return cmd, None
         return [*cmd[:idx], "-"], cmd[idx]
+
+    def resumes(self, cmd):
+        """As for Claude."""
+        return "resume" in cmd
+
+    def saved_cost(self, session_id):
+        """Codex gives only tokens, and those of each turn."""
+        return None
 
 
 _ADAPTERS = {"claude": ClaudeAgent(), "codex": CodexAgent()}

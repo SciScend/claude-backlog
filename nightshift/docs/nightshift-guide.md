@@ -249,7 +249,7 @@ A finished run is forgotten after 7 days. For a history of your own,
 |---|---|
 | `spent`, `week_spent` | Percent of the week: in all, and since the last weekly reset. |
 | `window_total`, `window_spent` | Percent of the 5-hour windows: added up over all the run worked in, and in the current one. `window_total` is `null` for a run from before it was kept. |
-| `weight` | Its tokens priced in US dollars, Claude's exact cost for sessions that ended by themselves. For Codex it only compares Codex runs with each other. |
+| `weight` | Its tokens priced in US dollars: Claude's own count when it is known, which for a resumed session is what it rose by, else an estimate from the tokens. For Codex it only compares Codex runs with each other. |
 | `model` | The model its sessions reported, or `null` (always for Codex). |
 | `windows` | The 5-hour windows it counted (`-w`). |
 

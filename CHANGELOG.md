@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The cost of a task is right when its session was continued: each attempt counts only what
+  it used itself, at the current prices of the models. Before, the earlier cost of the
+  session was added again. Attempts that have ended keep the cost that was recorded.
 - Messages on your phone, through ntfy: when a task is finished, needs attention, asks you
   something, waits because of a limit or goes on again, when the 5 hours or the week come
   near what is kept for you (10% and 5% before the tasks stop, or as you set it) or reach it, and when the queue stops. Settings

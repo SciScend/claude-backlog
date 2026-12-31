@@ -143,7 +143,8 @@ run:
 - `spent`: its percent of the week; `window_total`: its percent of the 5-hour
   windows, added up over all it worked in (`window_spent` is the current one
   only);
-- `weight`: its tokens priced in US dollars (for Codex only a measure to
+- `weight`: its tokens priced in US dollars, only what this run used, also when
+  it continued a session of an earlier run (for Codex only a measure to
   compare Codex runs with);
 - `model`: the model its sessions reported, or `null` (always for Codex).
 

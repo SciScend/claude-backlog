@@ -745,7 +745,7 @@ def run(
         events.emit("session")
         ledger = budget.ledger
         if ledger:
-            ledger.session(True)
+            ledger.session(True, resumed=agents.current().resumes(cmd))
         budget.session_begins(usage)
         seconds = None
         try:

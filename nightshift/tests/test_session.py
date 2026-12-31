@@ -194,3 +194,19 @@ def test_the_model_a_session_reports_goes_into_the_ledger():
     run_session(stream(init, other, result(1)), ledger=ledger)
     ledger.finish()
     assert read_runs()["t-1"]["model"] == "claude-opus-5-6"
+
+
+def test_a_resumed_stream_counts_from_the_cost_saved_before_it(tmp_path):
+    folder = tmp_path / "claude-config" / "projects" / "-work"
+    folder.mkdir(parents=True)
+    (folder / "s.jsonl").write_text('{"type":"cost-state","totalCostUSD":169.5}\n')
+    ledger = Ledger("t-1")
+    ledger.start()
+    ledger.session(True, resumed=True)
+    init = {"type": "system", "subtype": "init", "model": "claude-opus-5-6",
+            "session_id": "s"}
+    end = {"type": "result", "subtype": "success", "session_id": "s",
+           "total_cost_usd": 172.0}
+    run_session(stream(init, end), ledger=ledger)
+    ledger.session(False)
+    assert ledger.weight == pytest.approx(2.5)

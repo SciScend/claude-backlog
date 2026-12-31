@@ -504,6 +504,7 @@ def _read_output(proc, session, collected, structured, ledger) -> None:
 
         if etype == "system" and event.get("subtype") == "init" and ledger:
             ledger.set_model(event.get("model"))
+            ledger.begin(event.get("session_id"))
 
         if etype == "result":
             session.result = event

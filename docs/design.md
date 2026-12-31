@@ -2272,7 +2272,7 @@ All values are numbers, ids and codes.
 
 | Column | Meaning |
 |---|---|
-| `weight` | its tokens priced in US dollars; Claude's exact cost for every session that ended by itself |
+| `weight` | its tokens priced in US dollars, only of this attempt ("What the weight is", below) |
 | `spent` | weekly percent (as before) |
 | `window_spent` | 5-hour percent, summed over all windows it worked in, so it can be above 100 |
 | `worked` | seconds it worked, without the waits. Empty when that is not known: no events were recorded, or the computer slept during the attempt. An attempt from before waits were recorded has none |
@@ -2283,6 +2283,24 @@ start. It worked, and ended, when the service last saw its agent work or wait
 (`activity`, below); if that never happened, at the last event of its events file, or
 else at its start. Until 2026-12-24 its end was the time of the restart. Deleting
 a task still deletes its attempts; the windows stay.
+
+**What the weight is.** nightshift adds up the sessions of the attempt:
+
+- Claude's own count of the cost (`total_cost_usd` in a result) replaces the
+  estimate. It goes on when a session is resumed, over all attempts since the
+  conversation began, so a session counts with what it rose by. The count from
+  before is the last `cost-state` line in the conversation's file, which Claude Code
+  writes when a session ends and restores from; without one, the last count that this
+  run saw, if nothing came after it. A fresh session starts at 0.
+- A session that was stopped sends no result. The `cost-state` it saved gives its cost.
+- With none of these, as while a session runs or when it was killed, the weight is an
+  estimate: the messages of the stream at the prices in nightshift's `ledger.py`. It
+  is mostly too low, because the calls that compact the context are not in the stream.
+- The `cost-state` line is not documented. If it goes away, stopped sessions and the
+  first resumed session of an attempt fall back to estimates.
+
+Until the end of December 2026 the earlier cost was not taken off: an older attempt
+that resumed a session can have the cost of earlier sessions in its weight.
 
 **Per 5-hour window and agent**, in `windows`, one row for each window in
 which the queue ran for that agent: a task of the agent ran, or the queue

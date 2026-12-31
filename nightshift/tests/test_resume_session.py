@@ -5,8 +5,9 @@ import time
 
 import pytest
 
-from claude_nightshift import cli, control, runner, session
+from claude_nightshift import agents, cli, control, runner, session
 from claude_nightshift.budget import FIVE_HOURS, Budget
+from claude_nightshift.ledger import Ledger
 from claude_nightshift.runner import INTERRUPTED_PROMPT, SKIP_PERMISSIONS_FLAG, Outcome, run
 from claude_nightshift.session import SessionResult, run_session, set_session_file
 from claude_nightshift.status import status_instruction
@@ -90,6 +91,31 @@ def test_the_first_command_resumes_the_given_session(monkeypatch):
         ["claude", SKIP_PERMISSIONS_FLAG, *STREAM, "--resume", "sess-1",
          "-p", "continue" + status_instruction()],
     ]
+
+
+def test_the_ledger_is_told_which_sessions_go_on_with_an_earlier_one(monkeypatch):
+    """The resume fails, so the task starts afresh, meets the limit and goes on."""
+    Script(monkeypatch, [usage(), usage(), usage()],
+           [resume_not_found(), limited(), done()])
+    seen = []
+    monkeypatch.setattr(Ledger, "session", lambda self, active, resumed=False:
+                        seen.append(resumed) if active else None)
+    ledger = Ledger("r")
+    ledger.start()
+    assert run(["claude", "-p", "do it"], Budget(70.0, ledger=ledger),
+               base_flags=STREAM, resume_session="gone-1") == Outcome.COMPLETED
+    assert seen == [True, False, True]
+
+
+@pytest.mark.parametrize("agent, cmd, resumes", [
+    ("claude", ["claude", "-p", "do it"], False),
+    ("claude", ["claude", "-c", "-p", "do it"], True),
+    ("claude", ["claude", "--resume=x", "-p", "do it"], True),
+    ("codex", ["codex", "exec", "-c", "a=b", "do it"], False),
+    ("codex", ["codex", "exec", "-c", "a=b", "resume", "--last", "do it"], True),
+])
+def test_an_agent_knows_a_command_that_continues(agent, cmd, resumes):
+    assert agents.get(agent).resumes(cmd) is resumes
 
 
 def test_cli_passes_the_session_and_builds_the_resume_command(monkeypatch):
