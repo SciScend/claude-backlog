@@ -472,7 +472,8 @@ def print_usage_json(args) -> int:
         elif usage_error():
             error = f"usage could not be read: {usage_error()}"
         print(json.dumps({"error": error, "agent": agents.current_name(),
-                          "requested": requested}))
+                          "requested": requested,
+                          "unreachable": requested and usage_unreachable()}))
         return int(Outcome.USAGE_UNKNOWN)
     budget = Budget(args.threshold, reserve=args.reserve, ledger=ledger,
                     keep=args.keep, keep_since=args.keep_since,

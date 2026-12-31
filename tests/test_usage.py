@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -332,3 +333,112 @@ def test_a_reading_from_a_wrong_clock_does_not_stay(board):
     board.cache.value = {**board.read, "weekly_at": board.now + 86400}
     board.last = board.reading(25, weekly=94.0)
     assert board.look()["usage"]["weekly_pct"] == 94.0
+
+
+# --- without a network ------------------------------------------------------------
+
+
+NO_ANSWER = {"error": "no answer", "requested": True, "unreachable": True}
+
+
+def wait_for_retry(cache):
+    end = time.monotonic() + 5
+    while cache._retrying and time.monotonic() < end:
+        time.sleep(0.01)
+    assert not cache._retrying
+
+
+def go_offline(board):
+    board.read = NO_ANSWER
+    board.now += 301
+    assert board.cache.get()["error"] == "no answer"
+    board.calls.clear()
+
+
+def test_without_an_answer_it_is_asked_again_every_minute(board):
+    go_offline(board)
+    board.now += 30
+    board.cache.get()
+    assert board.calls == []
+    for _ in range(2):  # it goes on for as long as there is no answer
+        board.now += 60
+        board.cache.get()
+        wait_for_retry(board.cache)
+    assert len(board.calls) == 2
+    board.now += 60
+    board.read = board.reading(0, weekly=94.0)
+    version = board.cache.version
+    board.cache.get()
+    wait_for_retry(board.cache)
+    assert board.cache.version > version, "an open page hears of it"
+    state = board.cache.get()
+    assert (state["usage"]["weekly_pct"], state["error"]) == (94.0, None)
+    board.calls.clear()
+    board.now += 60
+    board.cache.get()
+    assert board.calls == [], "and then as seldom as before"
+
+
+def test_another_error_is_not_asked_again_sooner(board):
+    board.read = {"error": "rate limited", "requested": True, "unreachable": False}
+    board.now += 301
+    board.cache.get()
+    board.calls.clear()
+    board.now += 60
+    board.cache.get()
+    assert board.calls == []
+
+
+@pytest.fixture
+def slow(board, monkeypatch):
+    """The next request waits for ``slow.answer``."""
+    go_offline(board)
+    board.asked, board.answer = threading.Event(), threading.Event()
+    run = board.run
+
+    def wait(command, **kwargs):
+        if "never" not in command and not board.asked.is_set():
+            answer = board.read
+            board.asked.set()
+            assert board.answer.wait(5)
+            return subprocess.CompletedProcess(command, 5, json.dumps(answer), "")
+        return run(command, **kwargs)
+
+    monkeypatch.setattr(usage.subprocess, "run", wait)
+    board.now += 60
+    yield board
+    board.answer.set()
+
+
+def test_the_page_does_not_wait_for_the_retry(slow):
+    state = slow.cache.get()
+    assert slow.asked.wait(5)
+    assert (state["usage"]["weekly_pct"], state["error"]) == (93.0, "no answer")
+    slow.now += 60
+    slow.cache.get()
+    assert slow.calls == [], "one at a time"
+    slow.answer.set()
+    wait_for_retry(slow.cache)
+
+
+def test_a_late_retry_does_not_replace_what_was_read_since(slow):
+    slow.cache.get()
+    assert slow.asked.wait(5)
+    slow.read = slow.reading(1, weekly=95.0)
+    slow.now += 1
+    slow.cache.expire()  # as when "keep for me" changes: this one waits
+    assert slow.cache.get()["error"] is None
+    slow.answer.set()
+    wait_for_retry(slow.cache)
+    state = slow.cache.get()
+    assert (state["usage"]["weekly_pct"], state["error"]) == (95.0, None)
+
+
+def test_a_late_retry_does_not_hide_what_a_run_has_read(slow):
+    slow.cache.get()
+    assert slow.asked.wait(5)
+    slow.last = slow.reading(25, weekly=95.0)
+    assert slow.look()["error"] is None
+    slow.answer.set()
+    wait_for_retry(slow.cache)
+    assert slow.cache.get()["error"] is None

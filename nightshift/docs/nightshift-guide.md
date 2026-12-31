@@ -306,7 +306,9 @@ claude-nightshift -t 95 --reserve 50 --run-id api-1 --task-key api \
 
 `--usage-json` also says when each figure was read (`weekly_at`,
 `five_hour_at`) and whether this call asked for the usage (`requested`, also in
-the answer of a failed call). `--usage-request` says whether it may ask:
+the answer of a failed call). A failed call also says whether it asked and got no
+answer (`unreachable`), as without a network: then it is worth asking again soon.
+`--usage-request` says whether it may ask:
 
 - `always` (default): yes, unless a run read it within `--usage-max-age`. The
   answer goes into the ledger for the runs.

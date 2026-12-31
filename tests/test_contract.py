@@ -16,7 +16,7 @@ from test_runner import FakeInhibitor
 
 
 def test_both_speak_the_same_protocol():
-    assert usage.PROTOCOL == events.PROTOCOL == 11
+    assert usage.PROTOCOL == events.PROTOCOL == 12
 
 
 def test_the_real_nightshift_belongs_with_this_board():

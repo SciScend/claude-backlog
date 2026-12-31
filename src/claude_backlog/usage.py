@@ -33,7 +33,7 @@ def nightshift_command() -> list[str]:
 # The protocol of nightshift's options, exit codes, files and JSON output
 # that this board is written for (claude_nightshift.events.PROTOCOL). Both
 # packages raise it together (design section 2, "The contract").
-PROTOCOL = 11
+PROTOCOL = 12
 
 
 class NoAnswer(RuntimeError):
@@ -293,9 +293,13 @@ class RunsCache:
 class UsageCache:
     """Reads usage at most every ``max_age`` seconds. ``look`` takes over what the
     runs have read since, without a request. ``version`` changes when either
-    brought something."""
+    brought something.
+
+    After an attempt that got no answer (no network) it tries again every
+    ``RETRY_EVERY`` seconds, in the background: ``get`` does not wait for it."""
 
     LOOK_EVERY = 20
+    RETRY_EVERY = 50  # an open page asks once a minute: each time it does
 
     def __init__(self, max_age=300, extra_args=None):
         self.max_age = max_age
@@ -307,6 +311,8 @@ class UsageCache:
         self.error = None
         self.read_at = 0.0  # when it was last tried
         self.looked_at = 0.0
+        self.unreachable = False  # the last attempt got no answer
+        self._retrying = False
         self.version = 0
         self._lock = threading.Lock()
 
@@ -314,9 +320,13 @@ class UsageCache:
         with self._lock:
             now = time.time()
             # A time still to come is from when the clock was wrong.
-            fresh = 0 <= now - self.read_at <= self.max_age
+            max_age = self.RETRY_EVERY if self.unreachable else self.max_age
+            fresh = 0 <= now - self.read_at <= max_age
             if not fresh or self._changed(now):
-                self._read()
+                if self.unreachable and self.read_at:  # 0: expired, so wait for it
+                    self._start_retry(now)
+                else:
+                    self._read()
             return {"usage": self.value, "error": self.error, "read_at": self.read_at,
                     "value_at": self.value_at}
 
@@ -346,27 +356,58 @@ class UsageCache:
 
     def _read(self) -> None:
         self.read_at = time.time()
-        self.version += 1
+        self._take(*self._ask(self.extra_args()))
+
+    def _start_retry(self, now) -> None:
+        if self._retrying:
+            return
+        # Here, because they come from the database, whose connections are per thread.
+        args = self.extra_args()
+        self._retrying = True
+        self.read_at = now
+        threading.Thread(target=self._retry, args=(now, args),
+                         name="usage-retry", daemon=True).start()
+
+    def _retry(self, started, args) -> None:
+        """Ask without the lock, so that nobody waits for the answer."""
+        try:
+            data, error = self._ask(args)
+            with self._lock:
+                # Not when it was read, or has expired, in the meantime; and a run may
+                # have read the figures while this got no answer.
+                if self.read_at == started and not (
+                        error and (self.value_at or 0) > started):
+                    self._take(data, error)
+        finally:
+            self._retrying = False
+
+    @staticmethod
+    def _ask(args) -> tuple[dict, str | None]:
+        """What nightshift answers, and why there are no figures in it, or None."""
         try:
             result = subprocess.run(
-                [*nightshift_command(), "--usage-json", *self.extra_args()],
+                [*nightshift_command(), "--usage-json", *args],
                 capture_output=True, text=True, timeout=60,
             )
             data = json.loads(result.stdout or "{}")
         except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
-            self.error = f"could not run claude-nightshift: {exc}"
-            return
+            return {}, f"could not run claude-nightshift: {exc}"
         if result.returncode == 0 and "weekly_pct" in data:
+            return data, None
+        fallback = f"claude-nightshift exit {result.returncode}"
+        return data, data.get("error") or result.stderr.strip()[-300:] or fallback
+
+    def _take(self, data, error) -> None:
+        self.error = error
+        self.unreachable = bool(error and data.get("unreachable"))
+        if not error:
             old = self.value or {}
             for name in ("weekly", "five_hour"):
                 at = data.get(f"{name}_at")
                 if at is not None and at < self._figure_at(name):
                     data.update(_figure(old, name))
             self._set(data)
-            self.error = None
-        else:
-            fallback = f"claude-nightshift exit {result.returncode}"
-            self.error = data.get("error") or result.stderr.strip()[-300:] or fallback
+        self.version += 1
 
     def _take_newer(self, data) -> None:
         """The figures of ``data`` that are newer than those kept. A reading
@@ -390,6 +431,7 @@ class UsageCache:
         self.version += 1
         if self.value_at > self.read_at:  # the failed read is no longer the last word
             self.error = None
+            self.unreachable = False
 
     def _figure_at(self, name) -> float:
         """When the figure that is kept was read; 0 without one, or when that

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- When the internet comes back, the usage on the board is right again within about a minute.
+  Before, "no answer from the usage service" could stay for 5 minutes. The board tries again
+  every minute, in the background, only after an attempt that got no answer. Restart the
+  service after the update.
 - The Log of a task that was stopped while it only waited for a limit, for example because
   you came back, ends with "Stopped while it waited". Before, it said "Goes on".
 - The prompt and the title of a task are written in English, whatever language you use: by
@@ -29,7 +33,7 @@
   that. Your value also holds after a reset of the window.
 - Everybody starts on automatic: the update removes a ceiling that you had saved, once.
   Set it again if you want the queue to go on without waiting.
-- This needs the claude-nightshift of the same version (protocol 11), which is installed
+- This needs the claude-nightshift of the same version (protocol 12), which is installed
   with claude-backlog. Restart the service: the database has a new schema.
 - When the week is used up while you are away, the queue starts again by itself after the
   weekly reset, if you are still away. Before, it waited until you came back and left again.

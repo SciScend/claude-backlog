@@ -590,7 +590,7 @@ claude-nightshift <span class="flg">-t</span> 100 <span class="flg">--week-of</s
         <li><code>-t</code> stays the hard ceiling.</li>
       </ul>
       <p><code>--usage-json -t 95 --reserve 50</code> prints the shares (<code>kept</code>, <code>released</code>, <code>leftover</code>, <code>max_by_reset</code>) next to the usage. With <code>--keep</code> they also say the <code>mode</code> (<code>auto</code> or <code>manual</code>) and <code>changes_at</code>, when the kept part changes next.</p>
-      <p><code>--usage-json</code> also says when each figure was read (<code>weekly_at</code>, <code>five_hour_at</code>) and whether this call asked for the usage (<code>requested</code>, also in the answer of a failed call). <code>--usage-request</code> says whether it may ask:</p>
+      <p><code>--usage-json</code> also says when each figure was read (<code>weekly_at</code>, <code>five_hour_at</code>) and whether this call asked for the usage (<code>requested</code>, also in the answer of a failed call). A failed call also says whether it asked and got no answer (<code>unreachable</code>), as without a network: then it is worth asking again soon. <code>--usage-request</code> says whether it may ask:</p>
       <ul>
         <li><code>always</code> (default): yes, unless a run read it within <code>--usage-max-age</code>. The answer goes into the ledger for the runs.</li>
         <li><code>shared</code>: like a run. A reading younger than <code>--usage-max-age</code> will do; otherwise it asks only when nobody has within <code>--spend-interval</code>, and the answer goes into the ledger for the runs. Exit <code>5</code> when it may not ask yet.</li>

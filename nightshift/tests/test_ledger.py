@@ -790,6 +790,22 @@ def test_a_failed_shared_request_says_that_it_asked(monkeypatch, capsys):
     assert code == 5 and data["requested"] is True
 
 
+def test_a_failed_request_says_whether_there_was_no_answer(monkeypatch, capsys):
+    from claude_nightshift import usage
+
+    def fail(error):
+        def fetch():
+            raise error
+        monkeypatch.setattr(usage, "fetch_usage_claude", fetch)
+
+    fail(ConnectionError("no network"))
+    code, data = ask(capsys)
+    assert code == 5 and data["unreachable"] is True
+    fail(RuntimeError("rate limited"))
+    code, data = ask(capsys)
+    assert code == 5 and data["unreachable"] is False
+
+
 def _start_with_others(name, barrier):
     """A run in a process of its own that takes a while between reading and writing."""
     real = ledger_module._load

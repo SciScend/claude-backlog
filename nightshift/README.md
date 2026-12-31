@@ -150,6 +150,8 @@ run:
 
 `--usage-json` also says when each figure was read (`weekly_at`,
 `five_hour_at`) and whether this call asked for it (`requested`).
+A failed call says whether it asked and got no answer (`unreachable`), as without
+a network.
 `--usage-request` says whether it may: `never` prints the last reading in the
 ledger, `shared` asks like a run does, at most once per `--spend-interval` for
 all of them. The default is `always`, unless a run read the usage within

@@ -9,6 +9,8 @@
   same time are split by the weight, so they are right again as well.
 - New prices for the tokens: per version of a model, with Fable, one-hour cache writes and
   the long prompts of Haiku 5.5. The figure for Codex is worked out as before.
+- Protocol 12: `unreachable` in the answer of a failed `--usage-json` says that it asked
+  and got no answer, as without a network.
 - Protocol 11: `--reminder-file FILE` gives Claude the text of FILE each time a session is
   continued or its context was compacted, for rules that it can lose. It has no effect
   for Codex.
