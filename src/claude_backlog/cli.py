@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import re
 import sys
 import urllib.error
@@ -72,6 +73,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--hold", action="store_true", help="put it on hold, not in the queue")
     p.add_argument("--after", metavar="ID", default=None,
                    help="start after this task of the same repository is done")
+    p.add_argument("--base", dest="base_branch", metavar="BRANCH", default=None,
+                   help="the branch to start from and to merge into (default: that of "
+                        "the --after task, else the main branch)")
     p.add_argument("-m", "--model", default=None)
     p.add_argument("-e", "--effort", default=None,
                    choices=["low", "medium", "high", "xhigh", "max"])
@@ -217,6 +221,12 @@ def cmd_add(args, conn) -> int:
         kwargs["status"] = "hold"
     if args.after:
         kwargs["after_task"] = args.after
+    if args.base_branch:
+        info = gitops.repo_info(os.path.expanduser(kwargs["project_dir"]))
+        if not (info and gitops.branch_exists(info.root, args.base_branch)):
+            raise tasks.TaskError(f"there is no branch {args.base_branch!r} in "
+                                  f"{kwargs['project_dir']}")
+        kwargs["base_branch"] = args.base_branch
     task = tasks.create(conn, **kwargs)
     where = "on hold" if task["status"] == "hold" else f"queued, {task['priority_name']}"
     print(f"Added {task['id']}: {task['title']} ({where})")
@@ -226,6 +236,13 @@ def cmd_add(args, conn) -> int:
           + ("" if task["in_git"] else "  (not a git repository: runs in place)"))
     if task["after_task"]:
         print(f"  starts after: {task['after_task']}")
+    if task["in_git"]:
+        print(f"  base branch: {task['base_branch']}")
+        current = gitops.current_branch(task["repo_root"])
+        if current and current != task["base_branch"]:
+            print(f"claude-backlog: note: {current} is checked out in "
+                  f"{task['repo_root']}; its commits are not part of the task unless "
+                  f"you add it with --base {current}.", file=sys.stderr)
     try:
         dirty = task["in_git"] and gitops.is_dirty(task["repo_root"])
     except gitops.GitError as exc:

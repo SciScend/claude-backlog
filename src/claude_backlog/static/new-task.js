@@ -166,7 +166,7 @@ async function openNewTask(status) {
   newTask.gone = false;
   newTask.written = null;
   $("#prompt-changed").hidden = true;
-  delete $("#base-branch").dataset.path; // a new form starts from the current branch
+  delete $("#base-branch").dataset.path; // a new form starts from the main branch
   form.status.value = status || "queued";
   forgetModels(form.model);
   nameNewDefaults();
@@ -422,7 +422,7 @@ async function checkProject() {
     const after = afterChoices(data.root, null, null);
     // The list is drawn again at every check: what I chose in it stays.
     const chosen = select.dataset.path === path ? select.value : "";
-    select.innerHTML = `<optgroup label="Branch">${data.branches.map((b) => `<option value="${esc(b)}"${b === data.branch ? " selected" : ""}>${esc(b)}</option>`).join("")}</optgroup>`
+    select.innerHTML = `<optgroup label="Branch">${data.branches.map((b) => `<option value="${esc(b)}"${b === data.base ? " selected" : ""}>${esc(b)}</option>`).join("")}</optgroup>`
       + (after.length ? `<optgroup label="After a task (its branch, once it is done)">${after.map((o) => `<option value="after:${esc(o.id)}">${esc(o.label)}</option>`).join("")}</optgroup>` : "");
     select.dataset.path = path;
     if (chosen) {
@@ -443,14 +443,16 @@ async function checkProject() {
 
 // The line under the folder of a git repository: it names what is chosen in "Start from".
 function showStartsFrom() {
-  const { branch, dirty } = newTask.git;
+  const { branch, base, dirty } = newTask.git;
   const chosen = $("#base-branch").value;
   const after = chosen.startsWith("after:") ? chosen.slice("after:".length) : "";
   const task = after && taskById(after);
   const from = after ? `the branch of "${task ? numbered(task.id, task.title) : after}", once that task is done`
-    : chosen || branch || "the current commit";
+    : chosen || base || "the current commit";
+  const other = branch && chosen && !after && chosen !== branch;
   const info = $("#project-info");
   info.textContent = `Git repository. The task gets its own branch, starting from ${from}.`
+    + (other ? ` ${branch} is checked out. Its commits are not part of this task unless you choose it in Start from.` : "")
     + (dirty ? " It has uncommitted changes: they are not part of the task's starting point, and merging the task's branch later can conflict with them." : "");
   info.className = dirty ? "hint warn-text" : "hint";
 }

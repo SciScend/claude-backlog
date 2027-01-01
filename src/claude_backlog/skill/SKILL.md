@@ -22,7 +22,11 @@ next agent session will know, so it must stand on its own.
    it.
 3. **Check the repository.** If the project folder is in a git
    repository, the task runs in its own worktree that starts from the last
-   commit, so:
+   commit of the main branch, or of the task it starts after, so:
+   - run `git -C "<project folder>" branch --show-current`. If that is not the
+     main branch, its commits are not part of the task. If the task needs them
+     or continues that work, propose `--base <that branch>`: the task then starts
+     from it and is merged into it;
    - run `git -C "<project folder>" status --porcelain`. Uncommitted
      changes are not part of the task, and merging the task's branch later
      can conflict with them. If there are any, keep the list of files for
@@ -123,7 +127,8 @@ next agent session will know, so it must stand on its own.
    they are settings of the board, not of a task.
    If step 3 found a task to start after and the user agreed, add
    `--after <its id>`: the task then waits for that task and starts from
-   its branch.
+   its branch. If the user agreed to another base branch in step 3, add
+   `--base <branch>`.
 9. **Confirm** with the task id that `claude-backlog add` printed, and
    mention that the board (`claude-backlog open`) shows the queue. The task
    runs when the user presses Run now, or when they are away if that is

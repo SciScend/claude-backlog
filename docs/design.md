@@ -1085,7 +1085,7 @@ what the task is, then the task's settings:
 |---|---|---|
 | Priority | Normal | High / Normal / Low |
 | Put in | Queue | Queue or On hold: where the task goes once its prompt is written |
-| Start from | the project's current branch | a branch (the task's branch starts from its latest commit), or "after" another task of the same repository (section 6, "Tasks on the same project"). The choice stays when the form reads the project again; one that is gone by then is said, and the task is not added until I press again |
+| Start from | the main branch, else the one that is checked out | a branch (the task's branch starts from its latest commit), or "after" another task of the same repository (section 6, "Tasks on the same project"). The choice stays when the form reads the project again; one that is gone by then is said, and the task is not added until I press again |
 | Agent | from Settings (Claude) | Claude, Codex or Either (section 15, "The task's agent"); first in its row, because it decides which models there are |
 | Model, effort | from Settings, else Claude Code's own | always in sight, after the agent; "Default" names its value; the model is chosen from the models of this computer ("Model and effort" above) |
 | Max 5-hour windows | from Settings (6) | folded away, under "5-hour windows and session"; how many 5-hour windows the task may use in all before it goes to Needs attention (section 4, "How long a task may work") |
@@ -1124,7 +1124,8 @@ same real folder count as one.
 Arrow keys move, Enter picks, Esc closes. Under the field the form says
 whether the folder is a git repository (the task gets its own branch) or
 not (it then runs in the folder itself, without a branch, see section 6),
-names where the task starts from according to "Start from", and warns when the repository has uncommitted changes (they are not part
+names where the task starts from according to "Start from", says when another branch is
+checked out (its commits are not part of the task unless I choose it), and warns when the repository has uncommitted changes (they are not part
 of the task's starting point, and merging the task's branch later can
 conflict with them). It also lists the tasks of the same repository that
 are not merged yet, with their state ("2 tasks of this project are not
@@ -2791,6 +2792,13 @@ task's panel, a task file `resume-session: no`, or `add
 
 ### Tasks on the same project
 
+**The base branch** of a new task is the one that I choose ("Start from", `add --base`,
+`base-branch` in a task file). Otherwise it is that of the task it starts after, so that
+a stack is merged into one place, and else the main branch ("A deleted base branch"),
+not the branch that happens to be checked out; that one counts only when there is no
+main branch. A task that has no branch yet gets its base branch anew by this rule when
+its repository or its "start after" is changed.
+
 Each task starts from the base branch as it is when the task starts,
 also when several tasks run at once. Two tasks on the same project therefore do not see
 each other's work unless the first one has been merged by then, and their
@@ -3027,8 +3035,7 @@ that instead.
 
 ### A deleted base branch
 
-A task that was added while a feature branch was checked out has that one as its base
-branch. When the feature branch is merged and deleted, there is nothing left to compare
+A task can have a feature branch as its base branch. When the feature branch is merged and deleted, there is nothing left to compare
 with, and the task would say "Not merged" for ever. So when the base branch cannot be
 found, "is it merged?" is asked of the main branch.
 
@@ -3042,6 +3049,90 @@ found, "is it merged?" is asked of the main branch.
   Merge says that the base branch does not exist any more, and there is no check for
   conflicts with the main branch. `base_branch` is not changed, so when the branch is
   made again, it counts again.
+
+### Proposal: a simpler way from done to merged
+
+**Agreed on 2027-01-01; only part 1 is implemented.** What the sections above say holds
+until a part is built; then it moves to its place there, with an item in section 14.
+
+One branch and one worktree for each task stay, and I merge. What is too much is what the
+board shows of it: bases, stacks, conflicts between pairs of tasks, worktrees and left
+branches, when the question is only "can I merge this, and what first?".
+
+**1. A new task starts from the main branch.** Implemented: "Tasks on the same project",
+above, and item 43 of section 14.
+
+**2. One git state for a done task**, on the card and at the top of "Branch" in the
+panel. The first that is true:
+
+| State | When | What the panel offers |
+|---|---|---|
+| No commits | the branch has none of its own | |
+| Merged into main | the last commit is in the base branch | the removals of part 4 |
+| Included in #58 | its branch is in the branch of another done task | Open #58 |
+| Needs update | merging into the base branch would conflict | Update with Claude |
+| Ready to merge | none of the above | Merge into main |
+| Not merged | git cannot tell, or the base branch is gone | the reason |
+
+- "Ready to merge" is about the branch. When only my checkout is in the way (another
+  branch, uncommitted changes), the state stays, and the reason is where the button is.
+- A conflict with another done task is no longer a mark on the card. Either one can be
+  merged first, and only then does the other need an update. The panel still says it,
+  with "Combine with Claude".
+- The base commit, the list of commits, the worktree and the command to merge by hand
+  are under "Details", closed at first.
+
+**3. "Ready to merge" in the Inbox**, for all projects, grouped by project. It is below
+what waits for an answer and is not counted in the menu or the header, like "Can also be
+answered".
+
+- A stack is one item, that of its last done task: "#128, with #124 and #126". Its
+  details name these tasks in the order they ran, each as a link to its panel, because
+  one merge brings in all of them. To merge only a part, I open an earlier task and merge
+  that one. Their reports and changes together in one view may follow, when the plain
+  list has been used for a week or two.
+- "Needs update" tasks are listed here too, after the ready ones, with their button.
+- There is no "Merge all": every merge has its own confirmation, and after each one the
+  others are checked again.
+
+**4. Every removal is an action of its own, and says what it does.** Merge only merges.
+It removes nothing, and its confirmation says so: "The worktree and the branch stay."
+"Remove merged worktrees" removes only worktrees, never a branch. Nothing is removed as
+a side effect that the button does not name.
+
+After the merge, the panel shows what is left, each on its own line with its own button:
+
+| Button | Text next to it | Removes | Keeps |
+|---|---|---|---|
+| Remove the worktree | "The folder with the task's files, 240 MB. The branch and the task stay." | worktree | branch, task, reports |
+| Delete the branch and the worktree | "The commits are in main and stay there. The task and its report stay." | both | task, reports, commits in main |
+| Archive and remove the worktree | "Takes the task off the board; List shows it under Archived. The branch stays." | worktree | branch, task, reports |
+
+- Git cannot delete a branch that a worktree has checked out. So "Delete the branch"
+  takes the worktree too, as today, but the button now says it. Without a worktree, the
+  buttons are "Delete the branch" and "Archive".
+- The same names are used everywhere: in the panel, under "More", in List for several
+  tasks, in the confirmations and in the messages afterwards ("The worktree is removed.
+  The branch backlog/<id> is kept."). Today "Archive" does not say that it removes the
+  worktree.
+- The checks for work that is nowhere else stay as they are.
+
+**5. Archive asks when the work is not merged.** "#168 has 61 commits that are not in
+main. The branch stays, but the task is no longer under Ready to merge." It does not ask
+when the work is included in a task that is still on the board. For several tasks it is
+one question that names them.
+
+**Order**: 1, 4 and 5, which are small; then 2 and 3 together, since the Inbox uses the
+states. None of it changes nightshift or the contract.
+
+**Rejected**: working on the main branch directly (work that nobody reviewed, next to my
+own changes); one branch for all tasks of a project (no task can be dropped, and none run
+in parallel); merging on its own when nothing conflicts (the review is the point); a
+merge that also cleans up, also as a box to tick (it hides two actions in a third).
+
+**Left out for now**: a button "Delete merged branches" in List. Merged branches that stay
+do no harm, and one more button works against the aim. It can come when they are in the
+way.
 
 ### Deciding or asking
 
@@ -3923,6 +4014,12 @@ Decided in review (2026-10-18):
     and the contract keep the ceiling. What still differs is said in the tooltips: a value
     set by hand ends at the weekly reset, but not at that of the 5 hours. The clock mark
     stays when the value is set by hand, as information.
+
+43. **A new task starts from the main branch** (2027-01-01), not from the branch that is
+    checked out. That was easy to miss, and the task was then also merged into that
+    branch. Of 141 tasks, 11 had such a base. Another base is now a choice, and the form
+    and `add` say when another branch is checked out. A task that starts after another one
+    takes its base, because a stack with two bases cannot be merged in one step.
 
 ## 15. Other agents (Codex)
 

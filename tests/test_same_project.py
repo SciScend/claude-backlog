@@ -789,10 +789,43 @@ def starts_from(client, task):  # noqa: F811
 
 
 def test_starts_from_is_the_base_branch_chosen_when_it_was_added(client, conn, repo):  # noqa: F811
-    git(repo, "switch", "-q", "-c", "feature")
-    task = tasks.create(conn, "a", repo, status="hold")
-    git(repo, "switch", "-q", "main")
+    git(repo, "branch", "feature")
+    task = tasks.create(conn, "a", repo, status="hold", base_branch="feature")
     assert starts_from(client, task) == "feature"
+
+
+def test_a_new_task_starts_from_the_main_branch(conn, repo):
+    git(repo, "switch", "-q", "-c", "feature")
+    assert tasks.create(conn, "a", repo)["base_branch"] == "main"
+    git(repo, "switch", "-q", "--detach")
+    assert tasks.create(conn, "b", repo)["base_branch"] == "main"
+    git(repo, "switch", "-q", "feature")
+    git(repo, "branch", "-m", "main", "trunk")
+    assert tasks.create(conn, "c", repo)["base_branch"] == "feature", "no main branch"
+
+
+def test_a_task_takes_the_base_branch_of_the_one_it_starts_after(conn, repo):
+    git(repo, "branch", "feature")
+    git(repo, "branch", "other")
+    a = tasks.create(conn, "a", repo, base_branch="feature")["id"]
+    assert tasks.create(conn, "b", repo, after_task=a)["base_branch"] == "feature"
+    chosen = tasks.create(conn, "c", repo, after_task=a, base_branch="other")
+    assert chosen["base_branch"] == "other"
+    later = tasks.create(conn, "d", repo)["id"]
+    assert tasks.update(conn, later, {"after_task": a})["base_branch"] == "feature"
+    # Other changes, and the same project again, leave it.
+    assert tasks.update(conn, later, {"title": "D"})["base_branch"] == "feature"
+    assert tasks.update(conn, chosen["id"], {
+        "project_dir": str(repo), "after_task": a})["base_branch"] == "other"
+    git(repo, "branch", "-D", "feature")
+    assert tasks.create(conn, "e", repo, after_task=a)["base_branch"] == "main"
+
+
+def test_another_repository_has_its_own_base_branch(conn, repo, plain_dir, tmp_path):
+    git(repo, "branch", "feature")
+    task = tasks.create(conn, "a", repo, base_branch="feature")["id"]
+    assert tasks.update(conn, task, {"project_dir": str(plain_dir)})["base_branch"] is None
+    assert tasks.update(conn, task, {"project_dir": str(repo)})["base_branch"] == "main"
 
 
 def test_starts_from_the_branch_of_a_task_that_has_not_started(client, conn, repo):  # noqa: F811
@@ -838,6 +871,7 @@ def test_starts_from_nothing_without_git_and_from_a_detached_head(client, conn, 
                                                                   plain_dir):
     assert starts_from(client, tasks.create(conn, "a", plain_dir)) is None
     git(repo, "switch", "-q", "--detach")
+    git(repo, "branch", "-m", "main", "trunk")
     assert starts_from(client, tasks.create(conn, "b", repo)) == "HEAD"
 
 

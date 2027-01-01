@@ -225,7 +225,9 @@ it is done.
   `add` prints a note when the project has uncommitted changes, and adds
   the task anyway.
 
-A task starts from the last commit, so uncommitted changes in your
+A task starts from the last commit of the main branch, also when another branch is
+checked out. To start from another one, choose it in **Start from**, or use
+`add --base BRANCH`; the task is then merged into that one too. Uncommitted changes in your
 checkout are not part of it, and merging its branch later can conflict
 with them. Commit them first if the task needs them.
 
@@ -631,7 +633,8 @@ independent: you can merge or drop each one on its own.
 
 - When a task builds on another one, set **Start from** to "after" that
   task (or `add --after ID`). It waits in the queue until the other task is
-  done, then starts from that task's branch, so merging it brings in both.
+  done, then starts from that task's branch, so merging it brings in both. Its base
+  branch is that of the other task, unless you give another one.
   If you archive the other task before it is done, this one does not start: run
   that one again, or take it out of "Start after" in the tab Settings.
 - The project folder, the base branch and "Start after" are fixed as long as the
@@ -718,7 +721,7 @@ in mind when you write tasks.
 claude-backlog install [--phone]     install the service, the /backlog skill and a launcher
 claude-backlog uninstall             remove them (your tasks stay)
 claude-backlog open                  open the board in the browser
-claude-backlog add [-C DIR] [-p high|normal|low] [-t TITLE] [--hold] [--after ID]
+claude-backlog add [-C DIR] [-p high|normal|low] [-t TITLE] [--hold] [--after ID] [--base BRANCH]
                    [-m MODEL] [-e EFFORT] [-w N] [-b PCT] [--agent claude|codex|either]
                    [--use-leftover | --no-use-leftover] [--resume-session yes|no]
                    [--decisions auto|ask] [--written-by MODEL] [--written-effort LEVEL]

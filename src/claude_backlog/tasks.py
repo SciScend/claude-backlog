@@ -511,8 +511,8 @@ def create(conn, prompt=None, project_dir=None, title=None, priority="normal",
         draft_target, status = status, "drafting"
     prio = _priority(priority)
     info = gitops.repo_info(project)
-    if info and base_branch is None:
-        base_branch = info.branch or "HEAD"
+    if info and not base_branch:
+        base_branch = _usual_base(conn, info.root, after_task) or info.branch or "HEAD"
     after_task = _clean_after(conn, after_task, None, info.root if info else None,
                               str(project))
     # The draft names its own author.
@@ -549,9 +549,39 @@ def update(conn, task_id, changes: dict) -> dict:
         raise TaskError(f"cannot change {', '.join(sorted(unknown))}")
     # Git is asked before the transaction, which keeps the others from writing.
     project = _project_fields(changes["project_dir"]) if "project_dir" in changes else {}
+    if {"project_dir", "after_task"} & set(changes) and "base_branch" not in changes:
+        changes = {**changes, **_base_after(conn, get(conn, task_id), changes, project)}
     with db.transaction(conn):
         _update(conn, get(conn, task_id), changes, project)
     return get(conn, task_id)
+
+
+def _usual_base(conn, repo_root, after_task) -> str | None:
+    """The base branch of a task for which none was chosen: that of the task it starts
+    after, so that both are merged into one place, else the main branch. None when
+    neither is there."""
+    tips = gitops.branch_tips(repo_root)
+    if not tips:
+        return None
+    before = conn.execute("SELECT base_branch FROM tasks WHERE id = ? AND repo_root = ?",
+                          (after_task, repo_root)).fetchone()
+    if before and before["base_branch"] in tips:
+        return before["base_branch"]
+    return gitops.main_branch(repo_root, tips)
+
+
+def _base_after(conn, task, changes, project) -> dict:
+    """The base branch that follows from ``changes``, which do not name one: another
+    repository or another task to start after has its own. Empty when it stays."""
+    root = project["repo_root"] if project else task["repo_root"]
+    after = changes.get("after_task", task["after_task"])
+    if not root:
+        return {}
+    if root != task["repo_root"]:
+        return {"base_branch": _usual_base(conn, root, after) or project["base_branch"]}
+    if after and after != task["after_task"]:
+        return {"base_branch": _usual_base(conn, root, after) or task["base_branch"]}
+    return {"base_branch": task["base_branch"]} if project else {}
 
 
 def _project_fields(folder) -> dict:

@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from claude_backlog import cli, tasks
+from conftest import git
 
 
 def test_add_a_prompt(conn, plain_dir, capsys):
@@ -303,3 +304,17 @@ def test_the_skill_names_the_author_with_options_that_add_has(capsys):
     shown = capsys.readouterr().out
     for option in ("--written-by", "--written-effort"):
         assert option in shown and option in skill
+
+
+def test_add_starts_from_main_or_from_the_base_that_is_given(conn, repo, capsys):
+    git(repo, "switch", "-q", "-c", "feature")
+    assert cli.main(["add", "-C", str(repo), "one"]) == 0
+    said = capsys.readouterr()
+    assert "base branch: main" in said.out
+    assert "feature is checked out" in said.err and "--base feature" in said.err
+    assert cli.main(["add", "-C", str(repo), "--base", "feature", "two"]) == 0
+    said = capsys.readouterr()
+    assert "base branch: feature" in said.out and "checked out" not in said.err
+    assert cli.main(["add", "-C", str(repo), "--base", "typo", "three"]) == 2
+    assert "no branch 'typo'" in capsys.readouterr().err
+    assert len(tasks.list_tasks(conn)) == 2

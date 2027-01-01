@@ -1204,8 +1204,9 @@ def project_info(request, _):
     if not folder or not path.is_dir():
         return {"exists": False}
     info = gitops.repo_info(path)
-    branches, dirty = [], False
+    branches, dirty, base = [], False, None
     if info:
+        base = gitops.main_branch(info.root, gitops.branch_tips(info.root)) or info.branch
         try:
             dirty = gitops.is_dirty(path)
         except gitops.GitError:
@@ -1218,6 +1219,7 @@ def project_info(request, _):
         "git": bool(info),
         "root": info.root if info else str(path.resolve()),
         "branch": info.branch if info else None,
+        "base": base,  # where a new task starts from when nothing else is chosen
         "branches": branches,
         "dirty": dirty,
         "claude": models.defaults(path.resolve(), info.root if info else None,

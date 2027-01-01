@@ -75,7 +75,7 @@ SERVICE = r"""
 state = { settings: { prompt_template: "## Goal\n<the goal>\n" }, claude: { "": null },
   tasks: [{ id: "t-1", title: "First", repo_root: "/repo", project_dir: "/repo",
             status: "done", merged: true, number: 1 }] };
-const info = { exists: true, git: true, root: "/repo", branch: "main",
+const info = { exists: true, git: true, root: "/repo", branch: "main", base: "main",
                branches: ["main", "dev"], dirty: false };
 const sent = [];
 api = async (method, path, body) => {
@@ -141,6 +141,19 @@ console.log(JSON.stringify(hints));""")
     assert "starting from main" in hints[0]
     assert "starting from dev" in hints[1]
     assert "starting from the branch of" in hints[2] and "First" in hints[2]
+
+
+def test_the_form_starts_from_the_main_branch_and_names_the_one_checked_out():
+    got = run("""
+info.branch = "dev";
+await checkProject();
+const got = [base.value, told()];
+base.value = "dev";
+showStartsFrom();
+console.log(JSON.stringify([...got, told()]));""")
+    assert got[0] == "main"
+    assert "starting from main" in got[1] and "dev is checked out" in got[1]
+    assert "starting from dev" in got[2] and "checked out" not in got[2]
 
 
 def test_another_project_starts_from_its_own_branch():

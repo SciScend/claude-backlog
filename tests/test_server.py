@@ -494,7 +494,7 @@ def test_phone_port_needs_the_right_tailscale_login(backlog_home):
 def test_project_info(client, repo, plain_dir):
     info = client.get("/api/project-info", params={"path": str(repo)}).json()
     assert info == {"exists": True, "git": True, "root": str(repo), "branch": "main",
-                    "branches": ["main"], "dirty": False,
+                    "base": "main", "branches": ["main"], "dirty": False,
                     "claude": {"model": None, "efforts": {}}}
     info = client.get("/api/project-info", params={"path": str(plain_dir)}).json()
     assert info["git"] is False

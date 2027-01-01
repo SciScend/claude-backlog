@@ -289,7 +289,7 @@ def on_a_deleted_base(conn, repo, title="one", merged=True):
     main = gitops.current_branch(repo)
     git(repo, "switch", "-q", "-c", "feature")
     t = finished(conn, repo, title, {f"{title}.txt": "x\n"})
-    assert t["base_branch"] == "feature"
+    t = tasks.set_status(conn, t["id"], "done", base_branch="feature")
     if merged:
         merge(repo, t)
     git(repo, "switch", "-q", main)
