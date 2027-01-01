@@ -138,3 +138,15 @@ said.push(worktreesHtml([]));""")
     assert 'value="a-1" checked' in goes and "2.5 GB" in goes and "b-2" not in goes
     assert "1 worktree kept" in stays and "It is running." in stays
     assert "<a-1>" not in both and "nothing to remove" in none
+
+
+def test_the_kept_worktrees_are_under_the_name_of_their_project():
+    got = run("""state.projects = [];
+const t = (id, project_dir) => ({ id, title: id, project_dir, size: 0,
+  keep: "it is on hold" });
+said.push(worktreesHtml([t("a-1", "/x/first"), t("b-2", "/x/second"),
+  t("c-3", "/x/first")]));""")
+    [html] = got["said"]
+    _, first, second = html.split('<div class="clean-group">')
+    assert "first" in first and "a-1" in first and "c-3" in first and "b-2" not in first
+    assert "second" in second and "b-2" in second

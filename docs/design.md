@@ -2967,8 +2967,8 @@ model, only git and the files. Nothing is removed without my OK.
 - **The button** has the number of done tasks that are merged and still have a worktree,
   in the project that the menu shows. That is a quick count. The worktrees are checked
   when the dialog opens: it lists what goes, with the space it frees and a box for each
-  one, and what is kept and why. A file with other hard links (the cache of uv) is not
-  counted, since removing it frees nothing.
+  one, and what is kept and why, both under the name of the project. A file with other
+  hard links (the cache of uv) is not counted, since removing it frees nothing.
 - **Kept** is the worktree of a task that is not done or archived, that is not merged
   (`conflicts.is_merged`; a squash merge is not recognized), or whose branch is gone; and
   one with something that is nowhere else:

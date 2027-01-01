@@ -231,13 +231,18 @@ const withMergedWorktree = () => state.tasks.filter((t) => t.status === "done" &
 
 const fileSize = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`);
 
+// The tasks under the name of their project.
+const byProject = (tasks, html) => [...new Set(tasks.map((t) => t.project_dir))].map((dir) =>
+  `<div class="clean-group">${projectMark(dir)}${tasks.filter((t) => t.project_dir === dir).map(html).join("")}</div>`).join("");
+
+const cleanName = (t) => `<span class="clean-name">${esc(numbered(t.id, t.title))}</span>`;
+const stayedHtml = (t, why) => `<div class="clean-kept">${cleanName(t)}<p>${esc(capital(sentence(why)))}</p></div>`;
+
 function worktreesHtml(found) {
   const going = found.filter((t) => !t.keep), kept = found.filter((t) => t.keep);
-  const name = (t) => `<span class="clean-name">${esc(numbered(t.id, t.title))}</span>`;
-  const groups = [...new Set(going.map((t) => t.project_dir))].map((dir) => `<div class="clean-group">${projectMark(dir)}${going.filter((t) => t.project_dir === dir)
-    .map((t) => `<label><input type="checkbox" value="${esc(t.id)}" checked>${name(t)}<span class="mono">${fileSize(t.size)}</span></label>`).join("")}</div>`);
-  return `${going.length ? groups.join("") : "<p>There is nothing to remove.</p>"}
-    ${kept.length ? `<details${going.length ? "" : " open"}><summary>${plural(kept.length, "worktree")} kept</summary>${kept.map((t) => `<div class="clean-kept">${name(t)}<p>${esc(capital(sentence(t.keep)))}</p></div>`).join("")}</details>` : ""}`;
+  const goes = (t) => `<label><input type="checkbox" value="${esc(t.id)}" checked>${cleanName(t)}<span class="mono">${fileSize(t.size)}</span></label>`;
+  return `${going.length ? byProject(going, goes) : "<p>There is nothing to remove.</p>"}
+    ${kept.length ? `<details${going.length ? "" : " open"}><summary>${plural(kept.length, "worktree")} kept</summary>${byProject(kept, (t) => stayedHtml(t, t.keep))}</details>` : ""}`;
 }
 
 // Shows what goes and what stays, and removes only after I agree. The service checks
@@ -264,7 +269,7 @@ async function removeMergedWorktrees() {
   box.addEventListener("change", count);
   go.addEventListener("click", async (e) => {
     e.preventDefault();
-    const tasks = picked(), failed = [];
+    const tasks = picked(), failed = [], why = new Map();
     let good = 0, freed = 0;
     go.disabled = true;
     for (const input of $$("input", box)) input.disabled = true;
@@ -275,13 +280,14 @@ async function removeMergedWorktrees() {
         freed += (await taskAction(task.id, { action: "remove-worktree" })).freed;
         good += 1;
       } catch (err) {
-        failed.push([task, err.message]);
+        failed.push(task);
+        why.set(task, err.message);
       }
     }
     if (good) toast(`${plural(good, "worktree")} removed, ${fileSize(freed)} freed.`);
     if (failed.length && !stopped) {
       go.hidden = true;
-      box.innerHTML = `<p>${plural(failed.length, "worktree")} not removed:</p>${failed.map(([t, why]) => `<div class="clean-kept"><span class="clean-name">${esc(numbered(t.id, t.title))}</span><p>${esc(capital(sentence(why)))}</p></div>`).join("")}`;
+      box.innerHTML = `<p>${plural(failed.length, "worktree")} not removed:</p>${byProject(failed, (t) => stayedHtml(t, why.get(t)))}`;
     } else if (failed.length) toast(`${plural(failed.length, "worktree")} not removed.`, { error: true });
     else if (!stopped) dialog.close();
     await refresh();
