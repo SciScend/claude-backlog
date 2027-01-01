@@ -67,7 +67,7 @@ let sinceChange = 0;
 
 // Of a finished task, what its last attempt left. The rest of it may be the visitor's.
 const RESULT = ["branch", "worktree", "base_commit", "base_ref", "kept_base", "kept_tip", "current_agent",
-  "last_model", "last_agent", "last_effort", "last_outcome", "commits", "decisions", "decisions_tab", "decision"];
+  "last_model", "last_agent", "last_effort", "last_outcome", "commits", "decisions", "decisions_tab", "decision", "has_worktree"];
 const RESULT_DETAIL = ["summary_html", "decisions", "commits", "files", "merge_command", "merge", "files_used", "starts_from", "deleted_branch"];
 
 function begin() {
@@ -554,7 +554,13 @@ const ACTIONS = {
   },
   archive(t) {
     remove(t);
-    Object.assign(t.task, { archived_from: t.task.status, status: "archived", worktree: null, updated_at: now() });
+    Object.assign(t.task, { archived_from: t.task.status, status: "archived", worktree: null, has_worktree: false, updated_at: now() });
+  },
+  "remove-worktree"(t) {
+    const keep = whyKept(t);
+    if (keep) refuse(`the worktree is kept: ${keep}`);
+    Object.assign(t.task, { worktree: null, has_worktree: false });
+    return { freed: WORKTREE_SIZE };
   },
   delete(t) {
     remove(t);
@@ -564,7 +570,7 @@ const ACTIONS = {
   },
   "delete-branch"(t) {
     remove(t);
-    Object.assign(t.task, { branch: null, worktree: null, base_commit: null, base_ref: null, attempts: 0, windows_used: null, fixed: false });
+    Object.assign(t.task, { branch: null, worktree: null, has_worktree: false, base_commit: null, base_ref: null, attempts: 0, windows_used: null, fixed: false });
     Object.assign(t.detail, { merge: null, merge_command: null, deleted_branch: t.task.merged ? "merged" : null });
     if (t.task.merged) return;
     t.at = 0;
@@ -573,6 +579,21 @@ const ACTIONS = {
     t.diff = { text: "", cut: false };
   },
 };
+
+// "Remove merged worktrees": each one of the demo takes as much.
+const WORKTREE_SIZE = 38e6;
+
+function whyKept(t) {
+  if (t.run) return "it is running";
+  if (t.task.status !== "done") return { queued: "it is in the queue", hold: "it is on hold" }[t.task.status] || "it needs attention";
+  return t.task.merged ? null : `it is not merged into ${t.task.base_branch}`;
+}
+
+const worktrees = () => all().filter((t) => t.task.has_worktree).map((t) => {
+  const { id, title, project_dir, repo_root, branch } = t.task;
+  const keep = whyKept(t);
+  return { id, title, project_dir, repo_root, branch, keep, size: keep ? 0 : WORKTREE_SIZE };
+});
 
 function remove(t) {
   if (t.run) refuse("the task is running; stop it first");
@@ -692,6 +713,7 @@ const ROUTES = {
   "GET /api/stats": ({ query }) => stats(query),
   "GET /api/settled": () => answers.start.paths["/api/settled"],
   "GET /api/archived": () => ({ tasks: all().filter((t) => t.task.status === "archived").sort((a, b) => b.task.updated_at - a.task.updated_at).map(archivedCard) }),
+  "GET /api/worktrees": () => ({ tasks: worktrees() }),
   "POST /api/tasks": ({ data }) => ({ task: full(create(data)) }),
   "GET /api/tasks/{task_id}": ({ t }) => wholeTask(t),
   "PATCH /api/tasks/{task_id}": ({ t, data }) => { change(t, data); return { task: full(t) }; },

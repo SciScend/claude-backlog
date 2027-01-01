@@ -113,3 +113,28 @@ def test_the_text_of_delete_says_what_goes():
     assert "worktree" in question["text"]
     assert "prompt, notes, report and logs" in question["text"]
     assert "Archive keeps it all" not in question["text"]
+
+
+# --- Remove merged worktrees --------------------------------------------------------
+
+def test_the_count_of_merged_worktrees_follows_the_project():
+    got = run("""
+const t = (id, more) => ({ id, status: "done", merged: true, has_worktree: true,
+  project_dir: "/a", ...more });
+state.tasks = [t("a-1"), t("b-2", { project_dir: "/b" }), t("c-3", { merged: false }),
+  t("d-4", { has_worktree: false }), t("e-5", { status: "hold" })];
+said.push(withMergedWorktree().map((x) => x.id)); project = "/b";
+said.push(withMergedWorktree().map((x) => x.id));""")
+    assert got["said"] == [["a-1", "b-2"], ["b-2"]]
+
+
+def test_the_list_of_worktrees_says_what_goes_and_what_stays():
+    got = run("""state.projects = [];
+const t = (id, keep, size) => ({ id, title: `<${id}>`, project_dir: "/a", keep, size });
+said.push(worktreesHtml([t("a-1", null, 2.5e9), t("b-2", "it is running", 0)]));
+said.push(worktreesHtml([]));""")
+    both, none = got["said"]
+    goes, stays = both.split("<details>")
+    assert 'value="a-1" checked' in goes and "2.5 GB" in goes and "b-2" not in goes
+    assert "1 worktree kept" in stays and "It is running." in stays
+    assert "<a-1>" not in both and "nothing to remove" in none

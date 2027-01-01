@@ -81,6 +81,7 @@ function renderList() {
     view_.innerHTML = `<div class="bulk" id="bulk" hidden></div>
       <div class="list-sort"><label for="list-sort">Sort by</label><select id="list-sort">${LIST_COLUMNS.map(([key, name]) => `<option value="${key}">${name}</option>`).join("")}</select>
         <button type="button" class="btn small icon-only" id="list-turn" aria-label="The other way round" title="The other way round">${icon("sort")}</button></div>
+      <div class="list-tools" hidden><button type="button" class="btn small" id="list-clean" data-key="clean"></button></div>
       <table class="list-table"><thead><tr><th class="c-box"><input type="checkbox" id="list-all" aria-label="Select all shown tasks"></th>
         ${LIST_COLUMNS.map(([key, name]) => `<th class="c-${key}" data-sort="${key}"><button type="button">${name}<span class="sort-mark"></span></button></th>`).join("")}<th class="c-next"><span class="visually-hidden">Next step</span></th></tr></thead><tbody></tbody></table>
       <div class="list-empty" hidden></div>`;
@@ -90,6 +91,9 @@ function renderList() {
     if (filter === "archived") readArchived();
     else list.archived = null;
   }
+  const merged = withMergedWorktree().length;
+  $(".list-tools", view_).hidden = !merged;
+  setHtml($("#list-clean"), `${icon("trash")}Remove merged worktrees <span class="n">${merged}</span>`);
   const rows = listRows();
   const ids = new Set(rows.map((t) => t.id));
   for (const id of list.chosen) if (!ids.has(id)) list.chosen.delete(id); // only what is seen is chosen
@@ -220,6 +224,77 @@ async function bulk(name) {
   }
 }
 
+// --- the worktrees of merged tasks --------------------------------------------------------------
+
+// A quick count; the service checks each worktree only when the dialog opens.
+const withMergedWorktree = () => state.tasks.filter((t) => t.status === "done" && t.merged && t.has_worktree && inProject(t));
+
+const fileSize = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`);
+
+function worktreesHtml(found) {
+  const going = found.filter((t) => !t.keep), kept = found.filter((t) => t.keep);
+  const name = (t) => `<span class="clean-name">${esc(numbered(t.id, t.title))}</span>`;
+  const groups = [...new Set(going.map((t) => t.project_dir))].map((dir) => `<div class="clean-group">${projectMark(dir)}${going.filter((t) => t.project_dir === dir)
+    .map((t) => `<label><input type="checkbox" value="${esc(t.id)}" checked>${name(t)}<span class="mono">${fileSize(t.size)}</span></label>`).join("")}</div>`);
+  return `${going.length ? groups.join("") : "<p>There is nothing to remove.</p>"}
+    ${kept.length ? `<details${going.length ? "" : " open"}><summary>${plural(kept.length, "worktree")} kept</summary>${kept.map((t) => `<div class="clean-kept">${name(t)}<p>${esc(capital(sentence(t.keep)))}</p></div>`).join("")}</details>` : ""}`;
+}
+
+// Shows what goes and what stays, and removes only after I agree. The service checks
+// each worktree again right before it removes it.
+async function removeMergedWorktrees() {
+  const chosen = project;
+  const dialog = askDialog(`<dialog class="ask clean"><form method="dialog">
+    <h2>Remove merged worktrees${chosen ? ` of ${esc(projectOf(chosen).name)}` : ""}</h2>
+    <p>Only the working folders go. The tasks stay, with their branches, commits, logs and reports.</p>
+    <div class="clean-list" tabindex="-1" aria-live="polite"><p class="hint loading">Checking the worktrees...</p></div>
+    <div class="actions"><button class="btn ghost" value="" type="submit" autofocus>Close</button>
+      <button class="btn danger" value="ok" type="submit" id="clean-go" hidden></button></div>
+  </form></dialog>`);
+  const box = $(".clean-list", dialog), go = $("#clean-go", dialog);
+  let found = [], stopped = false;
+  dialog.addEventListener("close", () => { stopped = true; dropDialog(dialog); }, { once: true });
+  const picked = () => $$("input:checked", box).map((input) => found.find((t) => t.id === input.value));
+  const count = () => {
+    const tasks = picked();
+    go.hidden = !$("input", box);
+    go.disabled = !tasks.length;
+    go.textContent = `Remove ${plural(tasks.length, "worktree")} (${fileSize(tasks.reduce((sum, t) => sum + t.size, 0))})`;
+  };
+  box.addEventListener("change", count);
+  go.addEventListener("click", async (e) => {
+    e.preventDefault();
+    const tasks = picked(), failed = [];
+    let good = 0, freed = 0;
+    go.disabled = true;
+    for (const input of $$("input", box)) input.disabled = true;
+    for (const task of tasks) {
+      if (stopped) break;
+      go.textContent = `Removing ${good + failed.length + 1} of ${tasks.length}...`;
+      try {
+        freed += (await taskAction(task.id, { action: "remove-worktree" })).freed;
+        good += 1;
+      } catch (err) {
+        failed.push([task, err.message]);
+      }
+    }
+    if (good) toast(`${plural(good, "worktree")} removed, ${fileSize(freed)} freed.`);
+    if (failed.length && !stopped) {
+      go.hidden = true;
+      box.innerHTML = `<p>${plural(failed.length, "worktree")} not removed:</p>${failed.map(([t, why]) => `<div class="clean-kept"><span class="clean-name">${esc(numbered(t.id, t.title))}</span><p>${esc(capital(sentence(why)))}</p></div>`).join("")}`;
+    } else if (failed.length) toast(`${plural(failed.length, "worktree")} not removed.`, { error: true });
+    else if (!stopped) dialog.close();
+    await refresh();
+  });
+  try {
+    found = (await api("GET", "/api/worktrees")).tasks.filter((t) => !chosen || t.project_dir === chosen);
+    box.innerHTML = worktreesHtml(found);
+    count();
+  } catch (err) {
+    box.innerHTML = `<p>${esc(err.message)}</p>`;
+  }
+}
+
 // --- setting up ------------------------------------------------------------------------------------
 
 function sortList(by) {
@@ -248,6 +323,7 @@ function setupList() {
     const sort = e.target.closest("[data-sort] button");
     if (sort) return void sortList(sort.parentElement.dataset.sort);
     if (e.target.closest("#list-turn")) return void sortList(list.sort.by);
+    if (e.target.closest("#list-clean")) return void removeMergedWorktrees();
     const many = e.target.closest("[data-bulk]");
     if (many) return void bulk(many.dataset.bulk);
     const row = e.target.closest("tbody tr");

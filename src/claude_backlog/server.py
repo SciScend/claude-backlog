@@ -32,6 +32,7 @@ from starlette.staticfiles import StaticFiles
 from claude_backlog import (
     __version__,
     activity,
+    cleanup,
     conflicts,
     db,
     decisions,
@@ -398,6 +399,7 @@ def _card(conn, task, spent, tips) -> dict:
     # The branch was there, and is not any more.
     card["branch_deleted"] = bool(task["branch"] and task["repo_root"]
                                   and task["branch"] not in tips[task["repo_root"]])
+    card["has_worktree"] = cleanup.has_worktree(task)
     card["new"] = bool(task["finished_at"] and (task["seen_at"] or 0) < task["finished_at"])
     card["blocking"] = len(tasks.open_blocking(task))
     card["paused"] = tasks.is_paused(task)
@@ -506,7 +508,9 @@ def power_warnings(away_minutes) -> list[str]:
 
 def _folders(task) -> tuple:
     """The folders to which the paths in a task's actions are relative."""
-    return task["worktree"], paths.task_dir(task["id"]), task["project_dir"]
+    # Also when the worktree is removed: the log still has its paths.
+    worktree = task["worktree"] or str(paths.worktree_dir(task["id"]))
+    return worktree, paths.task_dir(task["id"]), task["project_dir"]
 
 
 def _runner_status(svc: Service) -> dict:
@@ -795,6 +799,12 @@ def archived_tasks(request, _):
     return {"tasks": _without_texts([_card(conn, t, spent, tips) for t in archived])}
 
 
+def list_worktrees(request, _):
+    """What "Remove merged worktrees" would remove, and what it keeps and why."""
+    svc = _svc(request)
+    return {"tasks": cleanup.listing(svc.conn(), svc.runner.slots)}
+
+
 def settled_decisions(request, _):
     """The decisions settled lately that are still in their task's summary."""
     conn = _svc(request).conn()
@@ -993,6 +1003,9 @@ def task_action(request, data):
     elif action == "redraft":
         tasks.start_draft(conn, task_id)
         svc.start_draft(task_id)
+    elif action == "remove-worktree":
+        # Only of a merged task, and only when nothing is lost (cleanup.py).
+        return {"freed": cleanup.remove(conn, svc.runner, task_id)}
     elif action in ("archive", "delete-branch", "delete"):
         # "discard": the "unsaved" of the answer that refused.
         return _remove(svc, task, action, data.get("discard"))
@@ -1433,6 +1446,7 @@ def create_app(service: Service, on_shutdown=None) -> Starlette:
         Route("/api/stats", h(get_stats)),
         Route("/api/settled", h(settled_decisions)),
         Route("/api/archived", h(archived_tasks)),
+        Route("/api/worktrees", h(list_worktrees)),
         Route("/api/tasks", h(create_task), methods=["POST"]),
         Route("/api/tasks/{task_id}", h(get_task)),
         Route("/api/tasks/{task_id}", h(patch_task), methods=["PATCH"]),

@@ -121,6 +121,13 @@ def build_parser() -> argparse.ArgumentParser:
                        "and start the queue if it is idle")
     p.add_argument("task_id", metavar="ID", help=TASK_ID_HELP)
 
+    p = sub.add_parser("clean", help="remove the worktrees of merged tasks; the branches "
+                       "and the tasks stay")
+    p.add_argument("-C", "--project", default=None, metavar="DIR",
+                   help="only the tasks of this folder's repository")
+    p.add_argument("-y", "--yes", action="store_true",
+                   help="remove them; without it, only show what would be removed")
+
     p = sub.add_parser("export", help="print a task as a task file")
     p.add_argument("task_id", metavar="ID", help=TASK_ID_HELP)
     sub.add_parser("report", help="print the latest run report")
@@ -145,7 +152,7 @@ def _port() -> int:
     return found["port"]
 
 
-def _api(method, path, data=None) -> dict:
+def _api(method, path, data=None, timeout=10) -> dict:
     port = _port()
     url = f"http://127.0.0.1:{port}{path}"
     body = json.dumps(data or {}).encode()
@@ -153,7 +160,7 @@ def _api(method, path, data=None) -> dict:
                                  method=method,
                                  headers={"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.load(resp)
     except urllib.error.HTTPError as exc:
         with exc:
@@ -346,6 +353,53 @@ def cmd_resume(args, conn) -> int:
     return 0
 
 
+# Seconds for reading or removing worktrees, which can have very many files.
+CLEAN_TIMEOUT = 600
+
+
+def _size(count) -> str:
+    return f"{count / 1e9:.1f} GB" if count >= 1e9 else f"{count / 1e6:.0f} MB"
+
+
+def cmd_clean(args, conn) -> int:
+    root = None
+    if args.project:
+        path = Path(args.project).expanduser()
+        info = gitops.repo_info(path) if path.is_dir() else None
+        if info is None:
+            raise tasks.TaskError(f"{args.project} is not a git repository")
+        root = info.root
+    found = [t for t in _api("GET", "/api/worktrees", timeout=CLEAN_TIMEOUT)["tasks"]
+             if root in (None, t["repo_root"])]
+    kept = [t for t in found if t["keep"]]
+    going = [t for t in found if not t["keep"]]
+    if kept:
+        print("Kept:")
+        for t in kept:
+            print(f"  {t['id']}: " + t["keep"].replace("\n", "\n      "))
+    if not going:
+        print("No worktrees of merged tasks to remove.")
+        return 0
+    if not args.yes:
+        print("Would be removed (the branches and the tasks stay):")
+        for t in going:
+            print(f"  {t['id']}  {_size(t['size'])}")
+        print(f"{len(going)} in all, {_size(sum(t['size'] for t in going))}. Remove them "
+              "with --yes.")
+        return 0
+    freed, failed = 0, 0
+    for t in going:
+        try:
+            freed += _api("POST", f"/api/tasks/{t['id']}/action",
+                          {"action": "remove-worktree"}, timeout=CLEAN_TIMEOUT)["freed"]
+            print(f"Removed the worktree of {t['id']}")
+        except SystemExit as exc:  # the others can still go
+            failed += 1
+            print(f"Not removed: {t['id']}: {exc}", file=sys.stderr)
+    print(f"Removed {len(going) - failed} of {len(going)}, {_size(freed)}.")
+    return 1 if failed else 0
+
+
 def cmd_open(args, conn) -> int:
     url = f"http://127.0.0.1:{_port()}/"
     if not webbrowser.open(url):
@@ -377,7 +431,7 @@ def main(argv=None) -> int:
     handlers = {"add": cmd_add, "list": cmd_list, "export": cmd_export,
                 "report": cmd_report, "template": cmd_template, "go": cmd_go,
                 "stop": cmd_stop, "pause": cmd_pause, "resume": cmd_resume,
-                "open": cmd_open}
+                "open": cmd_open, "clean": cmd_clean}
     try:
         return handlers[args.command](args, conn)
     except tasks.TaskError as exc:

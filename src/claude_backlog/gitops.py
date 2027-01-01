@@ -38,7 +38,12 @@ __all__ = [
     "commits",
     "diff_stat",
     "diff",
+    "only_in_history",
+    "has_submodules",
+    "is_locked",
+    "ignored",
     "remove_worktree",
+    "remove_clean_worktree",
     "delete_branch",
     "operation_in_progress",
     "tracked_changes",
@@ -504,6 +509,57 @@ def remove_worktree(repo_root, path) -> None:
     if Path(path).exists():
         git("worktree", "remove", "--force", str(path), cwd=repo_root, check=False)
     git("worktree", "prune", cwd=repo_root, check=False)
+
+
+def remove_clean_worktree(repo_root, path) -> None:
+    """Remove a worktree without --force, so git refuses when there are changes in it.
+    Raises GitError when the folder is not gone. What git ignores goes too."""
+    if os.path.lexists(path):
+        git("worktree", "remove", str(path), cwd=repo_root)
+    if os.path.lexists(path):
+        raise GitError(f"{path} could not be removed")
+    git("worktree", "prune", cwd=repo_root, check=False)
+
+
+def only_in_history(worktree, branch) -> int:
+    """How many commits are only in the worktree's own history (the reflog of its HEAD),
+    which goes with it: on no branch or tag, nor in the history of ``branch``."""
+    seen = git("reflog", "show", "--format=%H", "HEAD", "--", cwd=worktree).split()
+    kept = git("reflog", "show", "--format=%H", f"refs/heads/{branch}", "--",
+               cwd=worktree).split()
+    only = sorted(set(seen) - set(kept))
+    if not only:
+        return 0
+    # Through stdin: there can be more of them than a command line takes.
+    result = subprocess.run(
+        ["git", "rev-list", "--count", "--ignore-missing", "--stdin"], cwd=worktree,
+        input="\n".join([*only, "--not", "--branches", "--tags", "--remotes",
+                         *sorted(set(kept))]),
+        capture_output=True, text=True, errors="replace")
+    if result.returncode != 0:
+        raise GitError(f"git rev-list: {result.stderr.strip()}")
+    return int(result.stdout)
+
+
+def has_submodules(worktree) -> bool:
+    return any(line.startswith("160000 ") for line in
+               git("ls-files", "--stage", cwd=worktree).splitlines())
+
+
+def is_locked(worktree) -> bool:
+    """Did somebody lock it with ``git worktree lock``?"""
+    return Path(worktree, git("rev-parse", "--git-path", "locked", cwd=worktree)).exists()
+
+
+def ignored(worktree) -> list[str]:
+    """What git ignores in the worktree; a folder that is ignored whole is one entry,
+    with a "/" at its end."""
+    result = subprocess.run(
+        ["git", "ls-files", "--others", "--ignored", "--exclude-standard", "--directory",
+         "-z"], cwd=worktree, capture_output=True, text=True, errors="replace")
+    if result.returncode != 0:
+        raise GitError(f"git ls-files: {result.stderr.strip()}")
+    return [name for name in result.stdout.split("\0") if name]
 
 
 def delete_branch(repo_root, branch) -> None:

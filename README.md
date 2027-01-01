@@ -605,7 +605,17 @@ the panel still shows its commits, files and diff. When the
 worktree has work that is on no branch (files that are not committed, a merge
 that is not finished), Archive, Delete and Delete the branch name it and
 ask first. A task whose work could not be committed on its branch needs
-attention and says why. Every run also
+attention and says why.
+
+**Remove merged worktrees** in List frees the space of the tasks that are merged, also
+those that you merged in a terminal, and keeps the tasks on the board. Only the worktrees
+go: the branches, commits, logs and reports stay. It shows first what it would remove and
+what it keeps and why, for example work that is not merged or not committed, or files that
+git ignores and that are not caches or installed packages. It is for the project chosen in
+the menu, or for all of them. In a terminal, `claude-backlog clean` shows the same list,
+and `claude-backlog clean --yes` removes them.
+
+Every run also
 writes a report (`claude-backlog report`) and shows a desktop notification
 when the queue stops.
 
@@ -720,6 +730,7 @@ claude-backlog go [--until HH:MM]    start the queue now; exit code 1 and the re
 claude-backlog stop [--now]          stop after the running tasks, or now
 claude-backlog pause ID              stop one running task now and put it on hold
 claude-backlog resume ID             back to the top of its priority; starts the queue if idle
+claude-backlog clean [-C DIR] [-y]   worktrees of merged tasks: show them; -y removes them
 claude-backlog export ID             print a task as a task file
 claude-backlog report                print the latest run report
 claude-backlog template              print the prompt template

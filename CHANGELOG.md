@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- "Remove merged worktrees" in List, and `claude-backlog clean`: removes the worktrees of
+  merged tasks, for all projects or the chosen one. The tasks, branches, commits, logs and
+  reports stay. It shows first what goes and what is kept and why, and keeps every worktree
+  with work that is nowhere else. Restart the service after the update.
 - When the internet comes back, the usage on the board is right again within about a minute.
   Before, "no answer from the usage service" could stay for 5 minutes. The board tries again
   every minute, in the background, only after an attempt that got no answer. Restart the

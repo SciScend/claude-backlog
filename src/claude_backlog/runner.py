@@ -1339,7 +1339,7 @@ class Runner:
         self._files = (ids, time.time(), conflicts.Running(busy))
         return self._files[2].overlaps(task)
 
-    def _repo_lock(self, repo_root):
+    def repo_lock(self, repo_root):
         """Serializes git commands on one repository between the workers."""
         with self._lock:
             return self._repo_locks.setdefault(repo_root, threading.Lock())
@@ -1361,7 +1361,7 @@ class Runner:
 
         started, clock = time.time(), time.monotonic()
         try:
-            with self._repo_lock(task["repo_root"]):
+            with self.repo_lock(task["repo_root"]):
                 cwd = self._prepare(conn, task)
         except (gitops.GitError, OSError) as exc:
             note = f"could not prepare the git worktree: {exc}"
@@ -1469,7 +1469,7 @@ class Runner:
 
         commit_count, left_out, problem = 0, [], ""
         if task["worktree"]:
-            with self._repo_lock(task["repo_root"]):
+            with self.repo_lock(task["repo_root"]):
                 left_out, problem = keep_leftovers(task)
                 commit_count = len(gitops.commits(task["repo_root"],
                                                   task["base_commit"], task["branch"]))

@@ -14,6 +14,20 @@
 .bulk .n { color: var(--muted); font-family: var(--mono); font-size: var(--t0); }
 .bulk .select { width: auto; min-height: 26px; padding-block: 2px; font-size: var(--t1); font-weight: 500; }
 .list-sort { display: none; }
+.list-tools { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+.list-tools[hidden] { display: none; }
+.list-tools .n { color: var(--muted); font-family: var(--mono); font-size: var(--t0); }
+
+/* Remove merged worktrees: what goes, and what stays and why. */
+.ask.clean { width: min(640px, calc(100vw - 32px)); }
+.clean-list { display: flex; flex-direction: column; gap: 14px; max-height: min(52vh, 520px); overflow-y: auto; font-size: var(--t2); }
+.clean-group { display: flex; flex-direction: column; gap: 6px; }
+.clean-group .project-mark { align-self: flex-start; }
+.clean-group label { display: flex; flex-direction: row; align-items: center; gap: 9px; color: var(--text); font-size: var(--t2); cursor: pointer; }
+.clean-group label .mono { margin-left: auto; color: var(--muted); font-size: var(--t1); white-space: nowrap; }
+.clean-name { min-width: 0; overflow-wrap: anywhere; }
+.clean-kept + .clean-kept { margin-top: 10px; }
+.clean-kept p { color: var(--muted); font-size: var(--t1); }
 
 .list-table { width: 100%; border: 1px solid var(--line); border-collapse: separate; border-spacing: 0; border-radius: var(--r3); background: var(--surface); font-size: var(--t2); }
 .list-table th { position: sticky; z-index: 3; top: -14px; height: 40px; padding: 0 12px 0 0; border-bottom: 1px solid var(--line-strong); background: var(--surface); text-align: left; }

@@ -1289,6 +1289,9 @@ or Delete would lose work in some of the worktrees (section 6, "After a task"),
 one question names it for all of them; without my OK those stay. When it did
 not work for some, the message says for which and why; those stay selected.
 
+Above the table, "Remove merged worktrees" (section 6) is there while a merged task has
+a worktree.
+
 ### Inbox
 
 What waits for me, one item for each task, at the left; its details with the
@@ -2953,6 +2956,37 @@ again needs one command (`uv sync`, `npm ci`), and `uv run` does it by itself.
 - What cannot be removed stays, the log of the service says so, and the task is still
   done. The tasks that were done before this was added are left as they are.
 
+### Remove merged worktrees
+
+The worktree of a merged task stays until I archive the task, and then the task leaves
+the board. "Remove merged worktrees" in List (also in Cmd/Ctrl+K, and `claude-backlog
+clean`) removes only the worktrees (`cleanup.py`). The branch, the task, its folder
+`tasks/<id>/` with the logs and reports, and the sessions of Claude stay. It uses no
+model, only git and the files. Nothing is removed without my OK.
+
+- **The button** has the number of done tasks that are merged and still have a worktree,
+  in the project that the menu shows. That is a quick count. The worktrees are checked
+  when the dialog opens: it lists what goes, with the space it frees and a box for each
+  one, and what is kept and why. A file with other hard links (the cache of uv) is not
+  counted, since removing it frees nothing.
+- **Kept** is the worktree of a task that is not done or archived, that is not merged
+  (`conflicts.is_merged`; a squash merge is not recognized), or whose branch is gone; and
+  one with something that is nowhere else:
+  - unsaved work (`gitops.unsaved`);
+  - files that git ignores, except the caches `__pycache__`, `.pytest_cache` and
+    `.ruff_cache`, and installed packages as in "Installed packages";
+  - commits that are only in its own history, the reflog of its HEAD. Those that are in the
+    history of the branch stay there, for as long as git keeps them;
+  - submodules, or a lock (`git worktree lock`).
+  So is one that cannot be checked. There is no "remove anyway": Archive asks about that.
+- **At the removal** everything is checked again, under the lock that a starting task
+  takes for its worktree, and git removes it without `--force`, so it refuses too when
+  there are changes. Each task is its own request (`POST /api/tasks/{id}/action`,
+  `remove-worktree`): when one fails, the others go on and the message names it. The log
+  of the service has each removal with the branch and its last commit.
+- **The task** loses only `worktree`. Its attempts, its open questions and `updated_at`
+  stay. Run again makes the worktree again from the branch.
+
 ### A deleted branch
 
 A merged branch can be deleted, with `git branch -d` or with Delete the branch, and the
@@ -3381,6 +3415,8 @@ claude-backlog go [--until HH:MM]    same as Run now; ends with 1 when the queue
 claude-backlog stop [--now]          stop after the running tasks, or now
 claude-backlog pause ID              stop one running task now and put it on hold
 claude-backlog resume ID             back to the top of its priority; starts the queue if idle
+claude-backlog clean [-C DIR] [-y]   the worktrees of merged tasks: what would be removed, and
+                                     what is kept and why; -y removes them
 claude-backlog export ID             write the task as a task file
 claude-backlog report                print the latest run report
 claude-backlog template              print the prompt template (the /backlog skill follows it)
@@ -3394,7 +3430,7 @@ over all projects (`claude-backlog pause 141`). The command line looks up the id
 database before it asks the service; the API takes only ids. A number has to match as a
 whole, and with an unknown one the command says so and ends with 2.
 
-`go`, `stop`, `pause` and `resume` use the API of the service that runs on the same
+`go`, `stop`, `pause`, `resume` and `clean` use the API of the service that runs on the same
 data folder, and `open` opens its page (section 2, "One service for each data
 folder"); without one they say so and do nothing. The other commands use the database
 directly, whether the service runs or not.

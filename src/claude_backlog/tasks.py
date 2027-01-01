@@ -749,6 +749,17 @@ def keep_work(conn, task, base, tip) -> bool:
     return bool(cur.rowcount)
 
 
+def forget_worktree(conn, task) -> bool:
+    """Record that the worktree of ``task`` is gone. ``updated_at`` stays: nothing of the
+    task itself has changed. Only while the task is as it was read: one that was queued
+    meanwhile makes its worktree again at the same place."""
+    with db.transaction(conn):
+        cur = conn.execute("UPDATE tasks SET worktree = NULL WHERE id = ? AND status = ? "
+                           "AND worktree = ?", (task["id"], task["status"],
+                                                task["worktree"]))
+    return cur.rowcount > 0
+
+
 def start_draft(conn, task_id) -> dict:
     """Have Claude write the prompt again after a draft failed."""
     task = get(conn, task_id)

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from claude_backlog import paths
 
-__all__ = ["remove_installed"]
+__all__ = ["installed", "remove_installed"]
 
 logger = logging.getLogger(__name__)
 
@@ -30,9 +30,7 @@ def remove_installed(task) -> list[str]:
     places = [(task["worktree"], False)] if task["worktree"] else []
     places.append((paths.task_dir(task["id"]) / "tmp", True))
     for place, scratch in places:
-        for folder in _installed(place):
-            if not _only_ignored(folder, scratch):
-                continue
+        for folder in installed(place, scratch):
             try:
                 shutil.rmtree(folder)
                 removed.append(str(folder))
@@ -42,6 +40,12 @@ def remove_installed(task) -> list[str]:
         logger.info("removed the installed packages of %s: %s", task["id"],
                     ", ".join(removed))
     return removed
+
+
+def installed(place, scratch=False) -> list[Path]:
+    """The folders of installed packages under ``place`` that can be made again: git
+    ignores all that is in them. ``scratch``: ``place`` may be outside a repository."""
+    return [folder for folder in _installed(place) if _only_ignored(folder, scratch)]
 
 
 def _installed(place) -> list[Path]:
