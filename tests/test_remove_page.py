@@ -95,7 +95,7 @@ said.push([...list.chosen]);""")
     assert "Title a-1" in question["text"] and "Title b-2" not in question["text"]
     assert got["sent"][-2:] == [["a-1", {"action": "archive", "discard": LOST}],
                                 ["c-3", {"action": "archive", "discard": "2 files"}]]
-    assert got["said"] == ["3 tasks archived.", []]
+    assert got["said"] == ["3 tasks archived. The branches stay.", []]
 
 
 def test_what_i_keep_in_the_list_stays_selected():
@@ -113,6 +113,84 @@ def test_the_text_of_delete_says_what_goes():
     assert "worktree" in question["text"]
     assert "prompt, notes, report and logs" in question["text"]
     assert "Archive keeps it all" not in question["text"]
+
+
+# --- what a button removes, and work that is not merged ----------------------------
+
+UNMERGED = """Object.assign(state.tasks[0], { branch: "backlog/a-1", commits: 3,
+  base_branch: "main", has_worktree: true });
+"""
+
+
+def test_a_button_names_all_that_it_removes():
+    got = run("""
+for (const has_worktree of [true, false]) {
+  said.push(["archive", "delete-branch"].map((n) => removalLabel(n, { has_worktree })));
+}""")
+    assert got["said"] == [
+        ["Archive and remove the worktree", "Delete the branch and the worktree"],
+        ["Archive", "Delete the branch"]]
+
+
+def test_archive_asks_when_the_work_is_not_merged():
+    got = run(UNMERGED + 'answers = [false]; await doAction("a-1", "archive");')
+    [question] = got["asked"]
+    assert "3 commits not in main" in question["text"]
+    assert question["ok"] == "Archive and remove the worktree"
+    assert got["sent"] == [] and got["said"] == []
+    got = run(UNMERGED + 'answers = [true]; await doAction("a-1", "archive");')
+    assert got["sent"] == [["a-1", {"action": "archive"}]]
+    assert got["said"][0].startswith("Archived, and the worktree is removed. The branch")
+
+
+@pytest.mark.parametrize("more", [
+    "merged: true", "commits: 0", "branch_deleted: true",
+    'included_in: { task_id: "b-2", with: "Title b-2" }'])
+def test_archive_does_not_ask_when_no_work_is_forgotten(more):
+    got = run(UNMERGED + f"""Object.assign(state.tasks[0], {{ {more} }});
+await doAction("a-1", "archive");""")
+    assert got["asked"] == [] and len(got["sent"]) == 1
+
+
+def test_the_list_asks_once_about_work_that_is_not_merged():
+    got = run(UNMERGED + """
+listRows = () => state.tasks; list.chosen = new Set(["a-1", "b-2"]); answers = [false];
+await bulk("archive");""")
+    [question] = got["asked"]
+    assert "Title a-1" in question["text"] and "Title b-2" not in question["text"]
+    assert question["ok"] == "Archive 2 tasks" and got["sent"] == []
+
+
+@pytest.mark.parametrize("more, state", [
+    ("", "Ready to merge"),
+    ("merged: true, merged_into: 'main'", "Merged into main"),
+    ("commits: 0", "No commits"),
+    ('included_in: { task_id: "b-2", with: "B" }', "Included in "),
+    ("conflicts: [{ with: 'main', task_id: null, files: ['a'] }]", "Needs update"),
+    ("conflicts: [{ with: 'B', task_id: 'b-2', files: ['a'] }]", "Ready to merge"),
+    ("unchecked: true", "Not merged"),
+    ("status: 'attention'", None),
+])
+def test_the_git_state_of_a_done_task(more, state):
+    got = run(UNMERGED + f"""Object.assign(state.tasks[0], {{ {more} }});
+said.push((gitState(state.tasks[0]) || {{ text: null }}).text);""")
+    assert got["said"][0] == state or (state and got["said"][0].startswith(state))
+
+
+def test_a_merged_task_says_what_is_left_and_merging_removes_nothing():
+    got = run(UNMERGED + """
+const t = state.tasks[0];
+said.push(leftHtml(t));
+Object.assign(t, { merged: true, merged_into: "main" });
+said.push(leftHtml(t));
+t.has_worktree = false;
+said.push(leftHtml(t));""")
+    before, both, branch = got["said"]
+    assert before == ""
+    for name in ("Remove the worktree", "Delete the branch and the worktree",
+                 "Archive and remove the worktree"):
+        assert name in both and name not in branch
+    assert "The commits are in main and stay there." in both
 
 
 # --- Remove merged worktrees --------------------------------------------------------

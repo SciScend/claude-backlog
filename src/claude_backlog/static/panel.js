@@ -186,7 +186,7 @@ function statusMoves(task) {
   if (task.status === "running") return [["pause", "On hold: pause it"]];
   if (task.status === "hold" && task.paused) return [["resume", "In the queue: resume it"]];
   if (task.status === "hold" && !task.blocking && !task.draft_error) return [["queue", "In the queue"]];
-  if (["done", "attention"].includes(task.status)) return [["retry", "In the queue: run it again"], ["archive", "Archived"]];
+  if (["done", "attention"].includes(task.status)) return [["retry", "In the queue: run it again"], ["archive", task.has_worktree ? "Archived: remove the worktree too" : "Archived"]];
   if (task.status === "archived") return [["retry", "In the queue: run it again"]];
   return [];
 }
@@ -245,9 +245,8 @@ function bannerHtml({ task, decisions }) {
   }
   const boxes = [];
   if (task.needs === "decision" && decisions && openTab !== "decisions") boxes.push(box("amber", "question", `${plural(task.decisions, "decision")} for you.`, button("decide", "Decide", true)));
-  if (task.status === "done" && !task.merged && task.conflicts.length && !(task.followers || []).length) {
-    const [first, ...others] = task.conflicts;
-    boxes.push(box("amber", "merge", `Merging conflicts with ${esc(first.task_id ? numbered(first.task_id, first.with) : first.with)}${others.length ? ` and ${others.length} more` : ""}.`, button("conflict", "Show")));
+  if ((gitState(task) || {}).key === "update" && !(task.followers || []).length) {
+    boxes.push(box("amber", "merge", `Needs update: merging into ${esc(task.base_branch)} would conflict.`, button("conflict", "Show")));
   }
   return boxes.join("");
 }
@@ -260,6 +259,12 @@ const bannerHasNext = (task) => ["failed", "windows", "draft"].includes(task.nee
 // A finished task with nothing left to merge or to decide.
 const isSettled = (task) => task.status === "done" && !task.needs && Boolean(task.merged || task.included_in || !task.commits || task.branch_deleted);
 
+// Every button that removes something names all that it removes.
+function removalLabel(name, task) {
+  if (name === "archive") return task.has_worktree ? "Archive and remove the worktree" : "Archive";
+  return task.has_worktree ? "Delete the branch and the worktree" : "Delete the branch";
+}
+
 // The next steps of a task by its state: [action, label].
 function nextSteps(task) {
   switch (task.status) {
@@ -271,7 +276,7 @@ function nextSteps(task) {
     case "running": return [["pause", "Pause"], ...(openTab === "log" ? [] : [["note", "Write a note"]])];
     case "done": case "attention": {
       const again = [["retry", "Run again"], ["retry-note", "Run again with a note"]];
-      return isSettled(task) ? [["archive", "Archive"], ...again] : again;
+      return isSettled(task) ? [["archive", removalLabel("archive", task)], ...again] : again;
     }
     case "archived": return [["retry", "Run again"]];
     default: return [];
@@ -285,16 +290,16 @@ function actionsOf({ task, merge, session_kept: sessionKept }) {
   if (merge && merge.ok) main.push(["merge", `Merge into ${merge.base}`]);
   if (!bannerHasNext(task)) main.push(...nextSteps(task));
   // One line of buttons.
-  const most = isPhone() || (merge && merge.ok) ? 2 : 3;
+  const most = isPhone() || (merge && merge.ok) || main.some(([, label]) => label.length > 20) ? 2 : 3;
   while (main.length > most) rare.unshift(main.pop());
   if (sessionKept && task.status !== "running") rare.push(["fresh", "Start fresh next time"]);
-  if (!["running", "archived", "drafting"].includes(task.status) && !isSettled(task)) rare.push(["archive", "Archive"]);
-  if (task.branch && !["running", "queued"].includes(task.status)) rare.push(["delete-branch", "Delete the branch"]);
+  if (!["running", "archived", "drafting"].includes(task.status) && !isSettled(task)) rare.push(["archive", removalLabel("archive", task)]);
+  if (task.branch && !["running", "queued"].includes(task.status)) rare.push(["delete-branch", removalLabel("delete-branch", task)]);
   if (task.status !== "running") rare.push(["delete", "Delete the task"]);
   return { main, rare };
 }
 
-const ACTION_ICONS = { "run-now": "play", merge: "merge", retry: "retry", "retry-note": "note", "run-next": "top", hold: "pause", pause: "pause", resume: "play", queue: "layers", redraft: "retry", write: "pencil", answer: "question", note: "note", fresh: "spark", archive: "archive", "delete-branch": "branch", delete: "trash" };
+const ACTION_ICONS = { "run-now": "play", merge: "merge", retry: "retry", "retry-note": "note", "run-next": "top", hold: "pause", pause: "pause", resume: "play", queue: "layers", redraft: "retry", write: "pencil", answer: "question", note: "note", fresh: "spark", archive: "archive", "delete-branch": "branch", "remove-worktree": "folder", resolve: "merge", changes: "list", delete: "trash" };
 
 function renderFoot() {
   const foot = $("#panel-foot");
@@ -333,6 +338,21 @@ const losingWork = (name, tasks, text) => confirmIt({
   ok: `${REMOVING[name]} and lose it`, danger: true, careful: true,
 });
 
+// Archived work that is not merged is easily forgotten: it is in no list of what is left
+// to merge. So Archive names it first.
+const hasOwnWork = (t) => Boolean(t.branch && !t.branch_deleted && t.commits && !t.merged && !t.included_in);
+async function mayArchive(tasks) {
+  const open = tasks.filter(hasOwnWork);
+  if (!open.length) return true;
+  const one = open.length === 1;
+  const lines = open.slice(0, 6).map((t) => `${numbered(t.id, t.title)}: ${plural(t.commits, "commit")} ${["done", "attention"].includes(t.status) ? `not in ${t.base_branch || "the base branch"}` : "on its branch, and it is not finished"}`);
+  return confirmIt({
+    title: "Archive work that is not merged?",
+    text: `${lines.join("\n")}${open.length > 6 ? `\nand ${open.length - 6} more` : ""}\n\n${one ? "The branch stays, but the task is" : "The branches stay, but the tasks are"} no longer on the board or under "To merge" in the Inbox.`,
+    ok: tasks.length > 1 ? `Archive ${plural(tasks.length, "task")}` : removalLabel("archive", tasks[0]),
+  });
+}
+
 async function removeTask(id, name) {
   let discard;
   for (;;) {
@@ -352,7 +372,9 @@ const STARTING = ["run-now", "run-next", "queue", "resume", "retry", "retry-note
 // Does something with a task by the name of the action, from any view. Asks before
 // what cannot be undone. Gives null when nothing happened.
 async function doAction(id, name) {
-  const done = { redraft: "Claude is writing the prompt again.", "run-next": "It runs next.", hold: "Put on hold.", queue: "Added to the queue.", retry: "Back in the queue.", fresh: "The next attempt starts a new session.", archive: "Archived. List shows it under the filter Archived.", delete: "Deleted.", "delete-branch": "The branch is deleted." };
+  const task = taskById(id) || (detail && detail.task.id === id ? detail.task : {});
+  const kept = task.has_worktree ? "Archived, and the worktree is removed." : "Archived.";
+  const done = { redraft: "Claude is writing the prompt again.", "run-next": "It runs next.", hold: "Put on hold.", queue: "Added to the queue.", retry: "Back in the queue.", fresh: "The next attempt starts a new session.", archive: `${kept} ${task.branch ? "The branch stays. " : ""}List shows it under the filter Archived.`, delete: "Deleted.", "delete-branch": task.has_worktree ? "The branch and the worktree are deleted." : "The branch is deleted." };
   if (name === "open") return openTask(id);
   if (name === "answer") {
     if (!(await opened(id, "overview"))) return null;
@@ -380,9 +402,18 @@ async function doAction(id, name) {
   if (name === "resume") return resumeTask(id);
   if (name === "run-now") return runTaskNow(id);
   if (name === "merge") return mergeBranch(id);
+  if (name === "changes") return openTask(id, "changes");
+  if (name === "resolve") return resolveConflict(id, null);
+  if (name === "remove-worktree") {
+    const freed = await act(taskAction(id, { action: name }));
+    if (freed) toast(`The worktree is removed, ${fileSize(freed.freed)} freed. The branch stays.`);
+    if (id === openTaskId) loadDetail();
+    return freed;
+  }
   if (name === "retry-note") return runAgainWithNote(id);
   if (name === "delete" && !(await confirmIt({ title: "Delete this task?", text: DELETE_TEXT, ok: "Delete", danger: true }))) return null;
-  if (name === "delete-branch" && !(await confirmIt({ title: "Delete the branch and its worktree?", text: "Commits that are not merged are lost.", ok: "Delete the branch", danger: true }))) return null;
+  if (name === "delete-branch" && !(await confirmIt({ title: `${removalLabel(name, task)}?`, text: task.merged ? `Its commits are in ${task.merged_into || task.base_branch} and stay there. The task and its report stay.` : "Commits that are not merged are lost. The task and its report stay.", ok: removalLabel(name, task), danger: true }))) return null;
+  if (name === "archive" && !(await mayArchive([task]))) return null;
   if (["archive", "delete"].includes(name) && !(await mayGoOn([...placesOf([id]), ...(id === openTaskId ? ["note"] : [])]))) return null;
   const result = REMOVING[name] ? await act(removeTask(id, name)) : await act(taskAction(id, { action: name }), done[name]);
   if (result && REMOVING[name]) toast(done[name]); // null: I did not agree
@@ -390,6 +421,14 @@ async function doAction(id, name) {
     if (name === "delete" || name === "archive") closeTask();
     else loadDetail();
   }
+  return result;
+}
+
+// "Update with Claude" (``other`` null) or "Combine with Claude": a task that merges.
+async function resolveConflict(id, other) {
+  const result = await act(taskAction(id, { action: "resolve", with: other }));
+  if (result) toast(`Queued "${numbered(result.task.id, result.task.title)}".`);
+  if (id === openTaskId) loadDetail();
   return result;
 }
 
@@ -408,12 +447,12 @@ async function mergeBranch(id) {
   }
   const agreed = await confirmIt({
     title: `Merge into ${merge.base}?`,
-    text: `${plural(commits.length, "commit")} of ${task.branch} come into ${merge.base} in ${task.repo_root}, with a merge commit. Nothing is pushed.`,
+    text: `${plural(commits.length, "commit")} of ${task.branch} come into ${merge.base} in ${task.repo_root}, with a merge commit. Nothing is pushed.${withStack(task)} The worktree and the branch stay.`,
     ok: `Merge into ${merge.base}`,
   });
   if (!agreed) return null;
   const result = await act(taskAction(id, { action: "merge", tip: commits.length ? commits[0].sha : null }));
-  if (result) toast(`Merged into ${result.base} (${result.commit}). Archive the task to remove its worktree.`);
+  if (result) toast(`Merged into ${result.base} (${result.commit}). The worktree and the branch stay.`);
   if (id === openTaskId) loadDetail();
   return result;
 }
@@ -528,6 +567,42 @@ function deletedText({ task, deleted_branch: what }) {
   }[what] || "";
 }
 
+// The state of the branch in one line, with what it means.
+function gitStateHtml(task) {
+  const git = gitState(task);
+  if (!git) return "";
+  const base = esc(task.base_branch || "the base branch");
+  const more = {
+    included: () => `Merging <button type="button" class="link" data-key="git-other" data-other="${esc(task.included_in.task_id)}">${esc(numbered(task.included_in.task_id, task.included_in.with))}</button> brings this work in too.`,
+    update: () => `${base} has changed since the task started, and merging would conflict.`,
+    unknown: () => "The board cannot merge it; the reason is below.",
+    ready: () => `${plural(task.commits, "commit")} for ${base}.`,
+  }[git.key];
+  return `<p class="line${{ merged: " tone-sage", update: " tone-amber" }[git.key] || ""}">${icon(git.key === "merged" ? "tick" : "merge")}<span><strong>${esc(git.text)}.</strong>${more ? ` ${more()}` : ""}</span></p>`;
+}
+
+// The other tasks of a stack, which one merge brings in together.
+const withStack = (task) => {
+  const stack = stackOf(task);
+  return stack.length ? ` It brings in the work of ${stack.map((t) => numbered(t.id, t.title)).join(", ")} too.` : "";
+};
+function stackHtml(task) {
+  const stack = stackOf(task);
+  return stack.length ? `<p class="hint">Merging it brings in ${stack.length > 1 ? "these tasks" : "this task"} too:</p>
+    <ol class="stack">${stack.map((t) => `<li><button type="button" class="link" data-key="stack-${esc(t.id)}" data-other="${esc(t.id)}">${esc(numbered(t.id, t.title))}</button></li>`).join("")}</ol>` : "";
+}
+
+// What is left of a merged task, each with its own button that names all it removes.
+function leftHtml(task) {
+  if ((gitState(task) || {}).key !== "merged" || !(task.branch || task.has_worktree)) return "";
+  const base = esc(task.merged_into || task.base_branch);
+  const row = (name, label, text) => `<li><span class="hint">${text}</span><button type="button" class="btn small" data-key="left-${name}" data-action="${name}">${icon(ACTION_ICONS[name])}${label}</button></li>`;
+  return `<h4>What is left of it</h4><ul class="left-over">
+    ${task.has_worktree ? row("remove-worktree", "Remove the worktree", "The folder with the task's copy of the project. The branch and the task stay.") : ""}
+    ${task.branch && !task.branch_deleted ? row("delete-branch", removalLabel("delete-branch", task), `The commits are in ${base} and stay there. The task and its report stay.`) : ""}
+    ${row("archive", removalLabel("archive", task), "Takes the task off the board; List shows it under Archived. The branch stays.")}</ul>`;
+}
+
 const commitsHtml = (commits, since) => `<details class="commits"><summary>${plural(commits.length, "commit")} since ${since}</summary>
     <ul>${commits.map((c) => `<li><code>${esc(c.sha.slice(0, 10))}</code> ${esc(c.subject || "")}</li>`).join("")}</ul></details>`;
 
@@ -539,10 +614,11 @@ function branchHtml(detail) {
   const from = task.base_ref ? `<p class="hint">It started from the branch of "${esc(task.after_title ? numbered(task.after_task, task.after_title) : task.after_task || task.base_ref)}", not merged into ${esc(task.base_branch || "the base branch")} when this task started, so merging this branch brings in that task's work too.</p>` : "";
   const list = commits.length ? commitsHtml(commits, `${esc((task.base_commit || "").slice(0, 10))} of ${esc(task.base_ref || task.base_branch || "the base")}`)
     : `<p class="hint">No commits yet; it starts at ${esc((task.base_commit || "").slice(0, 10))} of ${esc(task.base_ref || task.base_branch || "the base")}.</p>`;
-  return `<h3>Branch</h3>${list}${from}
-    ${task.merged ? `<p>Merged into ${esc(task.merged_into || task.base_branch || "the base branch")}.</p>` : ""}
-    ${mergeHintHtml(merge)}
-    ${detail.merge_command && commits.length && !task.merged ? `<div class="copy-line"><code>${esc(detail.merge_command)}</code><button type="button" class="btn small" data-key="copy-merge" data-copy="${esc(detail.merge_command)}">${icon("copy")}Copy</button></div>` : ""}`;
+  const git = gitStateHtml(task);
+  const command = `${detail.merge_command && commits.length && !task.merged ? `<div class="copy-line"><code>${esc(detail.merge_command)}</code><button type="button" class="btn small" data-key="copy-merge" data-copy="${esc(detail.merge_command)}">${icon("copy")}Copy</button></div>` : ""}`;
+  const details = `${list}${from}${command}`;
+  return `<h3>Branch</h3>${git}${stackHtml(task)}${mergeHintHtml(merge)}${leftHtml(task)}
+    ${git ? `<details class="branch-details"><summary>Details</summary>${details}</details>` : details}`;
 }
 
 function factsHtml(detail) {
@@ -606,9 +682,9 @@ function limitReached({ task, waiting }) {
 // Why "Merge into <base>" is not offered; a conflict is explained in the merge check.
 function mergeHintHtml(merge) {
   if (!merge) return "";
-  if (merge.ok) return `<p class="hint">Merge into ${esc(merge.base)} (below) merges this branch in your project folder, with a merge commit and your git hooks. Nothing is pushed.</p>`;
+  if (merge.ok) return `<p class="hint">Merge into ${esc(merge.base)} merges this branch in your project folder, with a merge commit and your git hooks. Nothing is pushed, and the worktree and the branch stay.</p>`;
   if (merge.code === "conflict") return "";
-  return `<p class="hint">To merge from the board: ${esc(merge.reason)} Or use the command below.</p>`;
+  return `<p class="hint">To merge from the board: ${esc(merge.reason)} Or use the command under Details.</p>`;
 }
 
 const fileList = (files) => files.map((f) => `<span class="mono">${esc(f)}</span>`).join(", ");
@@ -617,15 +693,12 @@ const fileList = (files) => files.map((f) => `<span class="mono">${esc(f)}</span
 // that resolve a conflict ("Update with Claude", "Combine with Claude").
 function mergeCheckHtml(task) {
   const parts = [];
-  if (task.included_in) {
-    parts.push(`<p>This branch is part of the branch of "${esc(numbered(task.included_in.task_id, task.included_in.with))}": merging that one brings this work in too.</p>`);
-  }
   const followers = task.followers || [];
   const canResolve = task.status === "done" && !followers.length;
   const isDone = (id) => state.tasks.some((t) => t.id === id && t.status === "done");
   for (const c of task.conflicts || []) {
     if (c.task_id) {
-      parts.push(`<div class="note-box"><p>This branch and the branch of "${esc(numbered(c.task_id, c.with))}" both change ${fileList(c.files)}, so merging both would conflict.</p>
+      parts.push(`<div class="note-box"><p>This branch and the branch of "${esc(numbered(c.task_id, c.with))}" both change ${fileList(c.files)}. Either one can be merged first; the other one then needs an update.</p>
         ${canResolve && isDone(c.task_id) ? `<button type="button" class="btn small" data-key="resolve-${esc(c.task_id)}" data-resolve="${esc(c.task_id)}">Combine with Claude</button>` : ""}</div>`);
     } else {
       parts.push(`<div class="note-box"><p>Merging this branch into ${esc(c.with)} would conflict in ${fileList(c.files)}: ${esc(c.with)} has changed since the task started.</p>
@@ -1209,11 +1282,9 @@ function setupPanelClicks() {
     }
     if (on("edit-discard")) return void UNSAVED.task.drop();
     const resolve = on("resolve");
-    if (resolve) {
-      const result = await act(taskAction(openTaskId, { action: "resolve", with: resolve.dataset.resolve || null }));
-      if (result) toast(`Queued "${numbered(result.task.id, result.task.title)}".`);
-      return void loadDetail();
-    }
+    if (resolve) return void resolveConflict(openTaskId, resolve.dataset.resolve || null);
+    const other = on("other");
+    if (other) return void openTask(other.dataset.other);
     const startAfter = on("start-after");
     if (startAfter) {
       await act(api("PATCH", taskPath(openTaskId), { after_task: startAfter.dataset.startAfter }), "It now starts after that task.");

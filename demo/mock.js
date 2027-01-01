@@ -380,7 +380,7 @@ function card(t) {
 
 // The list of the archived ones is told less.
 function archivedCard(t) {
-  const { after_title, waiting, waits_in_vain, merged, merged_into, conflicts, included_in, overlaps, followers, ...rest } = card(t);
+  const { after_title, waiting, waits_in_vain, merged, merged_into, conflicts, included_in, unchecked, overlaps, followers, ...rest } = card(t);
   return rest;
 }
 

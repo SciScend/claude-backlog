@@ -316,6 +316,39 @@ def test_the_cache_holds_all_pairs_of_the_open_branches(monkeypatch):
 # --- a branch inside another one ----------------------------------------------
 
 
+def stacked(conn, repo, title, on, **fields):
+    """A task whose branch goes on from that of ``on``."""
+    t = tasks.create(conn, title, repo, after_task=on["id"])
+    branch_with(repo, f"backlog/{t['id']}", {f"{title}.txt": "x\n"}, base=on["branch"])
+    return tasks.set_status(conn, t["id"], fields.pop("status", "done"), **{
+        "branch": f"backlog/{t['id']}", "attempts": 1,
+        "base_commit": git(repo, "rev-parse", on["branch"]), **fields})
+
+
+def test_a_stack_is_included_in_its_last_done_task(client, conn, repo):  # noqa: F811
+    a = finished(conn, repo, "a", {"a.txt": "a\n"})
+    b = stacked(conn, repo, "b", a)
+    c = stacked(conn, repo, "c", b)
+    d = stacked(conn, repo, "d", c, status="attention")
+    cards = cards_by_title(client)
+    last = {"task_id": c["id"], "with": "c"}
+    assert [cards[t]["included_in"] for t in "abc"] == [last, last, None]
+    # One that is not done yet, or goes elsewhere, does not hide them.
+    assert cards["d"]["id"] == d["id"]
+    git(repo, "branch", "feature", "main")
+    tasks.set_status(conn, c["id"], "done", base_branch="feature")
+    cards = cards_by_title(client)
+    assert cards["a"]["included_in"]["task_id"] == b["id"]
+    assert cards["b"]["included_in"] is None
+
+
+def test_a_task_without_its_base_branch_is_unchecked(client, conn, repo):  # noqa: F811
+    a = finished(conn, repo, "a", {"a.txt": "a\n"})
+    assert cards_by_title(client)["a"]["unchecked"] is False
+    tasks.set_status(conn, a["id"], "done", base_branch="gone")
+    assert cards_by_title(client)["a"]["unchecked"] is True
+
+
 def test_a_branch_inside_a_later_one_is_not_checked_on_its_own(client, conn, repo):  # noqa: F811
     a = finished(conn, repo, "a", {"README.md": "a\n"})
     b = tasks.create(conn, "b", repo, after_task=a["id"])

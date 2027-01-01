@@ -393,8 +393,9 @@ def _card(conn, task, spent, tips) -> dict:
                 card["decisions_tab"] = True
                 card["decision"] = left[0].text[:DECISION_LENGTH] if left else None
     # After Delete the branch the attempts are counted anew.
-    if task["status"] in ("done", "attention", "queued") and (task["attempts"]
-                                                              or not task["branch"]):
+    if ((task["status"] in ("done", "attention", "queued")
+            and (task["attempts"] or not task["branch"]))
+            or (task["status"] == "hold" and task["branch"])):
         card["commits"] = conflicts.commit_count(task, tips)
     # The branch was there, and is not any more.
     card["branch_deleted"] = bool(task["branch"] and task["repo_root"]
@@ -456,7 +457,7 @@ def _one_card(conn, task_id, spent) -> dict:
         into = conflicts.merged_into(card, tips)
         card.update(after_title=None, waiting=False, waits_in_vain=False,
                     merged=into is not None, merged_into=into, conflicts=[],
-                    included_in=None, overlaps=[], followers=[])
+                    included_in=None, unchecked=False, overlaps=[], followers=[])
         return card
     card = _card(conn, task, spent, tips)
     group = [card if t is task else t for t in all_tasks

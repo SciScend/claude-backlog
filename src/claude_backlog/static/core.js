@@ -488,7 +488,22 @@ const isBlocked = (t) => Boolean(t.waiting || heldBy(t).length || (t.status === 
 
 // Finished work that is still only on its own branch, not even in that of another task.
 // A deleted branch cannot be merged any more.
-const isUnmerged = (t) => t.status === "done" && Boolean(t.branch && !t.branch_deleted && t.commits && !t.merged && !t.included_in);
+// What became of the work of a done task, in one state: {key, text}. The first that is
+// true (design section 6, "From done to merged"). null: there is no branch to speak of.
+function gitState(t) {
+  if (t.status !== "done") return null;
+  if (t.merged) return { key: "merged", text: `Merged into ${t.merged_into || t.base_branch || "the base branch"}` };
+  if (!t.branch || t.branch_deleted) return null;
+  if (!t.commits) return { key: "none", text: "No commits" };
+  if (t.included_in) return { key: "included", text: `Included in ${numberOf(t.included_in.task_id) || t.included_in.with}` };
+  if ((t.conflicts || []).some((c) => !c.task_id)) return { key: "update", text: "Needs update" };
+  if (t.unchecked) return { key: "unknown", text: "Not merged" };
+  return { key: "ready", text: "Ready to merge" };
+}
+const TO_MERGE = ["ready", "update", "unknown"];
+const isUnmerged = (t) => TO_MERGE.includes((gitState(t) || {}).key);
+// The tasks whose work comes along when this one is merged, in the order they ended.
+const stackOf = (t) => state.tasks.filter((o) => o.included_in && o.included_in.task_id === t.id).sort((a, b) => a.finished_at - b.finished_at);
 
 const FILTERS = {
   all: ["All", () => true],

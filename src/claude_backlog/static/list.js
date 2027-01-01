@@ -52,7 +52,7 @@ function nextStep(task) {
 }
 
 // Whether a merge is worth offering; the service has the last word.
-const canMerge = (t) => isUnmerged(t) && !t.conflicts.length;
+const canMerge = (t) => (gitState(t) || {}).key === "ready";
 
 function rowHtml(task) {
   const live = task.status === "running" && liveOf(task.id);
@@ -160,6 +160,7 @@ function renderBulk(rows) {
   if (!chosen.length) return;
   const count = (n) => (n === chosen.length ? "" : ` <span class="n">${n}</span>`);
   const buttons = BULK.map(([name, label, mark, test]) => [name, label, mark, chosen.filter(test).length]).filter(([, , , n]) => n)
+    .map(([name, label, mark, n]) => [name, name === "archive" && chosen.some((t) => t.has_worktree) ? "Archive and remove worktrees" : label, mark, n])
     .map(([name, label, mark, n]) => `<button type="button" class="btn small${name === "run" ? " good" : name === "delete" ? " danger" : ""}" data-key="bulk-${name}" data-bulk="${name}">${icon(mark)}${label}${count(n)}</button>`);
   const ranked = chosen.filter(canRank).length;
   const priority = ranked ? `<select data-key="bulk-priority" data-bulk-priority aria-label="Priority of the selected tasks"><option value="" disabled selected>Priority${ranked === chosen.length ? "" : ` (${ranked})`}</option>${Object.entries(PRIORITY_NAMES).map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>` : "";
@@ -202,6 +203,7 @@ async function bulk(name) {
   }
   const tasks = chosen.filter(BULK.find(([key]) => key === name)[3]);
   if (["run", "queue"].includes(name) && !(await mayStart(tasks.map((t) => t.id)))) return;
+  if (name === "archive" && !(await mayArchive(tasks))) return;
   const action = (task, body) => taskAction(task.id, body);
   if (name === "run") {
     // Each goes to the top, so the last one goes first.
@@ -213,7 +215,7 @@ async function bulk(name) {
   }
   if (name === "queue") await withEach(tasks, (t) => action(t, { action: t.paused ? "resume" : "queue" }), (n) => `${n} added to the queue.`);
   if (name === "hold") await withEach(tasks, (t) => action(t, { action: t.status === "running" ? "pause" : "hold" }), (n) => `${n} put on hold.`);
-  if (name === "archive") await withEach(tasks, (t, discard) => action(t, { action: "archive", discard }), (n) => `${n} archived.`, "archive");
+  if (name === "archive") await withEach(tasks, (t, discard) => action(t, { action: "archive", discard }), (n) => `${n} archived. ${tasks.some((t) => t.has_worktree) ? "Their worktrees are removed; the" : "The"} branches stay.`, "archive");
   if (name === "delete") {
     const agreed = await confirmIt({
       title: `Delete ${plural(tasks.length, "task")}?`,

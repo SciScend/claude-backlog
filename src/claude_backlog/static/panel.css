@@ -76,6 +76,7 @@ span.status-select { display: inline-flex; align-items: center; padding-right: 1
 .line .icon { width: 14px; height: 14px; margin-top: 3px; }
 .line .dot { margin: 7px 3px 0; }
 .line.tone-plum { background: var(--plum-soft); color: var(--plum); }
+.line.tone-sage { background: var(--sage-soft); color: var(--sage); }
 .line.tone-amber { background: var(--amber-soft); color: var(--amber); }
 .line.tone-rose { background: var(--rose-soft); color: var(--rose); }
 .line .link { color: inherit; text-decoration-color: currentColor; }
@@ -115,6 +116,13 @@ details[open] > summary { margin-bottom: 10px; }
 .commits ul { display: flex; flex-direction: column; gap: 5px; font-size: var(--t2); }
 .commits code { margin-right: 6px; color: var(--muted); }
 .copy-line { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 6px 6px 6px 12px; border: 1px solid var(--line); border-radius: var(--r2); background: var(--canvas); }
+.branch-details { margin-top: 10px; }
+.stack { margin: 6px 0 0; padding-left: 20px; }
+.stack .link { text-align: left; }
+.part h4 { margin: 14px 0 0; color: var(--text-2); font-size: var(--t2); }
+.left-over { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.left-over li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.left-over .hint { flex: 1 1 220px; }
 .copy-line code { flex: 1; min-width: 0; font-size: var(--t0); overflow-wrap: anywhere; }
 .copy-line .btn { flex: none; }
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 18px; margin: 0; font-size: var(--t2); }

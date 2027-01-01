@@ -30,14 +30,20 @@ function inboxItems() {
   }));
   const later = state.tasks.filter((t) => !t.needs && ["queued", "hold"].includes(t.status) && openQuestions(t).length && inProject(t) && matchesSearch(t))
     .map((t) => ({ key: `later/${t.id}`, id: t.id, task: t, group: "later", tone: "plum", kind: plural(openQuestions(t).length, "question"), title: t.title, text: openQuestions(t)[0].question }));
+  // What is left to merge: a stack is one item, that of its last task.
+  const merge = state.tasks.filter((t) => !t.needs && isUnmerged(t) && inProject(t) && matchesSearch(t))
+    .map((t) => ({ t, git: gitState(t), name: projectOf(t.project_dir).name, stack: stackOf(t) }))
+    .sort((a, b) => TO_MERGE.indexOf(a.git.key) - TO_MERGE.indexOf(b.git.key) || a.name.localeCompare(b.name) || a.t.finished_at - b.t.finished_at)
+    .map(({ t, git, stack }) => ({ key: `merge/${t.id}`, id: t.id, task: t, group: "merge", tone: git.key === "update" ? "amber" : git.key === "ready" ? "sage" : "", kind: git.text, title: t.title,
+      text: `${plural(t.commits, "commit")} for ${t.base_branch || "the base branch"}${stack.length ? `, with the work of ${stack.map((o) => numberOf(o.id)).join(", ")}` : ""}` }));
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const settled = inbox.settled.filter((s) => (!project || s.project_dir === project)
       && fits(`${numberOf(s.task_id)} ${s.title} ${s.text} ${projectOf(s.project_dir).name}`.toLowerCase(), words))
     .map((s) => ({ key: `settled/${s.task_id}/${s.key}`, id: s.task_id, group: "settled", tone: "", kind: "Settled", title: s.title, text: s.text, settled: s }));
-  return [...waiting, ...later, ...settled];
+  return [...waiting, ...merge, ...later, ...settled];
 }
 
-const INBOX_GROUPS = { waiting: "", later: "Can also be answered", settled: "Recently settled" };
+const INBOX_GROUPS = { waiting: "", merge: "To merge", later: "Can also be answered", settled: "Recently settled" };
 
 function inboxItemHtml(item) {
   const dir = item.task ? item.task.project_dir : item.settled.project_dir;
@@ -154,7 +160,7 @@ function drawInboxDetail(items) {
     setChildren(box, [["head", head], ["loading", '<p class="hint loading">Loading...</p>']]);
     return;
   }
-  drawWithAnswers(box, [["head", head], ...sections(item.settled ? settledParts(item.settled) : inboxParts(item.task, found))]);
+  drawWithAnswers(box, [["head", head], ...sections(item.settled ? settledParts(item.settled) : item.group === "merge" ? mergeParts(item.task, found) : inboxParts(item.task, found))]);
 }
 
 UNSAVED.inbox = {
@@ -189,7 +195,7 @@ function inboxParts(task, found) {
     return [
       ["why", `<p class="line tone-${NEED_TONES[task.needs]}">${icon(task.needs === "failed" ? "cross" : "clock")}<span>${esc(capital(own.note || "it did not finish"))}</span></p>
         ${limit && limit.usage ? `<p class="hint">Its branch and its notes are kept: when it runs again it goes on from there, with a new count of windows.</p>` : '<p class="hint">Its branch and its notes are kept: when it runs again it goes on from there.</p>'}
-        ${buttons(inboxButton("retry", "Run again", " primary"), inboxButton("retry-note", "Run again with a note"), inboxButton("archive", "Archive"))}`],
+        ${buttons(inboxButton("retry", "Run again", " primary"), inboxButton("retry-note", "Run again with a note"), inboxButton("archive", removalLabel("archive", task)))}`],
       ["report", found.summary_html ? `<h3>What the task reports</h3><div class="summary">${found.summary_html}</div>` : ""],
       ["last", last.length ? `<div class="part-head"><h3>What it did last</h3><button type="button" class="link" data-key="inbox-log" data-inbox-tab="log">Open the log</button></div><ol class="activity boxed">${last.map(([, html]) => html).join("")}</ol>` : ""],
       ["steps", stepsHtml(found)],
@@ -200,7 +206,7 @@ function inboxParts(task, found) {
   if (task.needs === "draft") {
     return [
       ["why", `<p class="line tone-rose">${icon("alert")}<span>Claude could not write the prompt: ${esc(own.draft_error || "")}</span></p>
-        ${buttons(inboxButton("redraft", "Retry the draft", " primary"), inboxButton("write", "Write it myself"), inboxButton("archive", "Archive"))}`],
+        ${buttons(inboxButton("redraft", "Retry the draft", " primary"), inboxButton("write", "Write it myself"), inboxButton("archive", removalLabel("archive", task)))}`],
       ["description", description],
     ];
   }
@@ -209,6 +215,19 @@ function inboxParts(task, found) {
       ["state", found.state_md ? `<details><summary>Progress notes of the task (STATE.md)</summary><pre class="text">${esc(found.state_md)}</pre></details>` : ""]];
   }
   return [["questions", questionsHtml(own)], ["description", description], ["prompt", promptHtml(own).replaceAll("data-open-tab", "data-inbox-tab")]];
+}
+
+// A task to merge: what merging it does, the button for it, and the report.
+function mergeParts(task, found) {
+  const { merge } = found;
+  const key = (gitState(task) || {}).key;
+  const [follower] = task.followers || [];
+  return [
+    ["why", `${gitStateHtml(task)}${stackHtml(task)}${mergeHintHtml(merge)}
+      ${key === "update" && follower ? `<p class="hint">"${esc(numbered(follower.task_id, follower.with))}" builds on this branch; merge that one once it is done.</p>` : ""}
+      <div class="actions start">${merge && merge.ok ? inboxButton("merge", `Merge into ${merge.base}`, " primary") : ""}${key === "update" && !follower ? inboxButton("resolve", "Update with Claude", " primary") : ""}${inboxButton("changes", "See the changes")}</div>`],
+    ["report", found.summary_html ? `<h3>What the task reports</h3><div class="summary">${found.summary_html}</div>` : ""],
+  ];
 }
 
 function settledParts(item) {
@@ -252,6 +271,8 @@ function setupInbox() {
     }
     const tab = e.target.closest("[data-inbox-tab]");
     if (tab) return void openTask(item.id, tab.dataset.inboxTab);
+    const other = e.target.closest("[data-other]");
+    if (other) return void openTask(other.dataset.other);
     const action = e.target.closest("[data-action]");
     if (action) return void doAction(item.id, action.dataset.action);
     const usage = e.target.closest("[data-open-tab]");

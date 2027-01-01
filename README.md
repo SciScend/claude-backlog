@@ -173,7 +173,8 @@ two usage limits and what the tasks cost.
 - **List**: all tasks in a table that can be sorted, also the archived ones.
   Select several to run, queue, hold, archive or delete them together.
 - **Inbox**: what waits for you, with the buttons to deal with it. The number in
-  the menu says how much there is.
+  the menu says how much there is. Below that, **To merge** lists the finished work of
+  all projects that is not merged yet.
 - **Live runs**: the running tasks next to each other, with their steps and what
   they do, action by action.
 - **Statistics**: how many 5-hour windows fit in your week, and at
@@ -595,6 +596,11 @@ which of these is in the way. If the merge still fails (a hook says no),
 it is undone; should something be left in your checkout, the message names
 the files.
 
+The card of a finished task says where its work is: **Ready to merge**, **Needs update**
+(merging would conflict), **Included in** another task, or merged. Merging only merges: the
+worktree and the branch stay, and the panel then has a button for each thing that is left,
+which names what it removes. Archive asks first when the work is not merged.
+
 When a task is done, the packages that it installed (virtual environments and
 `node_modules` that git ignores) are removed from its worktree and its `tmp`
 folder, because they can take 1 GB per task. To try the result there, install them
@@ -642,7 +648,8 @@ independent: you can merge or drop each one on its own.
 - The board checks every finished, unmerged branch against its base branch
   and against the other finished branches of the same repository (with
   `git merge-tree`, which touches no files; git 2.38 or later). A card that
-  would conflict says so, and the task panel lists the files.
+  would conflict with the base branch says "Needs update", and the task panel lists the
+  files of every conflict.
 - A conflict is not a failed task, and you need not resolve it by hand:
   **Update with Claude** (a conflict with the base branch) or **Combine
   with Claude** (a conflict with another task's branch) queues a follow-up

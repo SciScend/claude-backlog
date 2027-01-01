@@ -46,8 +46,12 @@ function marksOf(task) {
     const open = openQuestions(task).length;
     if (open) add("plum", "question", `${plural(open, "question")} from Claude`, { tab: "overview" });
   }
-  for (const c of task.conflicts || []) add("amber", "merge", `Merge conflict with ${after(c)}`, { title: c.files.join("\n") });
-  if (isUnmerged(task) && !(task.conflicts || []).length) add("", "merge", "Not merged", { title: `${plural(task.commits, "commit")} on ${task.branch}, not in ${task.base_branch || "the base branch"} yet`, tab: "overview" });
+  if (isUnmerged(task)) {
+    const git = gitState(task);
+    const base = (task.conflicts || []).find((c) => !c.task_id);
+    add(git.key === "update" ? "amber" : "", "merge", git.text, {
+      title: base ? `Merging into ${base.with} would conflict in:\n${base.files.join("\n")}` : `${plural(task.commits, "commit")} on ${task.branch}, not in ${task.base_branch || "the base branch"} yet`, tab: "overview" });
+  }
   for (const o of task.overlaps || []) {
     if (!held.some((h) => h.task_id === o.task_id)) add("", "layers", `May change the same files as ${after(o)}`, { title: o.files.join("\n") });
   }
@@ -83,7 +87,7 @@ function footText(task) {
   if (task.status === "done") {
     parts.push(whenShort(task.finished_at));
     if (task.merged) parts.push("merged");
-    else if (task.included_in) parts.push(`in the branch of ${numberOf(task.included_in.task_id) || task.included_in.with}`);
+    else if (task.included_in) parts.push(lower(gitState(task).text));
     else if (task.commits) parts.push(plural(task.commits, "commit"));
     if (!task.in_git) parts.push("no branch");
     if (task.decisions && !task.decisions_tab) parts.push(plural(task.decisions, "decision"));

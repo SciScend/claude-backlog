@@ -238,8 +238,10 @@ def annotate(cards: list[dict], tips=None) -> None:
 
     ``merged``: the branch is in its base branch, also when it is deleted;
     ``merged_into``: the name of the branch it is in (see merged_into()).
-    ``included_in``: the branch is contained in another finished task's branch
-    ({"task_id", "with"}), so it is not checked on its own. ``conflicts``: a list of
+    ``included_in``: the branch is contained in the branch of another done task that is
+    merged into the same place ({"task_id", "with"}), so it is not checked on its own; of
+    a stack it is the last one. ``unchecked``: git cannot tell whether it can be merged,
+    or there is no base branch to merge it into. ``conflicts``: a list of
     {"with", "task_id", "files"}, the base branch (task_id None) or another task,
     and the files that would conflict. ``overlaps``: for a task that has not started, the
     unmerged tasks before it that change files its prompt names, in the same
@@ -253,6 +255,7 @@ def annotate(cards: list[dict], tips=None) -> None:
         card.setdefault("merged_into", None)
         card.setdefault("conflicts", [])
         card.setdefault("included_in", None)
+        card.setdefault("unchecked", False)
         card.setdefault("overlaps", [])
         card.setdefault("followers", [])
         if card.get("repo_root"):
@@ -321,6 +324,9 @@ def _merge_check(root, group, tips) -> None:
             if card["status"] in CHECKED:
                 card["merged_into"] = _merged_into_main(root, card, tips)
                 card["merged"] = card["merged_into"] is not None
+                own = work(card, tips)
+                card["unchecked"] = bool(not card["merged"] and card.get("branch") in tips
+                                         and own and own.tip != own.base)
             continue
         tip, base, base_name = found
         if _merged(root, tip, base):
@@ -330,17 +336,22 @@ def _merge_check(root, group, tips) -> None:
             continue  # deleted: there is nothing to merge
         finished.append((card, tip, base, base_name))
     # A branch that another finished branch contains is merged with that one.
-    for card, tip, _, _ in finished:
-        for other, other_tip, _, _ in finished:
-            if other is not card and other_tip != tip and _merged(root, tip, other_tip):
-                card["included_in"] = {"task_id": other["id"], "with": other["title"]}
-                break
+    for card, tip, _, base_name in finished:
+        last = None
+        for other, other_tip, _, other_base in finished:
+            if (other["status"] == "done" and other_base == base_name
+                    and other_tip != tip and _merged(root, tip, other_tip)
+                    and (last is None or _merged(root, last[1], other_tip))):
+                last = (other, other_tip)
+        if last:
+            card["included_in"] = {"task_id": last[0]["id"], "with": last[0]["title"]}
     open_ = [(card, tip) for card, tip, base, base_name in finished
              if not card["included_in"]]
     for card, tip, base, base_name in finished:
         if card["included_in"]:
             continue
         files = _conflicts(root, base, tip)
+        card["unchecked"] = files is None or base_name == "HEAD"
         if files:
             card["conflicts"].append({"with": base_name, "task_id": None, "files": files})
     for i, (card, tip) in enumerate(open_):

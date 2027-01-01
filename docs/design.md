@@ -748,7 +748,8 @@ From top to bottom, in every column:
      report (a click opens their tab; the same tasks as in the Inbox);
    - what it waits for: another task, the same files as a running one, its
      weekly budget ("tries again Mon 09:00"), the end of the week;
-   - finished work that is on its own branch only: "Not merged", in a quiet tone;
+   - finished work that is on its own branch only: "Ready to merge", "Needs update" or
+     "Not merged" (section 6, "From done to merged");
    - what may go wrong: a merge conflict, the same files as another task.
 4. **The steps** of a running task: a segment for each step of its list (section
    5, "The list of steps") and "3 of 6". Finished ones are filled, the current
@@ -758,7 +759,7 @@ From top to bottom, in every column:
 5. **The foot**: at the left model and effort when they differ from the
    defaults, the agent when it is not Claude, "attempt 2", "no branch"; at the
    right the time worked and the cost. A finished card has the time it was
-   finished, its commits, and "merged" or "in the branch of 58". A report from
+   finished, its commits, and "merged" or "included in 58". A report from
    before the Choices tab adds its number, "4 decisions", without a strip: it
    does not tell questions from choices.
 
@@ -1308,6 +1309,7 @@ actions at the right. In this order:
    task's Choices tab"), each with "Mark as settled", and Merge when it is possible.
 
 These are counted in the menu and the header. Below them, without a count, are
+"To merge": the done tasks whose work is not merged (section 6, "From done to merged");
 "Can also be answered": the drafts whose questions have an assumption that is
 good enough, until I answer or accept them; and "Recently settled": the decisions settled in the last 14 days,
 with "Open again".
@@ -2836,12 +2838,12 @@ branches can conflict when both are merged. Five rules handle that:
    commits involved, so they are only computed again when a branch moves;
    so is the number of commits of each task. With hundreds of finished tasks
    an update of the board then asks git once for each repository.
-   The card warns ("Merge conflict with main", "Merge conflict with
-   <task>") and the task's panel lists the files; it says plainly that the
-   task itself finished, and only merging needs care. A branch that is
-   contained in the branch of another finished task (because that one
-   started after it) is not checked on its own: its card says "in the
-   branch of <task>", since merging that one brings it in. With an older
+   The card says "Needs update" when it would conflict with the base branch
+   ("From done to merged", below), and the task's panel lists the files of
+   every conflict; it says plainly that the task itself finished, and only
+   merging needs care. A branch that is contained in the branch of another
+   done task (because that one started after it) is not checked on its own:
+   its card says "included in <task>", since merging that one brings it in. With an older
    git, the check is left out. A conflict is resolved by merging one
    branch, then the other by hand, or with rule 5.
 4. **A hint before a task starts, with no model.** When the prompt of a
@@ -2887,8 +2889,8 @@ branches can conflict when both are merged. Five rules handle that:
    The follow-up task stores the branch to merge in `merge_ref`, and its
    preamble allows that one merge into its own branch. Merging the
    follow-up task's branch brings in the original task's work (and with
-   Combine, the other task's too), so their cards then say "in the branch
-   of <follow-up>". The buttons are left out while another task already
+   Combine, the other task's too), so their cards then say "included in
+   <follow-up>". The buttons are left out while another task already
    builds on the branch. Backlog still merges nothing into the base
    branch on its own.
 
@@ -3050,89 +3052,63 @@ found, "is it merged?" is asked of the main branch.
   conflicts with the main branch. `base_branch` is not changed, so when the branch is
   made again, it counts again.
 
-### Proposal: a simpler way from done to merged
+### From done to merged
 
-**Agreed on 2027-01-01; only part 1 is implemented.** What the sections above say holds
-until a part is built; then it moves to its place there, with an item in section 14.
-
-One branch and one worktree for each task stay, and I merge. What is too much is what the
-board shows of it: bases, stacks, conflicts between pairs of tasks, worktrees and left
-branches, when the question is only "can I merge this, and what first?".
-
-**1. A new task starts from the main branch.** Implemented: "Tasks on the same project",
-above, and item 43 of section 14.
-
-**2. One git state for a done task**, on the card and at the top of "Branch" in the
-panel. The first that is true:
+The question about a done task is only "can I merge this, and what first?". So the board
+shows one state of its branch and not the parts of git behind it (`gitState` in `core.js`),
+on the card, in the Inbox and at the top of "Branch" in the panel. The first that is true:
 
 | State | When | What the panel offers |
 |---|---|---|
+| Merged into main | the last commit is in the base branch | the removals below |
 | No commits | the branch has none of its own | |
-| Merged into main | the last commit is in the base branch | the removals of part 4 |
-| Included in #58 | its branch is in the branch of another done task | Open #58 |
+| Included in 58 | its branch is in the branch of another done task with the same base branch | that task |
 | Needs update | merging into the base branch would conflict | Update with Claude |
+| Not merged | git cannot tell, or there is no base branch to merge into | the reason |
 | Ready to merge | none of the above | Merge into main |
-| Not merged | git cannot tell, or the base branch is gone | the reason |
 
 - "Ready to merge" is about the branch. When only my checkout is in the way (another
-  branch, uncommitted changes), the state stays, and the reason is where the button is.
-- A conflict with another done task is no longer a mark on the card. Either one can be
-  merged first, and only then does the other need an update. The panel still says it,
-  with "Combine with Claude".
-- The base commit, the list of commits, the worktree and the command to merge by hand
-  are under "Details", closed at first.
+  branch, uncommitted changes), the state stays, and the panel says the reason.
+- A conflict with another done task is not on the card. Either one can be merged first, and
+  only then does the other need an update. "Merge check" in the panel still has it, with
+  "Combine with Claude".
+- Of a stack, the last done task is the one to merge; the others are "Included in" that
+  one. A task that is not done, or has another base branch, includes nothing, so that no
+  work is hidden behind it.
+- The commits, where the branch started and the command to merge by hand are under
+  "Details", closed at first.
 
-**3. "Ready to merge" in the Inbox**, for all projects, grouped by project. It is below
-what waits for an answer and is not counted in the menu or the header, like "Can also be
-answered".
+**"To merge" in the Inbox** has these tasks of all projects, the ready ones first, then by
+project, each with Merge or Update with Claude, its changes and its report. A stack is one
+item that names the tasks that come along, as links. It is below what waits for an answer
+and is not counted in the menu or the header. A task that also has a decision for me is
+only there, until that is settled. There is no "Merge all": every merge has its own
+confirmation, and after each one the others are checked again.
 
-- A stack is one item, that of its last done task: "#128, with #124 and #126". Its
-  details name these tasks in the order they ran, each as a link to its panel, because
-  one merge brings in all of them. To merge only a part, I open an earlier task and merge
-  that one. Their reports and changes together in one view may follow, when the plain
-  list has been used for a week or two.
-- "Needs update" tasks are listed here too, after the ready ones, with their button.
-- There is no "Merge all": every merge has its own confirmation, and after each one the
-  others are checked again.
+**Every removal is an action of its own, and its button names all that it removes.** Merge
+only merges; its confirmation and its message say that the worktree and the branch stay.
+"Remove merged worktrees" never removes a branch. After the merge the panel has what is
+left, each on its own line with what goes and what stays:
 
-**4. Every removal is an action of its own, and says what it does.** Merge only merges.
-It removes nothing, and its confirmation says so: "The worktree and the branch stay."
-"Remove merged worktrees" removes only worktrees, never a branch. Nothing is removed as
-a side effect that the button does not name.
+| Button | Removes | Keeps |
+|---|---|---|
+| Remove the worktree | worktree | branch, task, reports |
+| Delete the branch and the worktree | both | task, reports, the commits in main |
+| Archive and remove the worktree | worktree; the task leaves the board | branch, task, reports |
 
-After the merge, the panel shows what is left, each on its own line with its own button:
+Git cannot delete a branch that a worktree has checked out, so that button takes both.
+Without a worktree the names are "Delete the branch" and "Archive". They are the same under
+"More", in the Inbox and in List ("Archive and remove worktrees"). The checks for work that
+is nowhere else ("After a task", "Remove merged worktrees") are not changed by this.
 
-| Button | Text next to it | Removes | Keeps |
-|---|---|---|---|
-| Remove the worktree | "The folder with the task's files, 240 MB. The branch and the task stay." | worktree | branch, task, reports |
-| Delete the branch and the worktree | "The commits are in main and stay there. The task and its report stay." | both | task, reports, commits in main |
-| Archive and remove the worktree | "Takes the task off the board; List shows it under Archived. The branch stays." | worktree | branch, task, reports |
+**Archive asks when the work is not merged**, and names the commits and the base branch: an
+archived task is in no list of what is left to merge. It does not ask when the work is
+included in a task on the board. For several tasks it is one question. The question is the
+page's; the API archives without it.
 
-- Git cannot delete a branch that a worktree has checked out. So "Delete the branch"
-  takes the worktree too, as today, but the button now says it. Without a worktree, the
-  buttons are "Delete the branch" and "Archive".
-- The same names are used everywhere: in the panel, under "More", in List for several
-  tasks, in the confirmations and in the messages afterwards ("The worktree is removed.
-  The branch backlog/<id> is kept."). Today "Archive" does not say that it removes the
-  worktree.
-- The checks for work that is nowhere else stay as they are.
-
-**5. Archive asks when the work is not merged.** "#168 has 61 commits that are not in
-main. The branch stays, but the task is no longer under Ready to merge." It does not ask
-when the work is included in a task that is still on the board. For several tasks it is
-one question that names them.
-
-**Order**: 1, 4 and 5, which are small; then 2 and 3 together, since the Inbox uses the
-states. None of it changes nightshift or the contract.
-
-**Rejected**: working on the main branch directly (work that nobody reviewed, next to my
-own changes); one branch for all tasks of a project (no task can be dropped, and none run
-in parallel); merging on its own when nothing conflicts (the review is the point); a
-merge that also cleans up, also as a box to tick (it hides two actions in a third).
-
-**Left out for now**: a button "Delete merged branches" in List. Merged branches that stay
-do no harm, and one more button works against the aim. It can come when they are in the
-way.
+**Left out**: a button "Delete merged branches" in List (merged branches that stay do no
+harm, and one more button works against the aim), and the reports and changes of a whole
+stack in one view. Both can come when they are missed.
 
 ### Deciding or asking
 
@@ -4020,6 +3996,15 @@ Decided in review (2026-10-18):
     branch. Of 141 tasks, 11 had such a base. Another base is now a choice, and the form
     and `add` say when another branch is checked out. A task that starts after another one
     takes its base, because a stack with two bases cannot be merged in one step.
+44. **One state from done to merged, and removals that say what they are** (2027-01-01;
+    section 6, "From done to merged"). Bases, stacks, conflicts between pairs of tasks and
+    worktrees were all on the board, when the question is what to merge. 17 done tasks in
+    12 repositories were forgotten there, and "Archive" removed the worktree without
+    saying so. Rejected: working on the main branch directly (work that nobody reviewed,
+    next to my own changes); one branch for all tasks of a project (no task can be
+    dropped, and none run in parallel); merging on its own when nothing conflicts (the
+    review is the point); a merge that also cleans up, also as a box to tick (it hides two
+    actions in a third).
 
 ## 15. Other agents (Codex)
 
