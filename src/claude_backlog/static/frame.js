@@ -14,10 +14,10 @@ function setupMenu(button, menu, fill) {
     const open = menu.hidden;
     if (closeMenu) closeMenu();
     if (!open || !state) return;
-    if (fill) fill();
     menu.hidden = false;
+    if (fill) fill();
     button.setAttribute("aria-expanded", "true");
-    const first = $("[aria-current=true], input, button:not(:disabled)", menu);
+    const first = $("input, button:not(:disabled)", menu);
     if (first) first.focus({ preventScroll: true });
     closeMenu = (focus = false) => {
       menu.hidden = true;
@@ -51,16 +51,122 @@ function renderSwitcher() {
   $("#project-button").title = project || "";
 }
 
-function projectMenuHtml() {
-  const item = (dir, label, count, title) => `<button type="button" class="menu-item" data-project="${esc(dir || "")}" aria-current="${dir === project}" title="${esc(title)}">${label}<span class="count">${count}</span></button>`;
+// How well the typed text fits a name, null when it does not: its characters must be in
+// the name in this order. A character that follows the one before it counts most, then
+// the beginning of the name, then that of a word. The best way to place them counts.
+function fuzzyScore(name, typed) {
+  const chars = [...name.normalize("NFC")];
+  const lower = chars.map((c) => c.toLowerCase());
+  const atStart = (i) => /[^\p{L}\p{N}\p{M}]/u.test(chars[i - 1]) || (/\p{Lu}/u.test(chars[i]) && /\p{Ll}/u.test(chars[i - 1]));
+  const worth = chars.map((_, i) => (i === 0 ? 5 : atStart(i) ? 4 : 0));
+  // For each place in the name: the best score with the last typed character there.
+  let scores = null;
+  for (const wanted of typed.normalize("NFC").toLowerCase().replace(/\s+/g, "")) {
+    let before = scores ? -Infinity : 0; // the best place for the character before this one
+    const last = scores;
+    scores = lower.map((c, i) => {
+      if (last && i) before = Math.max(before, last[i - 1]);
+      return c === wanted ? Math.max(before + worth[i], last && i ? last[i - 1] + 6 : -Infinity) : -Infinity;
+    });
+  }
+  const best = scores ? Math.max(...scores) : 0;
+  return best === -Infinity ? null : best;
+}
+
+// The projects for the typed text, the best first. A whole name comes before a longer one;
+// what is equal keeps its order.
+function projectsFor(typed) {
+  const whole = (p) => p.name.toLowerCase() === typed.toLowerCase();
+  return state.projects.map((p) => ({ p, score: fuzzyScore(p.name, typed) })).filter(({ score }) => score !== null)
+    .sort((a, b) => b.score - a.score || whole(b.p) - whole(a.p)).map(({ p }) => p);
+}
+
+const typedProject = () => $("#project-find").value.trim();
+let markedProject = ""; // the folder of the marked row, "" for all projects
+
+function projectMenuHtml(typed) {
+  const item = (dir, label, count, title) => `<button type="button" class="menu-item" role="option" tabindex="-1" data-project="${esc(dir || "")}" aria-selected="${dir === project}" title="${esc(title)}">${label}<span class="count">${count}</span></button>`;
   const row = (p) => item(p.dir, `<span class="${projectClass(p.dir)}"><i class="sq"></i></span><span class="truncate">${esc(p.name)}</span>`,
     p.open || "", p.dir);
+  if (typed) return projectsFor(typed).map(row).join("");
+  const group = (name, projects) => (projects.length ? `<div role="group" aria-label="${name}"><p class="menu-label" role="presentation">${name}</p>${projects.map(row).join("")}</div>` : "");
   const active = state.projects.filter((p) => p.open);
-  const others = state.projects.filter((p) => !p.open);
   const open = active.reduce((sum, p) => sum + p.open, 0);
-  return `${item(null, `${icon("folder")}<span class="truncate">All projects</span>`, open || "", "Unfinished tasks of all projects")}
-    ${active.length ? `<p class="menu-label">Active</p>${active.map(row).join("")}` : ""}
-    ${others.length ? `<p class="menu-label">Nothing open</p>${others.map(row).join("")}` : ""}`;
+  return item(null, `${icon("folder")}<span class="truncate">All projects</span>`, open || "", "Unfinished tasks of all projects")
+    + group("Active", active) + group("Nothing open", state.projects.filter((p) => !p.open));
+}
+
+const projectRows = () => $$("[data-project]", $("#project-list"));
+
+// Draws the rows alone: the field keeps its text and the focus.
+function drawProjects() {
+  const typed = typedProject();
+  setHtml($("#project-list"), projectMenuHtml(typed));
+  const none = projectRows().length ? "" : "No project found.";
+  if ($("#project-none").textContent !== none) $("#project-none").textContent = none; // it is read out
+  markProject(markedProject);
+}
+
+// Marks the row of `dir`, or the first one when it is not there.
+function markProject(dir) {
+  const rows = projectRows();
+  const marked = rows.find((row) => row.dataset.project === dir) || rows[0];
+  markedProject = marked ? marked.dataset.project : "";
+  rows.forEach((row, i) => {
+    row.id = `project-row-${i}`;
+    row.classList.toggle("active", row === marked);
+  });
+  if (marked) $("#project-find").setAttribute("aria-activedescendant", marked.id);
+  else $("#project-find").removeAttribute("aria-activedescendant");
+}
+
+function showMarkedProject() {
+  $("#project-menu").classList.add("by-key");
+  const rows = projectRows();
+  const at = rows.findIndex((row) => row.dataset.project === markedProject);
+  if (at > 0) rows[at].scrollIntoView({ block: "nearest" });
+  else $("#project-list").scrollTop = 0;
+}
+
+// What is marked before a key moves it: the chosen project, or the best match.
+function startProjects() {
+  markedProject = typedProject() ? "" : project || "";
+  drawProjects();
+  showMarkedProject();
+}
+
+function setupSwitcher() {
+  const menu = $("#project-menu");
+  const input = $("#project-find");
+  const list = $("#project-list");
+  setupMenu($("#project-button"), menu, () => {
+    input.value = "";
+    startProjects();
+  });
+  input.addEventListener("input", startProjects);
+  input.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    const rows = projectRows();
+    if (step && rows.length) {
+      const at = rows.findIndex((row) => row.dataset.project === markedProject);
+      markProject(rows[(at + step + rows.length) % rows.length].dataset.project);
+      showMarkedProject();
+    } else if (e.key === "Enter" && rows.length) chooseProject(markedProject);
+    else if (e.key === "Tab") closeMenu(true); // and goes on from the button
+    if (step || e.key === "Enter") e.preventDefault();
+  });
+  list.addEventListener("mousedown", (e) => e.preventDefault()); // the focus stays in the field
+  list.addEventListener("mousemove", (e) => {
+    const row = e.target.closest("[data-project]");
+    if (!row || !(e.movementX || e.movementY)) return;
+    menu.classList.remove("by-key");
+    markProject(row.dataset.project);
+  });
+  list.addEventListener("click", (e) => {
+    const row = e.target.closest("[data-project]");
+    if (row) chooseProject(row.dataset.project);
+  });
 }
 
 function chooseProject(dir) {
@@ -99,7 +205,7 @@ function renderParallel() {
 function renderMenu() {
   $("#version").textContent = `version ${state.version}`;
   renderSwitcher();
-  if (!$("#project-menu").hidden) setHtml($("#project-menu"), projectMenuHtml());
+  if (!$("#project-menu").hidden) drawProjects();
   const waiting = state.tasks.filter((t) => t.needs).length;
   $("#inbox-badge").hidden = !waiting;
   $("#inbox-badge").textContent = waiting;
@@ -1017,11 +1123,7 @@ function setupFrame() {
   setupParallel();
   for (const mark of $$("[data-mark]")) setupMark(mark, mark.dataset.mark);
   setupHeader();
-  setupMenu($("#project-button"), $("#project-menu"), () => setHtml($("#project-menu"), projectMenuHtml()));
-  $("#project-menu").addEventListener("click", (e) => {
-    const item = e.target.closest("[data-project]");
-    if (item) chooseProject(item.dataset.project);
-  });
+  setupSwitcher();
   // A phone has no such keys; the button says what it does there.
   const keys = /Mac|iP(hone|ad)/.test(navigator.platform) ? "Cmd K" : "Ctrl K";
   $("#palette-open").innerHTML = `<span class="key-name">${keys}</span><span class="word">${icon("search")}Find</span>`;
