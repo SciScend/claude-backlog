@@ -331,7 +331,7 @@ kbd {
   border: 0; border-radius: 6px; background: none; color: var(--text);
   font-size: var(--t2); text-align: left;
 }
-.menu > button:hover:not(:disabled), .menu-item:hover { background: var(--hover); }
+.menu > button:hover:not(:disabled) { background: var(--hover); }
 .menu > button:disabled { color: var(--muted); cursor: default; }
 .menu > button.danger { color: var(--rose); }
 .menu .icon { width: 15px; height: 15px; color: var(--muted); }
@@ -365,7 +365,7 @@ kbd {
 .switcher-button:hover { border-color: var(--line-strong); }
 .switcher-button .icon { color: var(--muted); }
 .switcher-button .truncate { flex: 1; }
-.switcher .menu { display: flex; flex-direction: column; left: 0; right: 0; top: calc(100% + 4px); max-height: min(420px, 60vh); padding: 0; }
+.switcher .menu { display: flex; flex-direction: column; left: 0; right: 0; top: calc(100% + 4px); max-height: max(150px, min(420px, 60vh, var(--room, 60vh))); padding: 0; }
 .menu-find { position: relative; flex: none; padding: 5px; border-bottom: 1px solid var(--line); }
 .menu-find .icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); pointer-events: none; }
 .menu-find input:not([type="checkbox"], [type="radio"], [type="range"]) { padding-left: 33px; }

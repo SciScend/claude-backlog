@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The list of projects in the menu has a search field: type some letters of the name, in
+  their order, and the best match comes first. The arrows and Enter pick a project, Escape
+  closes the list without a change.
 - "Remove merged worktrees" in List, and `claude-backlog clean`: removes the worktrees of
   merged tasks, for all projects or the chosen one. The tasks, branches, commits, logs and
   reports stay. It shows first what goes and what is kept and why, and keeps every worktree

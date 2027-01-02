@@ -141,6 +141,8 @@ function setupSwitcher() {
   const list = $("#project-list");
   setupMenu($("#project-button"), menu, () => {
     input.value = "";
+    // The field and the marked row are seen together also on a low screen.
+    menu.style.setProperty("--room", `${$(".side-top").clientHeight}px`);
     startProjects();
   });
   input.addEventListener("input", startProjects);

@@ -11,12 +11,17 @@ from test_server import client  # noqa: F401 (a fixture)
 
 pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 
+# "Notes" and "New notebook" in Bulgarian.
+NOTES = "\u0411\u0435\u043b\u0435\u0436\u043a\u0438"
+NOTEBOOK = "\u041d\u043e\u0432 \u0431\u0435\u043b\u0435\u0436\u043d\u0438\u043a"
+
 SETUP = """
 const projects = (...names) => {
   board.state.projects = names.map((name, i) => (
     { ...board.state.projects[0], dir: `/p/${name}`, name, open: i < 2 ? i + 1 : 0 }));
 };
-projects("web-shop", "claude-backlog", "blog", "old-backlog", "Бележки", "api");
+projects("web-shop", "claude-backlog", "blog", "old-backlog",
+  "\u0411\u0435\u043b\u0435\u0436\u043a\u0438", "api");
 await update();
 const field = () => $("#project-find");
 const rows = () => $$("#project-menu [data-project]")
@@ -51,7 +56,7 @@ await press("#project-button");
 return [document.activeElement === field(), rows(), marked(),
   $$("#project-menu .menu-label").map((el) => el.textContent)];""")
     assert got == [True, ["All projects", "web-shop", "claude-backlog", "blog",
-                          "old-backlog", "Бележки", "api"],
+                          "old-backlog", NOTES, "api"],
                    "All projects", ["Active", "Nothing open"]]
 
 
@@ -69,9 +74,9 @@ return [document.activeElement === field(), rows(), marked(),
     (["api-docs", "api"], "api", ["api", "api-docs"]),
     (["api-two", "api-one"], "api", ["api-two", "api-one"]),
     (["my-project"], "my proj", ["my-project"]),
-    (["Нов бележник", "Бележки"], "бел", ["Бележки", "Нов бележник"]),
+    ([NOTEBOOK, NOTES], "\u0431\u0435\u043b", [NOTES, NOTEBOOK]),
     # The same letter, in one character or in two.
-    (["мой"], "мои\u0306", ["мой"]),
+    (["\u043c\u043e\u0439"], "\u043c\u043e\u0438\u0306", ["\u043c\u043e\u0439"]),
 ])
 def test_what_is_found_and_the_best_first(page, names, typed, want):
     assert found(page, names, typed) == want
