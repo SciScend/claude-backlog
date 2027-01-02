@@ -464,6 +464,17 @@ Which cards belong together must be visible at a look, across the columns.
   first, with the number of their unfinished tasks, then the others ("Nothing
   open"). The choice holds in every view, is kept in the browser, and the counts in
   the header and the menu keep counting all projects.
+  - The open list has a search field at its top, which has the focus and is empty each
+    time. The typed characters must be in the name in this order, not necessarily next
+    to each other, in any case and any script; spaces do not count. The best comes
+    first: the beginning of the name, the beginning of a word, characters in a row.
+    What fits equally well keeps the order of the list.
+  - While something is typed there are only matching projects, without headings; with
+    none the menu says so. An empty field gives the whole list, with "All projects".
+  - Up and Down move the mark (at first on the chosen project, or on the first match),
+    Enter takes it, Escape and Tab close without a change. A redraw replaces only the
+    rows: the field, its text and the marked project stay.
+  - Only this list has the field: the one dropdown (above, "The look") has none.
 - The views. The Inbox has the number of things that wait for me; Live runs a
   dot while a task works.
 - **Parallel tasks**, above the box with the limits: how many tasks may run at once

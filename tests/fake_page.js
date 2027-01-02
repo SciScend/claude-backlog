@@ -69,6 +69,7 @@ function fitsSimple(el, simple, scope) {
     else if (id) good = el.id === id;
     else if (css) good = el.classList.contains(css);
     else if (pseudo === "scope") good = el === scope;
+    else if (pseudo === "disabled") good = el.disabled;
     else if (pseudo === "last-child") good = el.parentElement?.lastElementChild === el;
     else if (pseudo) throw new Error(`selector :${pseudo}`);
     else good = tag === "*" || el.localName === tag;

@@ -331,7 +331,7 @@ kbd {
   border: 0; border-radius: 6px; background: none; color: var(--text);
   font-size: var(--t2); text-align: left;
 }
-.menu > button:hover:not(:disabled), .menu-item:hover { background: var(--hover); }
+.menu > button:hover:not(:disabled) { background: var(--hover); }
 .menu > button:disabled { color: var(--muted); cursor: default; }
 .menu > button.danger { color: var(--rose); }
 .menu .icon { width: 15px; height: 15px; color: var(--muted); }
@@ -365,10 +365,18 @@ kbd {
 .switcher-button:hover { border-color: var(--line-strong); }
 .switcher-button .icon { color: var(--muted); }
 .switcher-button .truncate { flex: 1; }
-.switcher .menu { left: 0; right: 0; top: calc(100% + 4px); max-height: min(420px, 60vh); overflow-y: auto; }
+.switcher .menu { display: flex; flex-direction: column; left: 0; right: 0; top: calc(100% + 4px); max-height: max(150px, min(420px, 60vh, var(--room, 60vh))); padding: 0; }
+.menu-find { position: relative; flex: none; padding: 5px; border-bottom: 1px solid var(--line); }
+.menu-find .icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.menu-find input:not([type="checkbox"], [type="radio"], [type="range"]) { padding-left: 33px; }
+.menu-list { min-height: 0; padding: 5px; overflow-y: auto; overscroll-behavior: contain; }
+.menu-list:empty { display: none; }
+.menu-none:not(:empty) { padding: 16px 9px; color: var(--muted); font-size: var(--t2); text-align: center; }
 .menu-label { padding: 8px 9px 3px; color: var(--muted); font-size: var(--t0); font-weight: 600; }
 .menu-item .count { margin-left: auto; color: var(--muted); font-family: var(--mono); font-size: var(--t0); }
-.menu-item[aria-current="true"] { background: var(--raised); font-weight: 500; }
+.menu-item[aria-selected="true"] { background: var(--raised); font-weight: 500; }
+.menu-item.active { background: var(--hover); }
+.by-key .menu-item.active { outline: 2px solid var(--brand); outline-offset: -2px; }
 
 .nav { display: flex; flex-direction: column; gap: 2px; }
 .nav a {
