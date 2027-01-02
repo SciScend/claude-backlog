@@ -407,10 +407,10 @@ def test_set_up_makes_a_name_that_nobody_can_guess(client, conn):  # noqa: F811
 
 
 def test_a_new_name_stays_on_my_own_server():
-    url = push.new_url("http://ntfy.lan:8080/old?auth=abc")
-    assert url.startswith("http://ntfy.lan:8080/backlog-") and url.endswith("?auth=abc")
+    url = push.new_url("http://ntfy.lan:8080/old?auth=xyz")
+    assert url.startswith("http://ntfy.lan:8080/backlog-") and url.endswith("?auth=xyz")
     link = push.phone_link(url)
-    assert link.endswith("?display=claude-backlog&secure=false") and "abc" not in link
+    assert link.endswith("?display=claude-backlog&secure=false") and "xyz" not in link
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
