@@ -16,7 +16,6 @@
 .list-sort { display: none; }
 .list-tools { display: flex; justify-content: flex-end; margin-bottom: 10px; }
 .list-tools[hidden] { display: none; }
-.list-tools .n { color: var(--muted); font-family: var(--mono); font-size: var(--t0); }
 
 /* Remove merged worktrees: what goes, and what stays and why. */
 .ask.clean { width: min(640px, calc(100vw - 32px)); }

@@ -199,6 +199,56 @@ While a task runs you can write it a **note**, in the tab Log of its panel. It
 reads the note when it finishes the step it is at; nothing stops for it. A
 finished or failed task can also **Run again with a note**.
 
+### When to use the backlog
+
+Work directly in Claude Code when you want to steer, or when the task is small. Use the
+backlog when the task is long, can be described completely and can wait.
+
+| The task | Where |
+|---|---|
+| A question, or a small fix in files that the session already knows | directly |
+| You do not know yet exactly what you want | directly, until it is decided |
+| You want to look and correct as it goes, such as the look of a page | directly |
+| Long, with a result that can be checked | backlog |
+| You are leaving, and the rest of your 5-hour window would be lost | backlog, smaller tasks too |
+| Several independent tasks | backlog, one task for each |
+
+**A task in the backlog costs a little more**, because its prompt has to be written and
+its session starts without knowing your project. For a small task that is a noticeable
+part of the cost, for a long one it is not. A long task can even be cheaper in the
+backlog: every request reads the whole conversation again, and a task does not carry
+yours along.
+
+**A way of working:**
+
+1. **Decide first.** Talk the open choices through with Claude until you can say how you
+   will know that the task is done.
+2. **Add the task where the knowledge is.** If the details are in the conversation, type
+   `/backlog` there. If a few sentences say it all, use **New task** on the board:
+   it writes the prompt with one small call and reads no conversation.
+3. **Check two parts of the prompt:** "Done when" has commands that can be run, and "When
+   unsure" covers the choices you care about. A run in the wrong direction costs far more
+   than the prompt.
+4. **Put tiny related fixes into one task**, and keep unrelated work in separate tasks.
+5. **Use a higher effort only where the task needs it.** It can cost several times more.
+6. **Before you leave**, look at the order of the queue. In a week that will reach its
+   limit, queue only what matters: the tasks use the same limits as you.
+7. **When you come back**, read the results, first "Left open" and "Choices made". Make
+   small corrections directly, and add a new task only for larger ones.
+
+<details>
+<summary>Where this comes from</summary>
+
+From the records of one user: 133 tasks and about 600 direct sessions in three months,
+mostly with Opus, at API prices. In the 56 tasks that could be matched with the
+conversation that added them, `/backlog` took about 12% of the cost, the notes and the
+report 3%, and the rules added to the prompt under 1%. By an estimate, the same work done
+directly in a new session, without writing a prompt, would have cost about 30% less for
+tasks under $2, 10% less for those of $5 to $12, and the same above that (only two
+tasks). No task was done both ways, so these are rules of thumb.
+
+</details>
+
 ### Add tasks
 
 The prompt is everything the next Claude session will know. Nobody will be

@@ -81,7 +81,7 @@ function renderList() {
     view_.innerHTML = `<div class="bulk" id="bulk" hidden></div>
       <div class="list-sort"><label for="list-sort">Sort by</label><select id="list-sort">${LIST_COLUMNS.map(([key, name]) => `<option value="${key}">${name}</option>`).join("")}</select>
         <button type="button" class="btn small icon-only" id="list-turn" aria-label="The other way round" title="The other way round">${icon("sort")}</button></div>
-      <div class="list-tools" hidden><button type="button" class="btn small" id="list-clean" data-key="clean"></button></div>
+      <div class="list-tools" hidden><button type="button" class="btn small" id="list-clean" data-key="clean">${icon("trash")}Remove merged worktrees</button></div>
       <table class="list-table"><thead><tr><th class="c-box"><input type="checkbox" id="list-all" aria-label="Select all shown tasks"></th>
         ${LIST_COLUMNS.map(([key, name]) => `<th class="c-${key}" data-sort="${key}"><button type="button">${name}<span class="sort-mark"></span></button></th>`).join("")}<th class="c-next"><span class="visually-hidden">Next step</span></th></tr></thead><tbody></tbody></table>
       <div class="list-empty" hidden></div>`;
@@ -91,9 +91,7 @@ function renderList() {
     if (filter === "archived") readArchived();
     else list.archived = null;
   }
-  const merged = withMergedWorktree().length;
-  $(".list-tools", view_).hidden = !merged;
-  setHtml($("#list-clean"), `${icon("trash")}Remove merged worktrees <span class="n">${merged}</span>`);
+  $(".list-tools", view_).hidden = !withMergedWorktree().length;
   const rows = listRows();
   const ids = new Set(rows.map((t) => t.id));
   for (const id of list.chosen) if (!ids.has(id)) list.chosen.delete(id); // only what is seen is chosen
@@ -228,7 +226,8 @@ async function bulk(name) {
 
 // --- the worktrees of merged tasks --------------------------------------------------------------
 
-// A quick count; the service checks each worktree only when the dialog opens.
+// Only says whether to offer the dialog, never how many can go: some of these may be kept.
+// The service checks each worktree only when the dialog opens.
 const withMergedWorktree = () => state.tasks.filter((t) => t.status === "done" && t.merged && t.has_worktree && inProject(t));
 
 const fileSize = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`);

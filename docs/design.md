@@ -2974,9 +2974,10 @@ clean`) removes only the worktrees (`cleanup.py`). The branch, the task, its fol
 `tasks/<id>/` with the logs and reports, and the sessions of Claude stay. It uses no
 model, only git and the files. Nothing is removed without my OK.
 
-- **The button** has the number of done tasks that are merged and still have a worktree,
-  in the project that the menu shows. That is a quick count. The worktrees are checked
-  when the dialog opens: it lists what goes, with the space it frees and a box for each
+- **The button** is there while a done task that is merged still has a worktree, in the
+  project that the menu shows. It has no number: some of these worktrees may be kept, and
+  checking each one is too slow for every refresh. The worktrees are checked when the
+  dialog opens: it lists what goes, with the space it frees and a box for each
   one, and what is kept and why, both under the name of the project. A file with other
   hard links (the cache of uv) is not counted, since removing it frees nothing.
 - **Kept** is the worktree of a task that is not done or archived, that is not merged

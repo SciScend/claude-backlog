@@ -195,7 +195,7 @@ said.push(leftHtml(t));""")
 
 # --- Remove merged worktrees --------------------------------------------------------
 
-def test_the_count_of_merged_worktrees_follows_the_project():
+def test_the_button_for_merged_worktrees_follows_the_project():
     got = run("""
 const t = (id, more) => ({ id, status: "done", merged: true, has_worktree: true,
   project_dir: "/a", ...more });
