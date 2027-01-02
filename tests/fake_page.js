@@ -227,6 +227,8 @@ class Element extends Target {
   getClientRects() { return this.isConnected && !this.closest("[hidden]") ? [this.getBoundingClientRect()] : []; }
   getAnimations() { return []; }
   scrollIntoView() {}
+  showPopover() { this.shown = true; }
+  hidePopover() { this.shown = false; }
   scrollTo() {}
 }
 
@@ -313,6 +315,7 @@ globalThis.EventSource = class { addEventListener() {} };
 globalThis.setInterval = () => 0;
 globalThis.innerWidth = 1400;
 globalThis.innerHeight = 900;
+globalThis.visualViewport = Object.assign(new Target(), { offsetTop: 0, height: 900 });
 const windowTarget = new Target();
 globalThis.addEventListener = (...args) => windowTarget.addEventListener(...args);
 // Closing or reloading the page: true when the browser would ask first.

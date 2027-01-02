@@ -5,10 +5,12 @@
 
 // --- small menus -----------------------------------------------------------------
 
+const lowWindow = matchMedia("(max-height: 480px)"); // the whole left panel scrolls (style.css)
 let closeMenu = null; // closes the menu that is open
 
-// A button that opens a menu under it. `fill` draws the menu each time.
-function setupMenu(button, menu, fill) {
+// A button that opens a menu under it. `fill` draws the menu each time, `closed` runs
+// before it goes.
+function setupMenu(button, menu, fill, closed) {
   button.addEventListener("click", (e) => {
     e.stopPropagation();
     const open = menu.hidden;
@@ -20,6 +22,7 @@ function setupMenu(button, menu, fill) {
     const first = $("input, button:not(:disabled)", menu);
     if (first) first.focus({ preventScroll: true });
     closeMenu = (focus = false) => {
+      if (closed) closed();
       menu.hidden = true;
       button.setAttribute("aria-expanded", "false");
       closeMenu = null;
@@ -85,15 +88,13 @@ const typedProject = () => $("#project-find").value.trim();
 let markedProject = ""; // the folder of the marked row, "" for all projects
 
 function projectMenuHtml(typed) {
-  const item = (dir, label, count, title) => `<button type="button" class="menu-item" role="option" tabindex="-1" data-project="${esc(dir || "")}" aria-selected="${dir === project}" title="${esc(title)}">${label}<span class="count">${count}</span></button>`;
+  const item = (dir, label, count, title) => `<button type="button" class="menu-item" role="option" tabindex="-1" data-project="${esc(dir || "")}" aria-selected="${dir === project}" title="${esc(title)}">${label}${dir === project ? icon("tick") : ""}${count ? `<span class="count">${count}</span>` : ""}</button>`;
   const row = (p) => item(p.dir, `<span class="${projectClass(p.dir)}"><i class="sq"></i></span><span class="truncate">${esc(p.name)}</span>`,
-    p.open || "", p.dir);
+    p.open, p.dir);
   if (typed) return projectsFor(typed).map(row).join("");
   const group = (name, projects) => (projects.length ? `<div role="group" aria-label="${name}"><p class="menu-label" role="presentation">${name}</p>${projects.map(row).join("")}</div>` : "");
-  const active = state.projects.filter((p) => p.open);
-  const open = active.reduce((sum, p) => sum + p.open, 0);
-  return item(null, `${icon("folder")}<span class="truncate">All projects</span>`, open || "", "Unfinished tasks of all projects")
-    + group("Active", active) + group("Nothing open", state.projects.filter((p) => !p.open));
+  return item(null, `${icon("folder")}<span class="truncate">All projects</span>`, 0, "")
+    + group("Active", state.projects.filter((p) => p.open)) + group("Idle", state.projects.filter((p) => !p.open));
 }
 
 const projectRows = () => $$("[data-project]", $("#project-list"));
@@ -121,7 +122,6 @@ function markProject(dir) {
 }
 
 function showMarkedProject() {
-  $("#project-menu").classList.add("by-key");
   const rows = projectRows();
   const at = rows.findIndex((row) => row.dataset.project === markedProject);
   if (at > 0) rows[at].scrollIntoView({ block: "nearest" });
@@ -135,17 +135,44 @@ function startProjects() {
   showMarkedProject();
 }
 
+// The list lies over the page, so that the left panel does not scroll for it. It ends in
+// the part of the window that is seen: the keyboard of a phone covers the rest.
+function placeProjects() {
+  if ($("#project-menu").hidden) return;
+  const box = $("#project-box");
+  const field = $("#switcher").getBoundingClientRect();
+  const top = field.bottom + 4;
+  const end = Math.min(innerHeight, visualViewport.offsetTop + visualViewport.height);
+  box.style.left = `${field.left}px`;
+  box.style.top = `${top}px`;
+  box.style.width = `${field.width}px`;
+  box.style.maxHeight = `${Math.max(110, Math.min(420, end - top - 8))}px`;
+}
+
 function setupSwitcher() {
   const menu = $("#project-menu");
   const input = $("#project-find");
   const list = $("#project-list");
   setupMenu($("#project-button"), menu, () => {
     input.value = "";
-    // The field and the marked row are seen together also on a low screen.
-    menu.style.setProperty("--room", `${$(".side-top").clientHeight}px`);
+    $("#switcher").scrollIntoView({ block: "nearest" });
+    // The panel does not scroll now (style.css); the place of its scrollbar stays.
+    for (const panel of [$("#side"), $(".side-top")]) {
+      panel.classList.toggle("had-bar", panel.offsetWidth - panel.clientWidth > 1); // 1: its border
+      panel.classList.add("held");
+    }
+    $("#project-box").showPopover();
+    placeProjects();
     startProjects();
+  }, () => {
+    $("#project-box").hidePopover();
+    for (const panel of [$("#side"), $(".side-top")]) panel.classList.remove("held", "had-bar");
   });
+  addEventListener("resize", placeProjects);
+  for (const name of ["resize", "scroll"]) visualViewport.addEventListener(name, placeProjects);
+  $("#side").addEventListener("transitionend", placeProjects); // on the phone it slides in
   input.addEventListener("input", startProjects);
+  $("#project-close").addEventListener("click", () => closeMenu(true));
   input.addEventListener("keydown", (e) => {
     if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
@@ -162,7 +189,6 @@ function setupSwitcher() {
   list.addEventListener("mousemove", (e) => {
     const row = e.target.closest("[data-project]");
     if (!row || !(e.movementX || e.movementY)) return;
-    menu.classList.remove("by-key");
     markProject(row.dataset.project);
   });
   list.addEventListener("click", (e) => {
@@ -243,7 +269,7 @@ function onScreen(el) {
   if ($("dialog[open]") || !el.getClientRects().length) return false;
   if (el.closest("#side") && isPhone() && !$("#app").classList.contains("side-open")) return false;
   const { top, bottom } = el.getBoundingClientRect();
-  const scrolled = el.closest(".side-top");
+  const scrolled = el.closest(lowWindow.matches ? "#side" : ".side-top");
   const box = scrolled ? scrolled.getBoundingClientRect() : { top: 0, bottom: innerHeight };
   return bottom >= box.top && top <= box.bottom;
 }
@@ -1130,7 +1156,7 @@ function setupFrame() {
   const keys = /Mac|iP(hone|ad)/.test(navigator.platform) ? "Cmd K" : "Ctrl K";
   $("#palette-open").innerHTML = `<span class="key-name">${keys}</span><span class="word">${icon("search")}Find</span>`;
   document.addEventListener("click", (e) => {
-    if (closeMenu && !e.target.closest(".menu")) closeMenu();
+    if (closeMenu && !e.target.closest(".menu, .menu-find")) closeMenu();
     const side = e.target.closest("[data-side]");
     if (side) openSide(side.dataset.side === "open");
     if (e.target.closest("[data-show-all]")) showEverything();

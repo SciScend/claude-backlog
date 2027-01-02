@@ -57,7 +57,7 @@ return [document.activeElement === field(), rows(), marked(),
   $$("#project-menu .menu-label").map((el) => el.textContent)];""")
     assert got == [True, ["All projects", "web-shop", "claude-backlog", "blog",
                           "old-backlog", NOTES, "api"],
-                   "All projects", ["Active", "Nothing open"]]
+                   "All projects", ["Active", "Idle"]]
 
 
 @pytest.mark.parametrize("names, typed, want", [
@@ -114,11 +114,63 @@ return out;""")
         "", "api", 7, "All projects", None]
 
 
+def test_a_tick_is_on_the_chosen_project_and_the_numbers_on_the_active_ones(page):
+    got = page("""
+const look = () => $$("#project-menu [data-project]").map((row) => [
+  $(".truncate", row).textContent, row.getAttribute("aria-selected") === "true",
+  $$(".icon", row).length, $(".count", row)?.textContent || ""]);
+projects("one", "two", "three");
+await update();
+await press("#project-button");
+const out = [look()];
+key("ArrowDown"); key("Enter");
+await press("#project-button"); key("ArrowDown");
+out.push(look(), marked());
+return out;""")
+    # "All projects" has a folder too.
+    assert got == [
+        [["All projects", True, 2, ""], ["one", False, 0, "1"], ["two", False, 0, "2"],
+         ["three", False, 0, ""]],
+        [["All projects", False, 1, ""], ["one", True, 1, "1"], ["two", False, 0, "2"],
+         ["three", False, 0, ""]],
+        "two"]
+
+
+def test_a_click_in_the_field_keeps_the_list_and_the_arrow_closes_it(page):
+    assert page("""
+await find("shop");
+await press("#project-find");
+const out = [opened(), field().value];
+await press("#project-close");
+return [...out, opened(), project, document.activeElement.id];""") == [
+        True, "shop", False, None, "project-button"]
+
+
 def test_a_click_picks_a_project(page):
     assert page("""
 await find("shop");
 await press("#project-menu [data-project]");
 return [project, opened()];""") == ["/p/web-shop", False]
+
+
+def test_only_the_list_scrolls_while_it_is_open_and_it_ends_above_the_keyboard(page):
+    got = page("""
+const box = $("#project-box");
+const look = () => [box.shown, $(".side-top").classList.contains("held"),
+  box.style.maxHeight];
+$("#switcher").getBoundingClientRect = () => ({ left: 12, bottom: 96, width: 215 });
+await press("#project-button");
+const out = [look()];
+visualViewport.height = 400;
+visualViewport.dispatchEvent(new Event("resize"));
+out.push(look());
+visualViewport.height = 150;
+visualViewport.dispatchEvent(new Event("resize"));
+out.push(look(), [box.style.left, box.style.top, box.style.width]);
+key("Escape");
+return [...out, look().slice(0, 2)];""")
+    assert got == [[True, True, "420px"], [True, True, "292px"], [True, True, "110px"],
+                   ["12px", "100px", "215px"], [False, False]]
 
 
 def test_without_a_match_the_menu_says_so(page):
@@ -158,7 +210,7 @@ for (const select of $$("select")) {
   fields.push($$("input", openSelect.menu).length);
   menuClosed(openSelect.menu);
 }
-const others = $$(".menu").filter((menu) => menu.id !== "project-menu");
+const others = $$(".menu").filter((menu) => !menu.closest("#project-menu"));
 return [fields.length > 3, Math.max(...fields), others.length > 2,
   others.filter((menu) => $('[role="combobox"]', menu)).length,
   $$("#project-menu input").length, field().getAttribute("aria-label")];""")

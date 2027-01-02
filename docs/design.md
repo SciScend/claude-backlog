@@ -461,11 +461,13 @@ Which cards belong together must be visible at a look, across the columns.
 
 - The name and version of the board.
 - **The projects**: all, or one of them, with their colours; the active ones
-  first, with the number of their unfinished tasks, then the others ("Nothing
-  open"). The choice holds in every view, is kept in the browser, and the counts in
-  the header and the menu keep counting all projects.
-  - The open list has a search field at its top, which has the focus and is empty each
-    time. The typed characters must be in the name in this order, not necessarily next
+  first, with the number of their unfinished tasks, then the others
+  ("Idle"). "All projects" has no number: next to "Active" it would look like the
+  number of active projects. The choice holds in every view, is kept in the browser, and
+  the counts in the header and the menu keep counting all projects.
+  - A click on the button puts a search field exactly in its place, with the list under
+    it. The field has the focus and is empty each time; the arrow at its end closes the
+    list. The typed characters must be in the name in this order, not necessarily next
     to each other, in any case and any script; spaces do not count. The best comes
     first: the beginning of the name, the beginning of a word, characters in a row.
     What fits equally well keeps the order of the list.
@@ -474,6 +476,13 @@ Which cards belong together must be visible at a look, across the columns.
   - Up and Down move the mark (at first on the chosen project, or on the first match),
     Enter takes it, Escape and Tab close without a change. A redraw replaces only the
     rows: the field, its text and the marked project stay.
+  - The list lies over the page and ends in the part of the window that is seen, also
+    above the keyboard of a phone. While it is open the left panel does not scroll, so
+    there is at most one scrollbar, that of the list.
+  - In a low window (a phone on its side) the whole left panel scrolls, not only its
+    upper part, which would be too small for the button.
+  - Only the field has a frame. The marked row has a darker background, the chosen
+    project a tick.
   - Only this list has the field: the one dropdown (above, "The look") has none.
 - The views. The Inbox has the number of things that wait for me; Live runs a
   dot while a task works.
@@ -3936,7 +3945,7 @@ Decided in review (2026-10-18):
     finished cards alone. A finished project keeps its colour and does not give it
     back, so that nothing changes while I am not working on it; the price is that a
     finished and an active project may share one when there are more than fourteen.
-    "Active" and "Nothing open" in the menu go by the number of unfinished tasks.
+    "Active" and "Idle" in the menu go by the number of unfinished tasks.
 32. **An interrupted attempt ends when it was last seen to work** (2026-12-24),
     replacing the time of the restart. That was chosen because the real end is not
     known, but `activity` knows it to about 30 seconds, and after three days with the

@@ -347,6 +347,14 @@ kbd {
   border-right: 1px solid var(--line); background: var(--surface);
 }
 .side-top { display: flex; flex-direction: column; gap: 12px; padding: 12px; min-height: 0; overflow-y: auto; flex: 1; }
+/* While the list of projects is open, only that scrolls. */
+.side.held, .side-top.held { overflow: hidden; }
+.side.had-bar, .side-top.had-bar { scrollbar-gutter: stable; }
+/* A phone on its side: the lower part would leave no room for the projects and the views. */
+@media (max-height: 480px) {
+  .side:not(.held) { overflow-y: auto; }
+  .side-top, .side-top.held { flex: none; overflow: visible; }
+}
 .brand { display: flex; align-items: center; gap: 10px; padding: 1px 6px; }
 .brand-mark {
   display: grid; place-items: center; flex: none; width: 28px; height: 28px;
@@ -365,18 +373,24 @@ kbd {
 .switcher-button:hover { border-color: var(--line-strong); }
 .switcher-button .icon { color: var(--muted); }
 .switcher-button .truncate { flex: 1; }
-.switcher .menu { display: flex; flex-direction: column; left: 0; right: 0; top: calc(100% + 4px); max-height: max(150px, min(420px, 60vh, var(--room, 60vh))); padding: 0; }
-.menu-find { position: relative; flex: none; padding: 5px; border-bottom: 1px solid var(--line); }
-.menu-find .icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); pointer-events: none; }
-.menu-find input:not([type="checkbox"], [type="radio"], [type="range"]) { padding-left: 33px; }
+/* Its place and size are set in frame.js (placeProjects). */
+.switcher .menu { position: fixed; inset: auto; display: flex; flex-direction: column; margin: 0; padding: 0; overflow: hidden; color: var(--text); }
+/* The field stands exactly where the button is. */
+.menu-find { position: absolute; z-index: 41; inset: 0; }
+.menu-find .icon { color: var(--muted); }
+.menu-find > .icon { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.menu-find button { position: absolute; right: 1px; top: 1px; bottom: 1px; display: grid; place-items: center; width: 34px; padding: 0; border: 0; background: none; }
+.menu-find input:not([type="checkbox"], [type="radio"], [type="range"]) { display: block; height: 100%; min-height: 0; padding: 6px 34px 6px 35px; }
 .menu-list { min-height: 0; padding: 5px; overflow-y: auto; overscroll-behavior: contain; }
 .menu-list:empty { display: none; }
 .menu-none:not(:empty) { padding: 16px 9px; color: var(--muted); font-size: var(--t2); text-align: center; }
 .menu-label { padding: 8px 9px 3px; color: var(--muted); font-size: var(--t0); font-weight: 600; }
-.menu-item .count { margin-left: auto; color: var(--muted); font-family: var(--mono); font-size: var(--t0); }
-.menu-item[aria-selected="true"] { background: var(--raised); font-weight: 500; }
-.menu-item.active { background: var(--hover); }
-.by-key .menu-item.active { outline: 2px solid var(--brand); outline-offset: -2px; }
+.menu-item .truncate { flex: 1; }
+.menu-item .icon, .menu-item .count { flex: none; }
+.menu-item .count { color: var(--muted); font-family: var(--mono); font-size: var(--t0); }
+.menu-item[aria-selected="true"] { font-weight: 500; }
+/* One frame is enough, that of the field. The outline is for forced colours alone. */
+.menu-item.active { background: var(--hover); outline: 2px solid transparent; outline-offset: -2px; }
 
 .nav { display: flex; flex-direction: column; gap: 2px; }
 .nav a {

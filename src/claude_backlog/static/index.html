@@ -34,12 +34,15 @@
     </div>
     <div class="switcher" id="switcher">
       <button class="switcher-button" id="project-button" type="button" aria-haspopup="dialog" aria-expanded="false"></button>
-      <div class="menu" id="project-menu" role="dialog" aria-label="Choose a project" hidden>
+      <div id="project-menu" role="dialog" aria-label="Choose a project" hidden>
         <div class="menu-find"><span data-icon="search"></span>
           <input id="project-find" type="text" role="combobox" aria-expanded="true" aria-controls="project-list" aria-autocomplete="list"
-                 aria-label="Find a project" placeholder="Find a project" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
-        <div class="menu-list" id="project-list" role="listbox" aria-label="Projects"></div>
-        <p class="menu-none" id="project-none" role="status"></p>
+                 aria-label="Find a project" placeholder="Find a project" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button type="button" id="project-close" tabindex="-1" aria-label="Close the list" data-icon="down-small"></button></div>
+        <div class="menu" id="project-box" popover="manual">
+          <div class="menu-list" id="project-list" role="listbox" aria-label="Projects"></div>
+          <p class="menu-none" id="project-none" role="status"></p>
+        </div>
       </div>
     </div>
     <nav class="nav" id="nav" aria-label="Views">
